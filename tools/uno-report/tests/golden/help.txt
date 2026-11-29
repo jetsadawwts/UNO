@@ -1,4 +1,4 @@
-uno-report [--data DIR] [--out FILE] [--manual FILE] [--open] [--watch MINUTES] [--serve [--port N]] [--version]
+uno-report [--data DIR] [--out FILE] [--manual FILE] [--open] [--watch MINUTES] [--serve [--port N] [--no-server-checks]] [--version]
 
   default data: ~/UNO/data, out: <data>/uno-report.html
 
@@ -7,3 +7,5 @@ uno-report [--data DIR] [--out FILE] [--manual FILE] [--open] [--watch MINUTES] 
   --watch N  regenerate every N minutes until stopped (Ctrl+C)
 
   --serve    live dashboard at http://localhost:8765 (127.0.0.1 only), updates within seconds
+
+  --no-server-checks  with --serve: do not check the hosts in the project profiles

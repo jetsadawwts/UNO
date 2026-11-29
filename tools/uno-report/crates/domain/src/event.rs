@@ -24,6 +24,17 @@ pub struct AuditRecord {
     pub agent: String,
 }
 
+/// Result of uno-report's server check for one host of a project (`server-checks.json`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct HostCheck {
+    /// `host[:port]` or the URL from the project profile.
+    pub target: String,
+    pub up: bool,
+    /// When the host went up or down (RFC 3339); `time` is the latest check.
+    pub since: String,
+    pub time: String,
+}
+
 /// What one session is doing now, from its heartbeat file.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Live {

@@ -263,6 +263,7 @@ pub(crate) fn settings_dialog(watch: Option<u64>) -> String {
          <fieldset><legend>{}</legend>{}<p class=\"muted small\">{}</p></fieldset>\
          <fieldset><legend>{}</legend>{}</fieldset>\
          <fieldset><legend>{}</legend>{}<p class=\"muted small\">{}</p></fieldset>\
+         <fieldset><legend>{}</legend>{}<p class=\"muted small\">{}</p></fieldset>\
          <div class=\"df\"><button type=\"button\" id=\"s-reset\" class=\"ghost\">{}</button><button value=\"close\" class=\"primary\">{}</button></div></form></dialog>",
         icon("gear"), t("Settings", "ตั้งค่า"), icon("x"),
         t("Language", "ภาษา"), opt("s-lang", &[("en", "English", "English"), ("th", "ไทย", "ไทย")]),
@@ -280,6 +281,10 @@ pub(crate) fn settings_dialog(watch: Option<u64>) -> String {
         opt("s-live", &[("2", "Every 2 s", "ทุก 2 วินาที"), ("3", "Every 3 s", "ทุก 3 วินาที"), ("5", "Every 5 s", "ทุก 5 วินาที"), ("10", "Every 10 s", "ทุก 10 วินาที")]),
         t("Only when opened from http://localhost:8765. The page checks for changes and updates in place.",
           "ใช้ได้เมื่อเปิดจาก http://localhost:8765 หน้าเว็บจะตรวจการเปลี่ยนแปลงและอัปเดตเองโดยไม่โหลดทั้งหน้า"),
+        t("Server checks in the Office", "การเช็ก Server ในหน้า Office"),
+        opt("s-srv", &[("on", "Show", "แสดง"), ("off", "Hide", "ซ่อน")]),
+        t("uno-report --serve tries a connection to each host in a project profile (Health, else Allowed hosts) every minute. Hide only stops showing it; to stop the checks run uno-report --serve --no-server-checks.",
+          "uno-report --serve ลองเชื่อมต่อทุก host ที่อยู่ใน project profile (Health หรือ Allowed hosts) ทุก 1 นาที การซ่อนแค่ไม่แสดงผล ถ้าจะหยุดเช็กให้รัน uno-report --serve --no-server-checks"),
         t("Reset to defaults", "คืนค่าเริ่มต้น"), t("Done", "เสร็จสิ้น"))
 }
 

@@ -3,7 +3,8 @@
 //! Composition root: parses the command line and wires the adapters to the use cases.
 //! See `ARCHITECTURE.md` for the layers. Reads every project folder in the UNO data dir
 //! (default `~/UNO/data`) and writes `<data>/uno-report.html`, or serves it live on
-//! 127.0.0.1. Nothing leaves the machine: no network, no external scripts or fonts.
+//! 127.0.0.1. No data leaves the machine and no external scripts or fonts are used; with `--serve`
+//! it also opens a TCP connection to each host a project profile lists (server check, nothing sent).
 //!
 //! Usage: uno-report [--data DIR] [--out FILE] [--manual FILE] [--open] [--watch MINUTES] [--serve [--port N]]
 
@@ -18,8 +19,8 @@ use std::time::Duration;
 use clap::Parser;
 
 use adapters_file::write_atomic;
-use adapters_fs::{manual_stamp, AuditSessions, FsChangeFeed, FsManual, FsStore};
-use adapters_os::SystemClock;
+use adapters_fs::{check_targets, manual_stamp, read_checks, write_checks, AuditSessions, FsChangeFeed, FsManual, FsStore};
+use adapters_os::{reachable, utc_now, SystemClock};
 use adapters_web::{render_page, PageMode, Server};
 use app::ports::{ChangeFeed, Clock, ManualSource, SessionProbe};
 
@@ -89,15 +90,48 @@ fn spawn_watcher(data: PathBuf, manual_path: PathBuf, tx: tokio::sync::watch::Se
     });
 }
 
+/// How often, and how long to wait for a host.
+const CHECK_EVERY: Duration = Duration::from_secs(60);
+const CHECK_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Background thread (`--serve` only): every minute, try a TCP connection to each host the
+/// project profiles list (`- Health:` or `- Allowed hosts:` under `## Preview`) and keep the
+/// result in the project's `server-checks.json`. The file is rewritten only when a host goes up
+/// or down (or the list changes), so the watcher refreshes the page only then.
+fn spawn_server_checks(data: PathBuf) {
+    thread::spawn(move || loop {
+        for (dir, targets) in check_targets(&data) {
+            let now = utc_now();
+            let old = read_checks(&dir);
+            let ups: Vec<bool> = thread::scope(|s| {
+                let jobs: Vec<_> = targets.iter().map(|t| s.spawn(move || reachable(t, CHECK_TIMEOUT))).collect();
+                jobs.into_iter().map(|j| j.join().unwrap_or(false)).collect()
+            });
+            let new: Vec<domain::HostCheck> = targets.iter().zip(ups).map(|(t, up)| {
+                let since = old.iter().find(|c| &c.target == t && c.up == up).map(|c| c.since.clone()).unwrap_or_else(|| now.clone());
+                domain::HostCheck { target: t.clone(), up, since, time: now.clone() }
+            }).collect();
+            let same = old.len() == new.len() && old.iter().zip(&new).all(|(a, b)| a.target == b.target && a.up == b.up);
+            if !same {
+                if let Err(e) = write_checks(&dir, &new) {
+                    eprintln!("uno-report: cannot write {}: {e}", dir.join(adapters_fs::CHECKS_FILE).display());
+                }
+            }
+        }
+        thread::sleep(CHECK_EVERY);
+    });
+}
+
 fn now() -> String {
     LocalClock.now()
 }
 
-const HELP: &str = "uno-report [--data DIR] [--out FILE] [--manual FILE] [--open] [--watch MINUTES] [--serve [--port N]] [--version]\n\
+const HELP: &str = "uno-report [--data DIR] [--out FILE] [--manual FILE] [--open] [--watch MINUTES] [--serve [--port N] [--no-server-checks]] [--version]\n\
                     \n  default data: ~/UNO/data, out: <data>/uno-report.html\n\
                     \n  manual: <data>/manual.md (English) and <data>/manual.th.md (Thai, optional)\n\
                     \n  --watch N  regenerate every N minutes until stopped (Ctrl+C)\n\
-                    \n  --serve    live dashboard at http://localhost:8765 (127.0.0.1 only), updates within seconds";
+                    \n  --serve    live dashboard at http://localhost:8765 (127.0.0.1 only), updates within seconds\n\
+                    \n  --no-server-checks  with --serve: do not check the hosts in the project profiles";
 
 /// Flags as in v0.5.12. Values are parsed leniently: a bad `--watch` means no watch, a bad
 /// `--port` means 8765, and unknown arguments are ignored (`ignore_errors`).
@@ -116,6 +150,8 @@ struct Cli {
     watch: Option<String>,
     #[arg(long)]
     serve: bool,
+    #[arg(long = "no-server-checks")]
+    no_server_checks: bool,
     #[arg(long)]
     port: Option<String>,
     #[arg(short = 'h', long = "help")]
@@ -129,7 +165,7 @@ struct Cli {
 /// (v0.5.12 read the first value; clap rejects repeats). Value flags take the next argument.
 fn known_args(args: impl Iterator<Item = String>) -> Vec<String> {
     const VALUE: &[&str] = &["--data", "--out", "--manual", "--watch", "--port"];
-    const SWITCH: &[&str] = &["--open", "--serve", "--help", "-h", "--version", "-V"];
+    const SWITCH: &[&str] = &["--open", "--serve", "--no-server-checks", "--help", "-h", "--version", "-V"];
     let mut args = args;
     let mut out: Vec<String> = args.next().into_iter().collect();
     let mut seen: Vec<String> = Vec::new();
@@ -170,6 +206,9 @@ fn main() {
         let stamp_path = manual_path.clone();
         let (changes_tx, changes) = tokio::sync::watch::channel(String::new());
         spawn_watcher(data.clone(), manual_path.clone(), changes_tx);
+        if !cli.no_server_checks {
+            spawn_server_checks(data.clone());
+        }
         let server = Server {
             port,
             store: FsStore { root: data.clone() },

@@ -30,13 +30,17 @@ def looks_secret(run):
             and any(c.isupper() for c in run) and any(c.islower() for c in run))
 
 
+# Registry values that only say "nothing here yet" (e.g. `repo: none`); never treated as names.
+PLACEHOLDERS = {"none", "null", "n/a", "na", "tbd", "todo", "unknown", "local", "-", "~"}
+
+
 def terms():
     found = set()
     reg = ROOT / "registry" / "projects.yaml"
     if reg.exists():
         for line in reg.read_text(encoding="utf-8").splitlines():
             m = re.match(r"\s*-?\s*(name|repo|owner):\s*([^#\s]+)", line)
-            if m and not m.group(2).startswith("<"):
+            if m and not m.group(2).startswith("<") and m.group(2).lower() not in PLACEHOLDERS:
                 for part in re.split(r"[/:]", m.group(2)):
                     if len(part) >= 4:
                         found.add(part.lower())

@@ -89,6 +89,7 @@
 - URL: <e.g. http://localhost:5173/log>
 - Main pages: <paths the smoke check opens, e.g. /log/opd, /log/ipd>
 - Allowed hosts: <UAT host(s) the local app or tests may open, comma separated; never production>
+- Health: <optional: URL or host:port uno-report --serve checks every minute; default: the Allowed hosts>
 - Data: none   <!-- none | fake. "fake" only after the owner confirms every record is test data -->
 - Confirmed by: <owner, date>
 - Login: the owner signs in by hand in the built-in browser; never type or store passwords

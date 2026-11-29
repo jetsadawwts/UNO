@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use crate::{agent_name, clip, is_open, member, AuditRecord, Call, Event, EventKind, Live, Step, Task, RECENT_KEEP};
+use crate::{agent_name, clip, is_open, member, AuditRecord, Call, Event, EventKind, HostCheck, Live, Step, Task, RECENT_KEEP};
 
 /// Everything the dashboard shows about one project folder in `~/UNO/data`.
 #[derive(Default)]
@@ -32,6 +32,8 @@ pub struct Project {
     pub calls: Vec<Call>,
     /// `office.log` steps (start, tool, stop, return).
     pub steps: Vec<Step>,
+    /// uno-report's latest server checks (`server-checks.json`), one per host.
+    pub checks: Vec<HostCheck>,
 }
 
 /// Who made a guarded call (`allowed` / `blocked`): the guards write `uno` for the main thread and
@@ -66,6 +68,14 @@ impl Project {
 
     /// Count one audit record. Call [`Project::finish`] after the last one.
     pub fn apply(&mut self, r: &AuditRecord) {
+        if r.action == "server-check" {
+            // Server checks by uno-report, for the Office tab only: change no count.
+            if !r.file.is_empty() {
+                self.checks.retain(|c| c.target != r.file);
+                self.checks.push(HostCheck { target: clip(&r.file, 120), up: r.state == "up", since: r.since.clone(), time: r.time.clone() });
+            }
+            return;
+        }
         if r.action == "office" {
             // Work trail for the Office tab only: changes no count.
             if !r.time.is_empty() && !r.session.is_empty() {
@@ -267,6 +277,16 @@ mod tests {
         assert_eq!(p.blocked["forbidden"], 1);
         assert_eq!(p.blocked_total(), 1);
         assert_eq!(p.recent[0].kind, EventKind::Blocked { who: String::new(), rule: "forbidden".into() });
+    }
+
+    #[test]
+    fn server_checks_change_no_count_and_keep_the_latest_per_host() {
+        let mut p = Project::default();
+        for (state, time) in [("up", "2026-01-02T10:00:00+00:00"), ("down", "2026-01-02T10:05:00+00:00")] {
+            p.apply(&rec(|r| { r.action = "server-check".into(); r.file = "uat.example:8080".into(); r.state = state.into(); r.since = time.into(); r.time = time.into(); }));
+        }
+        assert_eq!(p.events, 0);
+        assert_eq!(p.checks, vec![HostCheck { target: "uat.example:8080".into(), up: false, since: "2026-01-02T10:05:00+00:00".into(), time: "2026-01-02T10:05:00+00:00".into() }]);
     }
 
     #[test]

@@ -22,7 +22,7 @@ it does not depend on.
 |---|---|---|
 | `domain` | `Project`, `Task`, `AuditRecord`, `Event`/`EventKind`, counting rules (`Project::apply`, `finish`), agent names, `open_sessions`, `parse_time` | std only |
 | `app` | ports `ProjectStore`, `ManualSource`, `SessionProbe`, `Clock`, `ChangeFeed`; use cases `build_dashboard`, `signature`, `Watch` | `domain` |
-| `adapters-fs` | `FsStore` (project folders, `audit.log`, `tasks.md`, `heartbeat/*.json`), `FsManual`, `manual_stamp`, parsers, `FsChangeFeed` (notify), `AuditSessions` (open sessions from audit events) | `app`, `domain`, `serde_json`, `notify` |
+| `adapters-fs` | `FsStore` (project folders, `audit.log`, `tasks.md`, `heartbeat/*.json`, `office.log`, `server-checks.json`), `check_targets` / `read_checks` / `write_checks` (server checks from `project-profile.md`), `FsManual`, `manual_stamp`, parsers, `FsChangeFeed` (notify), `AuditSessions` (open sessions from audit events) | `app`, `domain`, `serde_json`, `notify` |
 | `adapters-os` | `SystemClock` | `app` |
 | `adapters-web` | `render_page`, `PageMode`, `manual_html`, `office` (Office tab: data pane and page frame; art in `assets/office/`, people and walking in `JS`), `render_panes`, `diff_message`, charts, CSS/JS, `Server` (axum: 127.0.0.1, Host check, GET only, `/ws`) | `app`, `domain`, `pulldown-cmark`, `serde_json`, `tokio`, `axum` |
 | `adapters-file` | `write_atomic` | std only |
@@ -63,3 +63,8 @@ UNO's `trace_session.py` hook writes `session-start` / `session-end` to the proj
   byte-identical to v0.5.12 for the fixtures in `tests/fixtures/data`), `tests/cli.rs`.
 - Fixtures use invented names only. A golden change must be deliberate: regenerate with the
   command in `tests/golden.rs` and review the diff.
+
+## Server checks and walking routes (v0.5.25)
+
+- `uno-report --serve` starts a thread (`spawn_server_checks` in `src/main.rs`): every 60 s it asks `adapters_fs::check_targets` for each project's hosts (`## Preview` → `- Health:`, else `- Allowed hosts:`), calls `adapters_os::reachable` (TCP connect, 5 s, nothing sent) in parallel, and rewrites `<project>/server-checks.json` only when a host goes up or down. `FsStore` reads it as `server-check` records; `Project::apply` keeps the latest per host in `Project::checks` (no count changes); the change watcher refreshes the page. The Office pane lists failing hosts as `x` entries.
+- The Office scene's walk graph (`walk.nodes`, `walk.edges`, `walk.spots`), the blocked areas (`blocked`) and the desk footprint live in `assets/office/layout.json`; the page script only reads them. `office::tests::walking_routes_avoid_furniture_and_reach_every_seat` checks every plain edge against every blocked polygon and desk footprint and that every seat and spot is reachable.

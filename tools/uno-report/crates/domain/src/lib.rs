@@ -7,7 +7,7 @@ mod sessions;
 mod task;
 
 pub use agent::agent_name;
-pub use event::{AuditRecord, Event, EventKind, Live};
+pub use event::{AuditRecord, Event, EventKind, HostCheck, Live};
 pub use handoff::{handoffs, member, Call, Handoff, Step};
 pub use project::Project;
 pub use sessions::{open_sessions, parse_time, SESSION_IDLE_SECS};

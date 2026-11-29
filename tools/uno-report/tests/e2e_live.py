@@ -56,6 +56,8 @@ def until(fn, timeout):
 def main():
     data = Path(tempfile.mkdtemp(prefix="uno-e2e-"))
     shutil.copytree(HERE / "fixtures" / "data", data, dirs_exist_ok=True)
+    closed = free_port()  # nothing listens here: the server check fails
+    (data / "alpha" / "project-profile.md").write_text(f"# alpha\n## Preview\n- Health: http://127.0.0.1:{closed}/health\n", encoding="utf-8")
     port = free_port()
     proc = start(port, data)
     time.sleep(0.8)
@@ -114,6 +116,13 @@ def main():
             check("new project → page lists it", added is not None and not errors, f"errors={errors}")
 
             pg.click("nav button[data-v=office]")
+            down = until(lambda: "no answer since" in pg.inner_text("#ofc-must"), 10)
+            written = (data / "alpha" / "server-checks.json").read_text(encoding="utf-8") if (data / "alpha" / "server-checks.json").exists() else ""
+            iota = until(lambda: pg.evaluate("""(()=>{const m=[...document.querySelectorAll('.ofc-man')][9];const x=parseFloat(m.style.left)+m.offsetWidth/2,y=parseFloat(m.style.top)+m.offsetHeight;
+                const n=window.UNO_OFFICE.layout.walk.nodes.SRV;return Math.hypot(x-n[0],y-n[1])<6})()"""), 40)
+            check("failed server check → Needs you item, Iota in the server room, file has names only",
+                  down is not None and iota is not None and '"state": "down"' in written.replace('":"', '": "') and "health" in written and "Bash" not in written,
+                  f"down={down}, iota={iota}, file={written.strip()[:160]}")
             pg.wait_for_selector("#ofc-chips button[data-p=p1]")
             pg.click("#ofc-chips button[data-p=p1]")
             name = pg.evaluate("document.querySelector('#ofc-data .p[data-id=p1]').dataset.name")

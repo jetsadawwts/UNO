@@ -3,14 +3,16 @@
 For IT / security review, and for anti-malware alerts. Applies from UNO v0.5.17.
 
 ## Summary
-`uno-report` is a local dashboard built from source in this repository (`cargo install --path tools/uno-report --locked`). It reads UNO's own log and task files under `~/UNO/data`, writes one HTML file there, and can serve that page on `127.0.0.1` only. It has no code that sends data off the machine.
+`uno-report` is a local dashboard built from source in this repository (`cargo install --path tools/uno-report --locked`). It reads UNO's own log and task files under `~/UNO/data`, writes one HTML file there, and can serve that page on `127.0.0.1` only. It has no code that sends data off the machine. Since v0.5.25, `--serve` opens a TCP connection to each host a project profile lists, as a server check (nothing is sent or read).
 
 ## What it reads
 - `~/UNO/data/<project>/audit.log`, `tasks.md`, `heartbeat/*.json` and, since v0.5.22, `office.log` (written by UNO's Claude Code hooks), `~/UNO/data/manual.md` and `manual.th.md`.
+- Since v0.5.25, with `--serve`: the `## Preview` section of `~/UNO/data/<project>/project-profile.md` (only its `- Health:` and `- Allowed hosts:` lines are used) and its own `server-checks.json`.
 - Nothing else: no Keychain, browser profiles, cookies, SSH or cloud credentials, environment secrets (it reads only `HOME` and two `UNO_REPORT_FAKE_*` test variables).
 
 ## What it writes
-- `~/UNO/data/uno-report.html` (via `uno-report.html.tmp`, then rename). Nothing else.
+- `~/UNO/data/uno-report.html` (via `uno-report.html.tmp`, then rename).
+- Since v0.5.25, with `--serve`: `~/UNO/data/<project>/server-checks.json` (via `.server-checks.json.tmp`, then rename), one line per host: host or URL as written in the profile, up or down, since when and the latest check time. Rewritten only when a host goes up or down. Nothing else.
 - Since v0.5.22 the page embeds the Office tab art (WebP files in `assets/office/`, built into the binary, inlined as `data:` URLs); the page loads nothing from outside.
 
 ## Processes it starts
@@ -20,7 +22,8 @@ For IT / security review, and for anti-malware alerts. Applies from UNO v0.5.17.
 
 ## Network
 - `--serve` listens on `127.0.0.1:<port>` (default 8765) only. Every request must carry `Host: localhost:<port>` or `127.0.0.1:<port>`; `/ws` also refuses a foreign `Origin`; GET only; at most 8 WebSocket connections.
-- No outgoing connections: no HTTP client in the code or its dependencies (`hyper` is built with the `server` feature only).
+- No HTTP client in the code or its dependencies (`hyper` is built with the `server` feature only).
+- Since v0.5.25, with `--serve` and not `--no-server-checks`: once a minute, a TCP connection (5 s timeout) to each host the project profiles list (`- Health:` line, else `- Allowed hosts:` without localhost), using the system resolver. The connection is opened and closed at once: no request is sent, nothing is read, no data from `~/UNO/data` leaves the machine. The owner chooses the hosts by writing them in the profile.
 
 ## Persistence
 - None by default. `launchd/com.uno.report.plist` is optional: it starts `uno-report --serve` at login (`RunAtLoad`) and, since v0.5.17, does not restart it when stopped (no `KeepAlive`).

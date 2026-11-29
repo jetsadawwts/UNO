@@ -38,6 +38,9 @@ CASES = [
     ("other 13-digit line in Cargo.lock is caught", {"Cargo.lock": f'name = "pkg-{DIGITS13}"\n'}, (), 1),
     ("forbidden term on a checksum line is caught", {"Cargo.lock": f'checksum = "{HEX_WITH_ID}" # acmehosp\n'}, ("acmehosp",), 1),
     ("plain line passes", {"README.md": "hello\n"}, (), 0),
+    ("registry placeholder 'none' is not a term", {"registry/projects.yaml": "- repo: none # no remote\n",
+                                                    "a.css": ".x{background:none;list-style:none}\n"}, (), 0),
+    ("registry name is still a term", {"registry/projects.yaml": "- name: shopapi\n", "a.md": "about shopapi\n"}, (), 1),
 ]
 
 

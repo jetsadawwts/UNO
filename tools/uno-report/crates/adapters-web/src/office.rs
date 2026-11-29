@@ -141,6 +141,13 @@ pub(crate) fn office(projects: &[&Project]) -> String {
             out += &format!("<i class=\"w\" data-project=\"{}\" data-time=\"{}\" data-task=\"{}\"></i>", esc(&p.name), esc(&l.time), esc(&l.task));
         }
     }
+    // Hosts that failed uno-report's server check: Iota goes to the server room.
+    for p in projects {
+        for c in p.checks.iter().filter(|c| !c.up) {
+            out += &format!("<i class=\"x\" data-project=\"{}\" data-target=\"{}\" data-since=\"{}\" data-time=\"{}\"></i>",
+                            esc(&p.name), esc(&c.target), esc(&c.since), esc(&c.time));
+        }
+    }
     // Tasks only a person can move on.
     for p in projects {
         for task in p.tasks.iter().filter(|t| NEEDS_PERSON.contains(&t.status.as_str())) {
@@ -260,6 +267,71 @@ mod tests {
         assert!(html.starts_with("<div class=\"ofc-data\" hidden>") && html.ends_with("</div>"));
     }
 
+    type Pt = (f64, f64);
+    fn pt(v: &serde_json::Value) -> Pt { (v[0].as_f64().unwrap(), v[1].as_f64().unwrap()) }
+    fn cross(o: Pt, a: Pt, b: Pt) -> f64 { (a.0 - o.0) * (b.1 - o.1) - (a.1 - o.1) * (b.0 - o.0) }
+    fn inside(p: Pt, poly: &[Pt]) -> bool {
+        let mut c = false;
+        for i in 0..poly.len() {
+            let (a, b) = (poly[i], poly[(i + 1) % poly.len()]);
+            if (a.1 > p.1) != (b.1 > p.1) && p.0 < (b.0 - a.0) * (p.1 - a.1) / (b.1 - a.1) + a.0 { c = !c; }
+        }
+        c
+    }
+    fn crosses(p: Pt, q: Pt, poly: &[Pt]) -> bool {
+        inside(p, poly) || inside(q, poly) || (0..poly.len()).any(|i| {
+            let (a, b) = (poly[i], poly[(i + 1) % poly.len()]);
+            (cross(a, b, p) > 0.0) != (cross(a, b, q) > 0.0) && (cross(p, q, a) > 0.0) != (cross(p, q, b) > 0.0)
+        })
+    }
+
+    /// Nobody walks through furniture: every plain walking edge of `layout.json` stays clear of the
+    /// blocked areas and of every desk's footprint. Edges marked `seat`, `door` or `in` (sitting
+    /// down, going through a door, Uno's chair) may enter one.
+    #[test]
+    fn walking_routes_avoid_furniture_and_reach_every_seat() {
+        let l: serde_json::Value = serde_json::from_str(LAYOUT).unwrap();
+        let mut node: std::collections::BTreeMap<String, Pt> =
+            l["walk"]["nodes"].as_object().unwrap().iter().map(|(k, v)| (k.clone(), pt(v))).collect();
+        node.insert("U0".into(), pt(&l["uno"]));
+        let fp: Vec<Pt> = l["desk_footprint"].as_array().unwrap().iter().map(pt).collect();
+        let mut blocked: Vec<(String, Vec<Pt>)> = l["blocked"].as_object().unwrap().iter()
+            .map(|(k, v)| (k.clone(), v.as_array().unwrap().iter().map(pt).collect())).collect();
+        for (i, d) in l["desks"].as_array().unwrap().iter().enumerate() {
+            node.insert(format!("s{}", i + 1), pt(&d["seat"]));
+            let (x, y) = (d["x"].as_f64().unwrap(), d["y"].as_f64().unwrap());
+            blocked.push((format!("desk{}", i + 1), fp.iter().map(|p| (x + p.0, y + p.1)).collect()));
+        }
+        let edges = l["walk"]["edges"].as_array().unwrap();
+        let mut bad = Vec::new();
+        for e in edges {
+            let (a, b) = (e[0].as_str().unwrap(), e[1].as_str().unwrap());
+            let (p, q) = (*node.get(a).unwrap_or_else(|| panic!("no node {a}")), *node.get(b).unwrap_or_else(|| panic!("no node {b}")));
+            if e.get(2).is_some() { continue; }
+            for (name, poly) in &blocked {
+                if crosses(p, q, poly) { bad.push(format!("{a}-{b} through {name}")); }
+            }
+        }
+        assert!(bad.is_empty(), "{bad:?}");
+        // every seat, every wander spot and Uno's chair are reachable from Uno's door
+        let mut seen = std::collections::BTreeSet::from(["DOOR".to_string()]);
+        loop {
+            let before = seen.len();
+            for e in edges {
+                let (a, b) = (e[0].as_str().unwrap().to_string(), e[1].as_str().unwrap().to_string());
+                if seen.contains(&a) { seen.insert(b.clone()); }
+                if seen.contains(&b) { seen.insert(a); }
+            }
+            if seen.len() == before { break; }
+        }
+        let spots: Vec<String> = l["walk"]["spots"].as_array().unwrap().iter().map(|s| s[0].as_str().unwrap().to_string()).collect();
+        for k in node.keys().filter(|k| k.starts_with('s') && k[1..].parse::<u32>().is_ok()).chain(spots.iter()).chain(["U0".to_string()].iter()) {
+            assert!(seen.contains(k), "{k} cannot be reached");
+        }
+        // hand-offs walk Uno to each member's aisle node
+        for i in 1..MEMBERS.len() { assert!(node.contains_key(&format!("a{i}")), "a{i}"); }
+    }
+
     #[test]
     fn projects_are_listed_in_picker_order_for_the_chips() {
         let (mut a, b) = (project("a<b", &[]), project("beta", &[]));
@@ -267,6 +339,16 @@ mod tests {
         let html = office(&[&a, &b]);
         let (i, j) = (html.find("data-id=\"p0\" data-name=\"a&lt;b\" data-last=\"2026-01-02T03:10:00+00:00\"").unwrap(), html.find("data-id=\"p1\" data-name=\"beta\"").unwrap());
         assert!(i < j);
+    }
+
+    #[test]
+    fn failed_server_checks_are_listed_up_ones_not() {
+        let mut p = project("shop", &[]);
+        p.checks = vec![domain::HostCheck { target: "uat.example:8080".into(), up: false, since: "2026-01-02T03:00:00+00:00".into(), time: "t".into() },
+                        domain::HostCheck { target: "api.example".into(), up: true, since: "s".into(), time: "t".into() }];
+        let html = office(&[&p]);
+        assert!(html.contains("<i class=\"x\" data-project=\"shop\" data-target=\"uat.example:8080\" data-since=\"2026-01-02T03:00:00+00:00\""));
+        assert!(!html.contains("api.example"));
     }
 
     #[test]
