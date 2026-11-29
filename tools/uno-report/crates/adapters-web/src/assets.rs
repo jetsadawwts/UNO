@@ -99,7 +99,14 @@ main:has(#office.on){max-width:1440px}
 .ofc-detail{display:flex;flex-wrap:wrap;gap:8px 28px}.ofc-detail div{display:flex;flex-direction:column}.ofc-detail small{color:var(--muted);font-size:12px}
 .ofc-side{display:flex;flex-direction:column;gap:16px}
 .ofc-tl{font-size:12px;margin:3px 0 2px;display:flex;flex-wrap:wrap;gap:2px 6px;align-items:center}.ofc-ti{width:12px;height:12px;stroke:currentColor;fill:none;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;margin-right:2px;vertical-align:-1px}.ofc-ok{color:var(--c2)}.ofc-run{color:var(--c1)}
-.ofc-must ul{max-height:420px;overflow:auto}.ofc-n-e b{color:var(--c3)}.ofc-n-a b{color:#b7701a}
+.ofc-chips{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0 0}.ofc-chip{border:1px solid var(--line);background:var(--card);border-radius:99px;padding:3px 11px;font:inherit;font-size:13px;display:inline-flex;gap:6px;align-items:center;color:var(--fg);cursor:pointer}
+.ofc-chip b{background:var(--line);border-radius:99px;padding:0 7px;font-size:11.5px}.ofc-chip.on{background:var(--c1);color:#fff;border-color:var(--c1)}.ofc-chip.on b{background:rgba(255,255,255,.25);color:#fff}
+.ofc-chip.err b{background:var(--c3);color:#fff}.ofc-chip.quiet:not(.on){opacity:.6}
+.ofc-g{margin:0 0 6px}.ofc-g .gh{display:flex;width:100%;justify-content:space-between;gap:8px;background:none;border:0;border-bottom:1px dashed var(--line);color:var(--fg);font:inherit;font-size:13px;font-weight:600;padding:5px 0;cursor:pointer;text-align:left}
+.ofc-g .gh .muted{font-weight:400}.ofc-g ul{margin:4px 0 6px;padding-left:18px;font-size:13px}.ofc-g ol{list-style:none;margin:0;padding:0}
+.ofc-more{background:none;border:0;color:var(--c1);font:inherit;font-size:12px;cursor:pointer;padding:4px 0}.ofc-quiet{font-size:12px;color:var(--muted);margin:8px 0 0}
+.ofc-dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--c3)}.ofc-man.dim,.ofc-tag.dim{opacity:.3}
+#ofc-must{max-height:420px;overflow:auto}.ofc-n-e b{color:var(--c3)}.ofc-n-a b{color:#b7701a}
 .ofc-must{border-color:#d9a55c;background:color-mix(in srgb,#f0b66a 12%,var(--card))}.ofc-must ul{margin:0;padding-left:18px;font-size:13px}.ofc-must li{padding:3px 0}
 .ofc-hand{list-style:none;margin:0;padding:0;font-size:13px}.ofc-hand li{padding:7px 0;border-bottom:1px solid var(--line)}.ofc-hand li:last-child{border-bottom:0}.ofc-hand li span{color:var(--muted);font-size:12px}
 .ofc-legend{display:flex;flex-wrap:wrap;gap:6px 12px;font-size:12px;color:var(--muted);margin-top:12px}.ofc-legend span{display:flex;gap:4px;align-items:center}.ofc-legend svg{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
@@ -139,7 +146,7 @@ document.getElementById('theme').onclick=()=>{var o=['auto','light','dark'];var 
 function showP(id,keep){if(!document.getElementById(id))id='all';
  document.querySelectorAll('.pview').forEach(e=>e.classList.remove('on'));document.getElementById(id).classList.add('on');
  document.getElementById('psel').value=id;document.querySelector('.pbar').classList.toggle('inp',id!=='all');
- if(!keep)window.scrollTo(0,0);put('proj',id)}
+ if(!keep)window.scrollTo(0,0);put('proj',id);document.dispatchEvent(new Event('uno-proj'))}
 function bindDyn(){
  document.getElementById('psel').onchange=e=>showP(e.target.value);
  document.querySelector('.pbar .back').onclick=()=>showP('all');
@@ -244,7 +251,7 @@ function arrive(c){c.at=c.goal;c.goal=null;c.t=0;if(c.at===c.seat){if(c.uno)c.er
 /* data */
 var SEL='Uno',handSeen=null,QUEUE=[],BUSY=0,REPLAY=600000,LAST={};
 setInterval(function(){if(QUEUE.length&&Date.now()>BUSY&&!C[0].errand){BUSY=Date.now()+1500;handOff(QUEUE.shift())}},500);
-function data(){var out={m:{},h:[],t:{},w:[],n:[],open:0};document.querySelectorAll('#ofc-data .s').forEach(function(e){out.open+=+e.dataset.open||0});document.querySelectorAll('#ofc-data .m').forEach(function(e){var d=e.dataset,f=d.time&&Date.now()-Date.parse(d.time)<=FRESH;out.m[d.who]=f?d:null});
+function data(){var out={m:{},h:[],t:{},w:[],n:[],p:[],open:0};document.querySelectorAll('#ofc-data .s').forEach(function(e){out.open+=+e.dataset.open||0});document.querySelectorAll('#ofc-data .p').forEach(function(e){out.p.push(e.dataset)});document.querySelectorAll('#ofc-data .m').forEach(function(e){var d=e.dataset,f=d.time&&Date.now()-Date.parse(d.time)<=FRESH;out.m[d.who]=f?d:null});
  document.querySelectorAll('#ofc-data .h').forEach(function(e){out.h.push(e.dataset)});document.querySelectorAll('#ofc-data .w').forEach(function(e){out.w.push(e.dataset)});document.querySelectorAll('#ofc-data .n').forEach(function(e){out.n.push(e.dataset)});document.querySelectorAll('#ofc-data .t').forEach(function(e){out.t[e.dataset.project+'/'+e.dataset.id]=e.dataset});return out}
 var DATA=data(),ONLINE=false;
 /* online: a Claude Code session is open (or any fresh line); then everyone sits, else everyone goes to the lounge */
@@ -285,28 +292,50 @@ function handCard(h){var parts=[],n={read:0,bash:0,edit:0,other:0};
   else parts.push('<span class="muted">'+esc(tx(['outcome unknown','ไม่ทราบผล']))+'</span>');
   line=parts.join(' · ')}
  else line='<span class="muted">'+esc(Date.now()-Date.parse(h.time)<=FRESH&&!h.closed?tx(['not started yet','ยังไม่เริ่ม']):tx(['no work record','ไม่มีบันทึกการทำงาน']))+'</span>';
- return '<li><b>Uno → '+esc(h.who)+'</b> '+esc(h.desc)+'<div class="ofc-tl">'+line+'</div><span class="muted">'+esc(ago(h.time))+' · '+esc(h.project)+'</span></li>'}
+ return '<li><b>Uno → '+esc(h.who)+'</b> '+esc(h.desc)+'<div class="ofc-tl">'+line+'</div><span class="muted">'+esc(ago(h.time))+'</span></li>'}
 function svgSmall(k){return ICON[k==='other'?'think':k]?'<svg class="ofc-ti" viewBox="0 0 24 24" aria-hidden="true">'+ICON[k==='other'?'think':k]+'</svg>':''}
 /* panels */
 function stateOf(c){if(!c.info)return ['i',!ONLINE?tx(['offline','ออฟไลน์']):c.uno?tx(['free, in his office','ว่าง (อยู่ในห้อง)']):tx(['free, taking a break','ว่าง (พักอยู่)'])];var k=iconFor(c.info);return [k==='wait'?'a':k==='err'?'e':'w',(c.info.task?c.info.task+' · ':'')+tx(TXT[k])]}
-function panels(){var w=0,b=0,a=0,ro=document.getElementById('ofc-roster'),err=[],wait=[];ro.innerHTML='';
- C.forEach(function(c){var s=stateOf(c);if(s[0]==='i')a++;else if(s[0]==='w')w++;else{(s[0]==='e'?err:wait).push('<li class="ofc-n-'+s[0]+'"><b>'+esc(c.n)+'</b> · '+esc(s[1])+(c.info&&c.info.project?' <span class="muted">· '+esc(c.info.project)+'</span>':'')+'</li>')}
+/* projects: chips filter the panels (shared with the Dashboard picker); panels group by project */
+function proj(){var v=(document.getElementById('psel')||{}).value||'all';if(v==='all')return 'all';for(var i=0;i<DATA.p.length;i++)if(DATA.p[i].id===v)return DATA.p[i].name;return 'all'}
+var OPEN={},MORE=false;try{OPEN=JSON.parse(S('ofc-open','{}'))||{}}catch(e){}
+function isOpen(k,def){return Object.prototype.hasOwnProperty.call(OPEN,k)?OPEN[k]:def}
+var RANK={escalated:3,'in-review':4,proposed:5},TS={escalated:['needs your decision','ต้องให้คุณตัดสินใจ'],'in-review':['waiting for your review or merge','รอคุณรีวิว / merge'],proposed:['waiting for your approval','รอคุณอนุมัติ']};
+function head(k,name,n,open,err){return '<button type="button" class="gh" data-k="'+esc(k)+'" aria-expanded="'+open+'"><span>'+(open?'▾ ':'▸ ')+esc(name||'?')+(err?' <i class="ofc-dot"></i>':'')+'</span><span class="muted">'+n+'</span></button>'}
+function chip(id,label,n,err,on){return '<button type="button" class="ofc-chip'+(on?' on':'')+(err?' err':'')+(n?'':' quiet')+'" data-p="'+esc(id)+'">'+esc(label)+(n?' <b>'+n+'</b>':'')+'</button>'}
+function panels(){var P=proj(),inP=function(x){return P==='all'||x===P},w=0,a=0,ro=document.getElementById('ofc-roster'),items=[];ro.innerHTML='';
+ C.forEach(function(c){var s=stateOf(c),pj=c.info&&c.info.project,dim=P!=='all'&&!!pj&&pj!==P;c.m.classList.toggle('dim',dim);c.tag.classList.toggle('dim',dim);
+  if(s[0]==='i')a++;else if(s[0]==='w'){if(inP(pj))w++}else items.push({p:pj||'',r:s[0]==='e'?0:1,h:'<li class="ofc-n-'+s[0]+'"><b>'+esc(c.n)+'</b> · '+esc(s[1])+'</li>'});
   var bt=document.createElement('button');bt.type='button';if(c.n===SEL)bt.className='sel';
   bt.innerHTML='<span><b>'+esc(c.n)+'</b><small>'+esc(tx(ROLES[c.n]))+'</small></span><span class="s ofc-s-'+s[0]+'">'+esc(s[1])+'</span>';bt.onclick=function(){SEL=c.n;panels()};ro.appendChild(bt)});
- var turns=DATA.w.filter(function(x){return Date.now()-Date.parse(x.time)<=FRESH}).map(function(x){return '<li class="ofc-n-a"><b>Uno</b> · '+esc(tx(['finished a turn, waiting for your reply','ตอบเสร็จ รอคำตอบจากคุณ']))+' <span class="muted">· '+esc(x.project)+(x.task?' · '+esc(x.task):'')+' · '+esc(ago(x.time))+'</span></li>'});
- var TS={escalated:['needs your decision','ต้องให้คุณตัดสินใจ'],'in-review':['waiting for your review or merge','รอคุณรีวิว / merge'],proposed:['waiting for your approval','รอคุณอนุมัติ']};
- var tasks=['escalated','in-review','proposed'].map(function(st){return DATA.n.filter(function(x){return x.status===st}).map(function(x){return '<li class="ofc-n-t"><b>'+esc(x.id)+'</b> '+esc(x.title)+'<br><span class="muted">'+esc(tx(TS[st]))+' · '+esc(x.project)+'</span></li>'}).join('')}).join('');
- var must=err.concat(wait,turns);b=must.length+DATA.n.length;
- document.getElementById('ofc-must').innerHTML=(must.join('')+tasks)||'<li class="muted">'+esc(tx(['Nothing','ไม่มี']))+'</li>';
- document.getElementById('ofc-stats').innerHTML=[[w,['Working','กำลังทำงาน'],['Including Uno','รวม Uno']],[b,['Needs you','ต้องดู'],['Replies, approvals, reviews, errors','รอคุณตอบ อนุมัติ รีวิว หรือ error']],
+ DATA.w.filter(function(x){return Date.now()-Date.parse(x.time)<=FRESH}).forEach(function(x){items.push({p:x.project,r:2,h:'<li class="ofc-n-a"><b>Uno</b> · '+esc(tx(['finished a turn, waiting for your reply','ตอบเสร็จ รอคำตอบจากคุณ']))+' <span class="muted">· '+(x.task?esc(x.task)+' · ':'')+esc(ago(x.time))+'</span></li>'})});
+ DATA.n.forEach(function(x){items.push({p:x.project,r:RANK[x.status]||5,h:'<li class="ofc-n-t"><b>'+esc(x.id)+'</b> '+esc(x.title)+'<br><span class="muted">'+esc(tx(TS[x.status]||['','']))+'</span></li>'})});
+ var cnt={},errp={},groups={},order=[];items.forEach(function(i){cnt[i.p]=(cnt[i.p]||0)+1;if(i.r===0)errp[i.p]=1;if(inP(i.p)){if(!groups[i.p]){groups[i.p]=[];order.push(i.p)}groups[i.p].push(i)}});
+ var top=function(p){return Math.min.apply(null,groups[p].map(function(i){return i.r}))};order.sort(function(x,y){return top(x)-top(y)||x.localeCompare(y)});
+ var html=order.map(function(pj,gi){var g=groups[pj].sort(function(x,y){return x.r-y.r}),k='n:'+pj,op=P!=='all'||isOpen(k,gi<2);
+  return '<div class="ofc-g">'+head(k,pj,g.length,op,errp[pj])+(op?'<ul>'+g.map(function(i){return i.h}).join('')+'</ul>':'')+'</div>'}).join('');
+ if(P==='all'){var quiet=DATA.p.filter(function(p){return !cnt[p.name]}).map(function(p){return p.name});
+  if(quiet.length)html+='<p class="ofc-quiet">'+esc(tx([quiet.length+' with nothing for you: ','ไม่มีเรื่องให้ดู '+quiet.length+' โปรเจกต์: ']))+esc(quiet.join(', '))+'</p>'}
+ document.getElementById('ofc-must').innerHTML=html||'<p class="muted">'+esc(tx(['Nothing','ไม่มี']))+'</p>';
+ var hg={},horder=[];DATA.h.forEach(function(h){if(!inP(h.project))return;if(!hg[h.project]){hg[h.project]=[];horder.push(h.project)}hg[h.project].push(h)});
+ document.getElementById('ofc-hand').innerHTML=horder.map(function(pj,gi){var k='h:'+pj,op=P!=='all'||isOpen(k,gi<1),full=isOpen('hm:'+pj,false),list=hg[pj],show=full?list:list.slice(0,3);
+  return '<div class="ofc-g">'+head(k,pj,list.length,op,false)+(op?'<ol>'+show.map(handCard).join('')+'</ol>'+(list.length>3?'<button type="button" class="ofc-more" data-k="hm:'+esc(pj)+'" aria-expanded="'+full+'">'+esc(full?tx(['Show fewer','ย่อ']):tx(['+'+(list.length-3)+' more','+ อีก '+(list.length-3)+' รายการ']))+'</button>':''):'')+'</div>'}).join('')||'<p class="muted">'+esc(tx(['No hand-offs yet','ยังไม่มีการส่งงาน']))+'</p>';
+ var ps=DATA.p,many=ps.length>10,vis=ps.filter(function(p){return !many||MORE||cnt[p.name]||p.name===P||Date.now()-Date.parse(p.last)<=86400000}),hid=ps.length-vis.length;
+ document.getElementById('ofc-chips').innerHTML=chip('all',tx(['All projects','ทุกโปรเจกต์']),items.length,0,P==='all')+vis.map(function(p){return chip(p.id,p.name,cnt[p.name]||0,errp[p.name],p.name===P)}).join('')+
+  (hid?'<button type="button" class="ofc-chip quiet" data-more="1">'+esc(tx(['Others','อื่นๆ']))+' <b>'+hid+'</b></button>':'')+(many&&MORE?'<button type="button" class="ofc-chip quiet" data-more="0">'+esc(tx(['Fewer','ย่อ']))+'</button>':'');
+ document.getElementById('ofc-stats').innerHTML=[[w,['Working','กำลังทำงาน'],['Including Uno','รวม Uno']],[items.filter(function(i){return inP(i.p)}).length,['Needs you','ต้องดู'],['Replies, approvals, reviews, errors','รอคุณตอบ อนุมัติ รีวิว หรือ error']],
   ONLINE?[a,['Free','ว่าง'],['No task now, taking a break','ยังไม่มีงาน กำลังพัก']]:[a,['Offline','ออฟไลน์'],['No Claude Code session open','ไม่มี session ของ Claude Code เปิดอยู่']]].map(function(x){return '<div class="ofc-stat"><b class="n">'+x[0]+'</b><b>'+esc(tx(x[1]))+'</b><span>'+esc(tx(x[2]))+'</span></div>'}).join('');
  var c=C.find(function(x){return x.n===SEL}),s=stateOf(c),where=c.at===c.seat?(c.uno?tx(["Uno's office",'ห้อง Uno']):tx(['at the desk','ที่โต๊ะ'])):c.errand&&c.at===c.errand.node?tx(["at "+c.errand.b.n+"'s desk",'ที่โต๊ะ '+c.errand.b.n]):c.at&&PLACE[c.at]?tx(PLACE[c.at]):tx(['walking','กำลังเดิน']);
  document.getElementById('ofc-detail').innerHTML='<div><b style="font-size:17px">'+esc(c.n)+'</b><small>'+esc(tx(ROLES[c.n]))+'</small></div><div><small>'+esc(tx(['Now','ตอนนี้']))+'</small>'+esc(s[1])+
   (c.info&&c.info.project?' <span class="muted">· '+esc(c.info.project)+'</span>':'')+'</div><div><small>'+esc(tx(['Where','อยู่ที่']))+'</small>'+esc(where)+'</div>'+(LAST[c.n]?'<div><small>'+esc(tx(['Last task from Uno','งานล่าสุดจาก Uno']))+'</small>'+esc(LAST[c.n].desc)+' <span class="muted">· '+esc(ago(LAST[c.n].time))+'</span></div>':'');
- document.getElementById('ofc-hand').innerHTML=DATA.h.slice(0,12).map(handCard).join('')||'<li class="muted">'+esc(tx(['No hand-offs yet','ยังไม่มีการส่งงาน']))+'</li>';
  var bar=document.getElementById('ofc-stagebar'),pick2=(c.info&&c.info.task)?c:C.find(function(x){return x.info&&x.info.task}),task=pick2&&DATA.t[pick2.info.project+'/'+pick2.info.task];
  if(!task){bar.hidden=true}else{bar.hidden=false;var S=['proposed','ready','in-progress','in-review','done'],SN=[['Proposed','เสนอ'],['Ready','พร้อมทำ'],['In progress','กำลังทำ'],['In review','รอรีวิว'],['Done','เสร็จ']],at=S.indexOf(task.status);
   bar.innerHTML='<h3>'+esc(task.id)+' · '+esc(task.title)+' <span class="muted" style="font-weight:400;font-size:12px">tasks.md · '+esc(task.status)+'</span></h3><ol>'+S.map(function(x,i){return '<li class="'+(at<0?'':i<at?'done':i===at?'now':'')+'"><small>'+(i+1)+'</small><b>'+esc(tx(SN[i]))+'</b></li>'}).join('')+'</ol>'}}
+document.getElementById('ofc-chips').onclick=function(e){var b=e.target.closest('button');if(!b)return;if(b.dataset.more){MORE=b.dataset.more==='1';panels();return}
+ if(b.dataset.p)showP(b.dataset.p,true)};
+document.querySelectorAll('#ofc-must,#ofc-hand').forEach(function(box){box.onclick=function(e){var b=e.target.closest('button[data-k]');if(!b)return;
+ OPEN[b.dataset.k]=b.getAttribute('aria-expanded')!=='true';put('ofc-open',JSON.stringify(OPEN));panels()}});
+document.addEventListener('uno-proj',panels);
 document.getElementById('ofc-legend').innerHTML=['bash','edit','read','agent','think','wait','err','done'].map(function(k){return '<span>'+svg(k)+esc(tx(TXT[k]))+'</span>'}).join('');
 /* motion */
 var last=performance.now();

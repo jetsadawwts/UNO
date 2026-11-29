@@ -53,8 +53,8 @@ pub(crate) const MEMBERS: [(&str, &str, &str); 13] = [
     ("Mu", "Developer", "นักพัฒนา (เขียนโค้ด)"),
 ];
 
-/// Most hand-offs listed.
-const HANDOFFS: usize = 20;
+/// Most hand-offs listed per project (the page groups them by project).
+const HANDOFFS: usize = 8;
 
 /// `tasks.md` statuses that wait for a person (escalated, review or merge, approval).
 const NEEDS_PERSON: [&str; 3] = ["escalated", "in-review", "proposed"];
@@ -106,6 +106,10 @@ pub(crate) fn office(projects: &[&Project]) -> String {
     let mut out = String::from("<div class=\"ofc-data\" hidden>");
     // Open Claude Code sessions across projects: members sit at their desks while any is open.
     out += &format!("<i class=\"s\" data-open=\"{}\"></i>", projects.iter().map(|p| p.sessions).sum::<usize>());
+    // Projects in picker order (`p0`, `p1`… as on the Dashboard) with their latest event: chips.
+    for (i, p) in projects.iter().enumerate() {
+        out += &format!("<i class=\"p\" data-id=\"p{i}\" data-name=\"{}\" data-last=\"{}\"></i>", esc(&p.name), esc(&p.last));
+    }
     for (name, _, _) in MEMBERS {
         out += &member("m", name, newest(projects, name));
     }
@@ -117,15 +121,15 @@ pub(crate) fn office(projects: &[&Project]) -> String {
     for (project, l) in &others {
         out += &member("o", &l.who, Some((project, l)));
     }
-    // Hand-offs with the member's work after each one, newest first across projects.
+    // Hand-offs with the member's work after each one: the newest few of each project, newest first.
     let mut hand: Vec<(&str, Handoff, bool)> = projects.iter()
-        .flat_map(|p| domain::handoffs(&p.calls, &p.steps).into_iter().map(move |h| {
+        .flat_map(|p| domain::handoffs(&p.calls, &p.steps).into_iter().take(HANDOFFS).map(move |h| {
             let ended = p.ended.get(&h.session).is_some_and(|end| *end >= h.time);
             (p.name.as_str(), h, ended)
         }))
         .collect();
     hand.sort_by(|a, b| b.1.time.cmp(&a.1.time));
-    for (project, h, ended) in hand.into_iter().take(HANDOFFS) {
+    for (project, h, ended) in hand {
         let tools: Vec<String> = h.tools.iter().map(|(k, v)| format!("{k}:{v}")).collect();
         out += &format!("<i class=\"h\" data-time=\"{}\" data-who=\"{}\" data-desc=\"{}\" data-project=\"{}\" data-start=\"{}\" data-end=\"{}\" data-last=\"{}\" data-tools=\"{}\" data-closed=\"{}\"></i>",
                         esc(&h.time), esc(&h.who), esc(&h.description), esc(project), esc(&h.started), esc(&h.ended), esc(&h.last),
@@ -170,13 +174,13 @@ pub(crate) fn office_page(projects: &[&Project]) -> String {
          <div class=\"ofc-tools\"><button type=\"button\" class=\"pill-btn\" id=\"ofc-zoom\" aria-pressed=\"false\">{}</button>\
          <button type=\"button\" class=\"pill-btn\" id=\"ofc-names\" aria-pressed=\"false\">{}</button></div></div>\
          <div class=\"ofc-roles\" hidden>{roles}</div>\
-         <section class=\"ofc-stats\" id=\"ofc-stats\"></section>\
+         <div class=\"ofc-chips\" id=\"ofc-chips\"></div><section class=\"ofc-stats\" id=\"ofc-stats\"></section>\
          <div class=\"ofc\">\
          <section class=\"ofc-card\"><h3>{}</h3><div class=\"ofc-roster\" id=\"ofc-roster\"></div></section>\
          <div class=\"ofc-mid\"><div class=\"ofc-scene\" id=\"ofc-sc\" role=\"img\" aria-label=\"UNO office: team members at their desks or away\"><div class=\"ofc-stage\" id=\"ofc-st\"></div></div>\
          <section class=\"ofc-card ofc-detail\" id=\"ofc-detail\"></section></div>\
-         <div class=\"ofc-side\"><section class=\"ofc-card ofc-must\"><h3>{}</h3><ul id=\"ofc-must\"></ul></section>\
-         <section class=\"ofc-card\"><h3>{}</h3><ol class=\"ofc-hand\" id=\"ofc-hand\"></ol><div class=\"ofc-legend\" id=\"ofc-legend\"></div></section></div>\
+         <div class=\"ofc-side\"><section class=\"ofc-card ofc-must\"><h3>{}</h3><div id=\"ofc-must\"></div></section>\
+         <section class=\"ofc-card\"><h3>{}</h3><div class=\"ofc-hand\" id=\"ofc-hand\"></div><div class=\"ofc-legend\" id=\"ofc-legend\"></div></section></div>\
          </div>\
          <section class=\"ofc-card ofc-stagebar\" id=\"ofc-stagebar\" hidden></section>\
          <div id=\"ofc-data\">{}</div>\
@@ -254,6 +258,15 @@ mod tests {
             at = i;
         }
         assert!(html.starts_with("<div class=\"ofc-data\" hidden>") && html.ends_with("</div>"));
+    }
+
+    #[test]
+    fn projects_are_listed_in_picker_order_for_the_chips() {
+        let (mut a, b) = (project("a<b", &[]), project("beta", &[]));
+        a.last = "2026-01-02T03:10:00+00:00".into();
+        let html = office(&[&a, &b]);
+        let (i, j) = (html.find("data-id=\"p0\" data-name=\"a&lt;b\" data-last=\"2026-01-02T03:10:00+00:00\"").unwrap(), html.find("data-id=\"p1\" data-name=\"beta\"").unwrap());
+        assert!(i < j);
     }
 
     #[test]
@@ -352,7 +365,7 @@ mod tests {
     #[test]
     fn page_has_every_panel_and_the_data_pane() {
         let html = office_page(&[]);
-        for id in ["ofc-stats", "ofc-roster", "ofc-sc", "ofc-st", "ofc-detail", "ofc-must", "ofc-hand", "ofc-legend", "ofc-stagebar", "ofc-zoom", "ofc-names"] {
+        for id in ["ofc-chips", "ofc-stats", "ofc-roster", "ofc-sc", "ofc-st", "ofc-detail", "ofc-must", "ofc-hand", "ofc-legend", "ofc-stagebar", "ofc-zoom", "ofc-names"] {
             assert!(html.contains(&format!("id=\"{id}\"")), "{id}");
         }
         assert!(html.contains(&format!("<div id=\"ofc-data\">{}</div>", office(&[]))));

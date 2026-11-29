@@ -112,6 +112,18 @@ def main():
             (data / "zeta" / "tasks.md").write_text("| ID | Task | Status |\n|---|---|---|\n| T1 | New | open |\n", encoding="utf-8")
             added = until(lambda: "zeta" in pg.inner_text("#psel") and pg.evaluate(CONSISTENT), 5)
             check("new project → page lists it", added is not None and not errors, f"errors={errors}")
+
+            pg.click("nav button[data-v=office]")
+            pg.wait_for_selector("#ofc-chips button[data-p=p1]")
+            pg.click("#ofc-chips button[data-p=p1]")
+            name = pg.evaluate("document.querySelector('#ofc-data .p[data-id=p1]').dataset.name")
+            heads = pg.evaluate("[...document.querySelectorAll('#ofc-must .gh,#ofc-hand .gh')].map(b=>b.innerText.split('\\n')[0].replace(/^[▾▸] /,''))")
+            on = pg.evaluate("[...document.querySelectorAll('#ofc-chips .on')].map(b=>b.dataset.p)")
+            picked = pg.evaluate("document.getElementById('psel').value")
+            check("Office chip filters both panels and the Dashboard picker",
+                  on == ["p1"] and picked == "p1" and all(h.strip() == name for h in heads) and not errors,
+                  f"on={on}, picker={picked}, groups={heads}, errors={errors}")
+            pg.click("#ofc-chips button[data-p=all]")
             b.close()
     finally:
         proc.terminate()
