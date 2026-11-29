@@ -23,6 +23,7 @@ Every reply ends with HANDOFF and DELIVERABLES, inside the return format below. 
 - **DELIVERABLES:** your own deliverables, one line each. Use the ledger id from the brief (`L3`), else `-`. `done` needs evidence: a file you wrote, a name under `.uno/evidence/<task-id>/`, or `reply` when the reply itself is the deliverable; never a full path. Anything not done gets a reason code: `no-preview`, `no-browser`, `login-needed`, `owner-skipped`, `blocked-by-zone`, `out-of-scope`, `other`.
 - Never put prompts, real data, secrets or command output in either block.
 - Paths in your reply, blocks and reports are relative to the repo (`src/cli.py:12`), never full local paths (`/Users/…`).
+- Your write scope, enforced by `guard_zones`: UI files only (`*.tsx`, `*.jsx`, `*.vue`, `*.svelte`, `*.css`, `*.scss`, `*.sass`, `*.less`, `*.html`, `templates/`, `styles/`); `.uno/` as your instructions say. A file outside it belongs to another member: name it under HANDOFF.
 - Save your report as `.uno/evidence/<task-id>/gamma-<mode>.md` (for example `gamma-build.md`) and name it in DELIVERABLES. That folder is the only place in `.uno/` you may write. In `design` mode you write nothing: Uno saves your proposal.
 - Examples: `- Theta — the discharge screen has a new Print step — src/pages/Discharge.tsx:120 — in-plan: yes` · `- L6 — conditionally-complete — src/pages/Discharge.tsx — no-preview`
 

@@ -57,6 +57,8 @@ When the PR is open, finish with a short report (PR link, review label, what the
 
 `route.py` and `ledger.py` are in this plugin's `scripts/` folder, two levels up from this skill's base directory: `<plugin>` = the base directory without `/skills/work`. Run them exactly as `python3 "<plugin>/scripts/route.py" …` and `python3 "<plugin>/scripts/ledger.py" …`, one plain command per Bash call (no pipes, redirects or `;`): UNO's hook then runs them without a prompt. Read their JSON output directly. The rules are in `references/routing.md`.
 
+**Your Bash is read-only** (the `guard_lead_bash` hook enforces it in onboarded projects): read-only git (`status`, `log`, `diff`, `show`, `rev-parse`, `ls-files`, `ls-tree`, `branch --list`, `remote get-url`, `symbolic-ref`, `merge-base`), `gh pr view/list/checks/diff`, `ls`, `cat`, `head`, `tail`, `wc`, `grep`, `find` without actions, `pwd`, `date`, and `route.py`/`ledger.py`. One plain command per call, run in the project folder: never `git -C`. Anything that changes or runs something goes to its member. Members write only inside their scope (`guard_zones`, `hooks/member_scopes.json`); a project adds globs in `.uno/member-scopes.json` (`{"add": {"ui-designer": ["web/views/**"]}}`).
+
 | When | Run | Then |
 |---|---|---|
 | C1, while writing the plan | `route.py c1 --plan .uno/plans/<task-id>.md --task <task-id>` | list each `dispatch` item in the plan's "Deliverables" section; save the output with Write to `.uno/tasks/<task-id>/c1.json` |

@@ -2,6 +2,47 @@
 
 Newest first. Each entry: what changed, why, and what to do after updating.
 
+## v0.5.31 — 2026-11-29
+**Phase 4, part 1 (enforcement)** of the flow redesign. Plan: `docs/proposals/2026-11-29-phase-4-tool-permissions-plan.md`. Hooks now enforce what the instructions said.
+- **Member write scopes** (`guard_zones.py` with the new `hooks/member_scopes.json`, read by `agent_type`). Each member may write only its own kind of file:
+  - **Delta:** test files.
+  - **Gamma:** UI files.
+  - **Theta:** docs, plus the profile's `User docs` folder.
+  - **Iota:** infra and CI.
+  - **Kappa:** migrations, schema, models and seeds.
+  - **Lambda:** ADRs.
+  - **Mu:** everything except `.claude/` and `CLAUDE.md`.
+  - **Alpha, Eta, Zeta, Beta, Epsilon:** nothing in the repo.
+
+  How the check works:
+  - `.uno/` is UNO's own data (a link outside the repo) and is not scope-checked.
+  - Forbidden zones and the plan gate still come first.
+  - A project may add globs per member in `.uno/member-scopes.json` (add-only; paths that escape the repo are ignored).
+  - Agent types not listed (other plugins) are not checked.
+  - `UNO_MEMBER_SCOPES=off` turns it off.
+  - A block is logged by rule and member, never by content.
+- **Uno's Bash is read-only** in onboarded projects (`guard_lead_bash.py`).
+  - **Allowed:**
+    - git: `status`, `log`, `diff` (and `--output=` only into `.uno/tasks/`), `show`, `rev-parse`, `ls-files`, `ls-tree`, `branch --list`/`--show-current`, `remote get-url`, `symbolic-ref`, `merge-base`, `blame`, `describe`
+    - gh: `gh pr view`, `list`, `checks`, `diff`
+    - shell: `ls`, `cat`, `head`, `tail`, `wc`, `grep`, `find` (without `-delete`/`-exec`), `pwd`, `date`
+    - routing: this plugin's `route.py`/`ledger.py`
+  - **Blocked:** everything else, including `git -C`. The message names the member to brief. Subagents are not affected; `UNO_LEAD_BASH=allow` turns it off.
+- **No browser for Uno** in onboarded projects (`guard_browser.py`). Members still browse the fake-data preview under the same host rules. `UNO_LEAD_BROWSER=allow` turns it off. Until v0.5.32 adds member capture, the on-screen check is `conditionally-complete — no-browser`.
+- **Settings templates** (`new-project/templates/settings.*.json`) allow the read-only commands Uno uses, so they run without a prompt: `git ls-files`, `git symbolic-ref`, `git remote get-url`, `git blame`, `git describe`, `head`, `tail`, `pwd`, `date`.
+- **Instructions:**
+  - `/core:work` names Uno's read-only list and the scopes, and says never `git -C`.
+  - Every agent names its write scope.
+- **Tests:** hooks 325 (+71: two cases per member scope, the read-only list both ways, browser for Uno). Agents 12, skills 14.
+- **After updating:**
+  - Update `core@uno` and restart sessions.
+  - **Existing projects:** add these lines to the `allow` list in each project's `.claude/settings.local.json` (new projects get them from the template):
+    ```
+    "Bash(git ls-files:*)", "Bash(git symbolic-ref:*)", "Bash(git remote get-url:*)", "Bash(git blame:*)",
+    "Bash(git describe:*)", "Bash(head:*)", "Bash(tail:*)", "Bash(pwd)", "Bash(date)"
+    ```
+  - If a member is blocked for a file it should own in a project, add the glob in that project's `.uno/member-scopes.json`.
+
 ## v0.5.30 — 2026-11-29
 Fixes from the second dry run of `/core:work T1` (all 7 earlier fixes confirmed there).
 1. **`route.py` no longer re-dispatches finished work.**

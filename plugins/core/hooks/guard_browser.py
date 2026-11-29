@@ -5,7 +5,9 @@ Matches any tool whose name contains "Browser" or "chrome" (built-in browser, Cl
 Playwright MCP). If its input has a URL, the host must be localhost / 127.0.0.1 or listed on the
 `- Allowed hosts:` line of the `## Preview` section in .uno/project-profile.md, and that section
 must say `- Data: fake` (owner-confirmed). Anything else is blocked, so a remembered login can
-never be used on a production system. Active only in onboarded projects. Never blocks on its own bug.
+never be used on a production system. Since v0.5.31 the main session (Uno) gets no browser at all in
+onboarded projects: members capture screens (UNO_LEAD_BROWSER=allow turns that off).
+Active only in onboarded projects. Never blocks on its own bug.
 """
 import json
 import os
@@ -89,7 +91,11 @@ def main():
     if not os.path.exists(os.path.join(root, ".uno", "zones")):
         return 0
     try:
-        reason = check(root, find_url(event.get("tool_input") or {}))
+        if not event.get("agent_id") and os.environ.get("UNO_LEAD_BROWSER", "") != "allow":
+            reason = ("UNO: Uno does not use the browser in an onboarded project. Delta, Gamma or Theta "
+                      "capture the screens; a login screen is the owner's to sign in.")
+        else:
+            reason = check(root, find_url(event.get("tool_input") or {}))
     except Exception:
         return 0
     if not reason:

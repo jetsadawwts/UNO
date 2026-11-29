@@ -192,6 +192,15 @@ def case_paths_relative_and_mu_git_safety():
     assert "`URL: none` (the app has no screens)" in text("release-manager")
 
 
+
+def case_every_agent_names_its_scope():
+    import json as _j
+    scopes = _j.loads((ROOT / "plugins/core/hooks/member_scopes.json").read_text(encoding="utf-8"))["members"]
+    assert set(scopes) == set(TOOLS), f"member_scopes.json members differ: {set(scopes) ^ set(TOOLS)}"
+    for name in TOOLS:
+        assert "Your write scope, enforced by `guard_zones`" in text(name), name
+
+
 CASES = [(n[5:], f) for n, f in sorted(globals().items()) if n.startswith("case_")]
 
 

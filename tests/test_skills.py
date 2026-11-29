@@ -126,6 +126,15 @@ def case_branch_diff_for_reviewers_and_label_exception():
     assert "`URL: none` (no screens)" in t
 
 
+
+def case_uno_bash_read_only_named():
+    t = text(WORK)
+    assert "**Your Bash is read-only**" in t and "never `git -C`" in t and ".uno/member-scopes.json" in t
+    for t2 in ("internal", "sensitive"):
+        s = text(SKILLS / "new-project" / "templates" / f"settings.{t2}.json")
+        assert '"Bash(git ls-files:*)"' in s and '"Bash(git symbolic-ref:*)"' in s, t2
+
+
 CASES = [(n[5:], f) for n, f in sorted(globals().items()) if n.startswith("case_")]
 
 

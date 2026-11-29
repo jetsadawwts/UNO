@@ -3,11 +3,14 @@
 
 Reads `.uno/zones` in the project root. No zones file → allow everything (project not onboarded).
 In an onboarded project the main thread (Uno) may edit only LEAD_FILES; members are told apart by
-the `agent_id` Claude Code sends for subagent calls.
+the `agent_id` Claude Code sends for subagent calls, and each member may write only inside its scope
+in member_scopes.json (by `agent_type`; v0.5.31). `.uno/` is UNO's own data and is not scope-checked.
+A project may add globs per member in `.uno/member-scopes.json`; UNO_MEMBER_SCOPES=off turns it off.
 Exit 2 blocks the tool call and shows stderr to Claude; exit 0 allows it.
 """
 import json
 import os
+import re
 import sys
 from datetime import datetime, timezone
 from fnmatch import fnmatch
@@ -53,6 +56,54 @@ def audit(root, entry):
             fh.write(json.dumps(entry, ensure_ascii=False) + "\n")
     except OSError:
         pass  # logging must never break the session
+
+
+SCOPES_FILE = os.path.join(os.path.dirname(os.path.realpath(__file__)), "member_scopes.json")
+
+
+def user_docs_folder(root):
+    """The profile's `- User docs:` folder under `## Preview`, or None."""
+    try:
+        text = open(os.path.join(root, ".uno", "project-profile.md"), encoding="utf-8").read()
+    except OSError:
+        return None
+    m = re.search(r"^## Preview\s*$(.*?)(?=^## |\Z)", text, re.M | re.S)
+    found = re.search(r"^- User docs:\s*(\S+)", m.group(1), re.M) if m else None
+    folder = found.group(1).strip("`").strip("/") if found else ""
+    return folder if folder and not folder.startswith("<") and ".." not in folder.split("/") else None
+
+
+def scope_problem(root, event, rel):
+    """None when the member may write `rel`; else the reason. Unknown agent types are not checked."""
+    if not event.get("agent_id") or os.environ.get("UNO_MEMBER_SCOPES", "") == "off":
+        return None
+    if rel == ".uno" or rel.startswith(".uno/"):
+        return None
+    kind = str(event.get("agent_type") or "").split(":")[-1]
+    try:
+        with open(SCOPES_FILE, encoding="utf-8") as fh:
+            scope = json.load(fh)["members"].get(kind)
+    except (OSError, ValueError, KeyError):
+        return None
+    if scope is None:
+        return None
+    allow = [p for p in scope.get("allow", []) if isinstance(p, str)]
+    if scope.get("profile_user_docs"):
+        folder = user_docs_folder(root)
+        if folder:
+            allow.append(folder + "/**")
+    try:
+        with open(os.path.join(root, ".uno", "member-scopes.json"), encoding="utf-8") as fh:
+            extra = json.load(fh).get("add", {}).get(kind, [])
+        allow += [p for p in extra if isinstance(p, str) and p and not p.startswith("/") and ".." not in p]
+    except (OSError, ValueError, AttributeError):
+        pass
+    for pattern in scope.get("deny", []):
+        if matches(rel, pattern):
+            return f"denied for {kind} ({pattern})"
+    if any(matches(rel, p) for p in allow):
+        return None
+    return f"outside the {kind} scope"
 
 
 def who(event):
@@ -103,6 +154,13 @@ def main():
         print(f"UNO: Uno plans and delegates; it does not edit '{rel}'. Send this step to "
               "Mu (core:developer), or to the member who owns this kind of file: Delta tests, "
               "Gamma UI, Iota infrastructure, Kappa database, Theta docs, Lambda ADRs.", file=sys.stderr)
+        return 2
+
+    problem = scope_problem(root, event, rel)
+    if problem:
+        audit(root, {**entry, "zone": "scope", "action": "blocked", "rule": "member-scope"})
+        print(f"UNO: '{rel}' is {problem}. Leave it to the member who owns this kind of file and say so "
+              "under HANDOFF, or the owner adds a glob for you in .uno/member-scopes.json.", file=sys.stderr)
         return 2
 
     zone = "normal"

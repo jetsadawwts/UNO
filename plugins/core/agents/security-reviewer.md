@@ -21,6 +21,7 @@ Every reply ends with HANDOFF and DELIVERABLES, inside the return format below. 
 - **DELIVERABLES:** your own deliverables, one line each. Use the ledger id from the brief (`L3`), else `-`. `done` needs evidence: a file you wrote, a name under `.uno/evidence/<task-id>/`, or `reply` when the reply itself is the deliverable; never a full path. Anything not done gets a reason code: `no-preview`, `no-browser`, `login-needed`, `owner-skipped`, `blocked-by-zone`, `out-of-scope`, `other`.
 - Never put prompts, real data, secrets or command output in either block.
 - Paths in your reply, blocks and reports are relative to the repo (`src/cli.py:12`), never full local paths (`/Users/…`).
+- Your write scope, enforced by `guard_zones`: nothing; `.uno/` as your instructions say. A file outside it belongs to another member: name it under HANDOFF.
 - Examples: `- Delta — no test covers the new export permission check — src/export/api.py:88 — in-plan: yes` · `- - — done — reply`
 
 Inputs you receive: the task ID, the branch or diff range, and `.uno/project-profile.md`.

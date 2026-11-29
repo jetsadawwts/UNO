@@ -137,8 +137,9 @@ def main():
     check("plan: edit after plan changed", hook("guard_plan.py", edit("src/a.ts"), repo)[0], 2)
 
     # --- browser hosts ---
-    def browse(url, tool="mcp__Claude_Browser__navigate"):
-        return hook("guard_browser.py", {"tool_name": tool, "tool_input": {"url": url}}, repo)[0]
+    def browse(url, tool="mcp__Claude_Browser__navigate"):  # as a member: Uno has no browser (v0.5.31)
+        return hook("guard_browser.py", {"tool_name": tool, "tool_input": {"url": url}, "agent_id": "b1",
+                                         "agent_type": "core:test-writer"}, repo)[0]
     profile = os.path.join(data, "project-profile.md")
     check("browser: no preview section -> blocked", browse("http://localhost:5173/log"), 2)
     open(profile, "w").write("# P\n## Preview\n- URL: http://localhost:5173\n- Allowed hosts: uat.example.org\n- Data: none\n")
@@ -149,7 +150,7 @@ def main():
     check("browser: allowed host:port ok", browse("http://10.0.0.5:8080/x"), 0)
     check("browser: production host blocked", browse("https://his.example.org/"), 2)
     check("browser: chrome tool, other host blocked", browse("https://mail.example.com", "mcp__claude-in-chrome__navigate"), 2)
-    check("browser: no url (screenshot) ok", hook("guard_browser.py", {"tool_name": "mcp__Claude_Browser__computer", "tool_input": {"action": "screenshot"}}, repo)[0], 0)
+    check("browser: no url (screenshot) ok", hook("guard_browser.py", {"tool_name": "mcp__Claude_Browser__computer", "tool_input": {"action": "screenshot"}, "agent_id": "b1", "agent_type": "core:ui-designer"}, repo)[0], 0)
     check("browser: non-browser tool ignored", hook("guard_browser.py", bash("curl https://his.example.org"), repo)[0], 0)
 
     # --- language-agnostic: dependency files at commit time ---
@@ -471,7 +472,7 @@ def main():
 
     for label, cmd, want in (
         ("plain command", "git status", 0),
-        ("plugin script with quoted path", 'python3 "/x/Application Support/scripts/route.py" c1 --request', 0),
+        ("plugin script with quoted path", f'python3 "{os.path.join(ROOT, "plugins", "core", "scripts", "route.py")}" c1 --request', 0),
         ("pipe inside single quotes", "grep -n 'a|b' file.txt", 0),
         ("semicolon inside double quotes", 'git log --format="%h; %s" -3', 0),
         ("semicolon", "ls .uno; cat .uno/zones", 2),
@@ -497,6 +498,72 @@ def main():
     check("guard_lead_bash: bad input never blocks", r.returncode, 0)
     log = open(os.path.join(repo, ".uno", "audit.log"), encoding="utf-8").read()
     check("guard_lead_bash: logs the rule, not the command", ("lead-one-command" in log, "whoami" in log), (True, False))
+
+    # --- v0.5.31 member scopes (guard_zones) ---
+    def as_member(kind, path, env=None):
+        ev = {**edit(path), "agent_id": "m1", "agent_type": f"core:{kind}"}
+        return hook("guard_zones.py", ev, repo, env)[0]
+
+    for kind, ok, blocked in (
+        ("developer", "src/app/main.py", "CLAUDE.md"),
+        ("developer", "tests/test_a.py", ".claude/settings.local.json"),
+        ("test-writer", "tests/test_cli.py", "src/cli.py"),
+        ("test-writer", "web/src/Button.test.tsx", "README.md"),
+        ("ui-designer", "web/src/Page.vue", "src/api/client.ts"),
+        ("ui-designer", "app/templates/home.html", "migrations/001.sql"),
+        ("doc-writer", "README.md", "src/cli.py"),
+        ("doc-writer", "docs/user-guide/index.html", "tests/test_cli.py"),
+        ("devops-engineer", "Dockerfile", "src/main.rs"),
+        ("devops-engineer", ".github/workflows/ci.yml", "README.md"),
+        ("data-engineer", "db/migrations/002.sql", "src/server.py"),
+        ("architect", "docs/adr/0007-queue.md", "src/main.rs"),
+        ("intake-triager", ".uno/specs/S-01.md", "README.md"),
+        ("release-manager", ".uno/evidence/T7/pr.md", "CHANGELOG.md"),
+        ("security-reviewer", ".uno/evidence/T7/x.md", "src/a.py"),
+    ):
+        check(f"scope: {kind} may write {ok}", as_member(kind, ok), 0)
+        check(f"scope: {kind} may not write {blocked}", as_member(kind, blocked), 2)
+    e = last_zone()
+    check("scope: block logged by rule and member, no content",
+          (e.get("rule"), e.get("name"), "new_string" in e), ("member-scope", "core:security-reviewer", False))
+    check("scope: unknown agent type not checked", as_member("superpowers-helper", "src/a.py"), 0)
+    check("scope: UNO_MEMBER_SCOPES=off", as_member("test-writer", "src/cli.py", {"UNO_MEMBER_SCOPES": "off"}), 0)
+    check("scope: Theta outside docs before User docs line", as_member("doc-writer", "manual/guide.html"), 2)
+    with open(profile, "w", encoding="utf-8") as fh:
+        fh.write("# P\n## Preview\n- URL: http://localhost:5173\n- Allowed hosts: uat.example.org, 10.0.0.5:8080\n"
+                 "- Data: fake\n- User docs: manual/\n")
+    check("scope: Theta inside the profile's User docs", as_member("doc-writer", "manual/guide.html"), 0)
+    with open(os.path.join(data, "member-scopes.json"), "w", encoding="utf-8") as fh:
+        json.dump({"add": {"ui-designer": ["web/views/**"], "test-writer": ["/etc/**", "../x/**"]}}, fh)
+    check("scope: project adds a glob", as_member("ui-designer", "web/views/home.erb"), 0)
+    check("scope: project glob cannot escape the repo", as_member("test-writer", "src/cli.py"), 2)
+
+    # --- v0.5.31 Uno's Bash is read-only (guard_lead_bash) ---
+    route_real = os.path.join(ROOT, "plugins", "core", "scripts", "route.py")
+    for cmd, want in (
+        ("git status", 0), ("git log --oneline -5", 0), ("git diff --stat", 0),
+        ("git diff --output=.uno/tasks/T7/branch.diff abc..HEAD", 0), ("git branch --list", 0),
+        ("git branch --show-current", 0), ("git remote get-url origin", 0), ("git ls-files", 0),
+        ("gh pr view 12 --json state", 0), ("ls -la .uno", 0), ("find . -name '*.py'", 0),
+        (f'python3 "{route_real}" c1 --request', 0),
+        ("git commit -m x", 2), ("git push origin x", 2), ("git switch -c x", 2), ("git fetch origin", 2),
+        ("git branch new-thing", 2), ("git -C /tmp status", 2), ("git diff --output=src/x.diff", 2),
+        ("gh pr create --draft", 2), ("gh api repos/x", 2), ("npm test", 2), ("python3 x.py", 2),
+        ("python3 -c print(1)", 2), ("rm -rf build", 2), ("find . -delete", 2), ("find . -exec rm {} +", 2),
+        ("touch a", 2), ("mkdir x", 2),
+    ):
+        check(f"lead read-only: {cmd}", lead(cmd), want)
+    log = open(os.path.join(repo, ".uno", "audit.log"), encoding="utf-8").read()
+    check("lead read-only: logged by rule", "lead-read-only" in log, True)
+    check("lead read-only: subagent not affected", lead("npm test", agent=True), 0)
+    check("lead read-only: UNO_LEAD_BASH=allow", lead("npm test", env={"UNO_LEAD_BASH": "allow"}), 0)
+
+    # --- v0.5.31 no browser for Uno (guard_browser) ---
+    check("browser: Uno blocked in onboarded project",
+          hook("guard_browser.py", {"tool_name": "mcp__Claude_Browser__navigate", "tool_input": {"url": "http://localhost:5173"}}, repo)[0], 2)
+    check("browser: Uno allowed with UNO_LEAD_BROWSER=allow",
+          hook("guard_browser.py", {"tool_name": "mcp__Claude_Browser__navigate", "tool_input": {"url": "http://localhost:5173"}},
+               repo, {"UNO_LEAD_BROWSER": "allow"})[0], 0)
 
     shutil.rmtree(tmp, ignore_errors=True)
     failed = [r for r in results if not r[1]]

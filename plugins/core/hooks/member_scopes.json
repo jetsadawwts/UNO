@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "note": "Write scopes per member, read by guard_zones.py (v0.5.31, flow redesign phase 4). Repo-relative globs, fnmatch style ('*' also crosses '/'). '.uno/' is not checked here: it is UNO's own data. A project may ADD globs per member in .uno/member-scopes.json ({\"add\": {\"ui-designer\": [\"web/views/**\"]}}). UNO_MEMBER_SCOPES=off turns the check off. Agent types not listed are not checked.",
+  "members": {
+    "developer": {
+      "allow": ["**"],
+      "deny": [".claude/**", "CLAUDE.md"]
+    },
+    "test-writer": {
+      "allow": ["tests/**", "test/**", "**/tests/**", "**/test/**", "**/__tests__/**", "*_test.*", "*.test.*",
+                "*.spec.*", "test_*.py", "**/test_*.py", "conftest.py", "**/conftest.py"]
+    },
+    "ui-designer": {
+      "allow": ["*.tsx", "*.jsx", "*.vue", "*.svelte", "*.css", "*.scss", "*.sass", "*.less", "*.html",
+                "templates/**", "**/templates/**", "styles/**", "**/styles/**"]
+    },
+    "doc-writer": {
+      "allow": ["README*", "**/README*", "docs/**", "*.md", "*.mdx", "CHANGELOG*", "**/CHANGELOG*"],
+      "profile_user_docs": true
+    },
+    "devops-engineer": {
+      "allow": ["Dockerfile*", "**/Dockerfile*", ".dockerignore", "**/.dockerignore", "docker-compose*",
+                "**/docker-compose*", "compose*.yml", "compose*.yaml", "**/compose*.y*ml", "k8s/**", "**/k8s/**",
+                "kubernetes/**", "helm/**", "charts/**", "kustomization*", "**/kustomization*", "*.tf",
+                ".github/workflows/**", ".gitlab-ci.yml", "Jenkinsfile", "**/Jenkinsfile"]
+    },
+    "data-engineer": {
+      "allow": ["migrations/**", "**/migrations/**", "*.sql", "schema.*", "**/schema.*", "models/**",
+                "**/models/**", "seeds/**", "**/seeds/**"]
+    },
+    "architect": {
+      "allow": ["docs/adr/**", "adr/**", "**/adr/**"]
+    },
+    "intake-triager": {"allow": []},
+    "incident-scribe": {"allow": []},
+    "release-manager": {"allow": []},
+    "codebase-explorer": {"allow": []},
+    "security-reviewer": {"allow": []}
+  }
+}
