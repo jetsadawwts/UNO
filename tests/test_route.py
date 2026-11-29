@@ -711,6 +711,26 @@ def case_route_c2_skips_done_unless_per_step_and_c4_only_checks():
         assert all(s["reason"] == "close check only" for s in c4["skip"]), c4
 
 
+def case_route_dropped_items_are_not_raised_again():
+    """v0.5.35: a rule whose ledger items are all dropped is skipped at C2-C4; C1 still lists it."""
+    sys.path.insert(0, str(ROOT / "plugins" / "core" / "scripts"))
+    import route
+    rules = {"lambda-adr": {"member": "Lambda", "required_at_close": False},
+             "theta-docs": {"member": "Theta", "required_at_close": True}}
+    hits = {"lambda-adr": ["new-module"], "theta-docs": ["docs/**"]}
+    ledger = {"items": [{"id": "L4", "rule": "lambda-adr", "status": "dropped", "reason": "out-of-scope"},
+                        {"id": "L7", "rule": "theta-docs", "status": "dropped", "reason": "out-of-scope"},
+                        {"id": "L8", "rule": "theta-docs", "status": "open", "reason": None}]}
+    for cp in ("c2", "c3", "c4"):
+        out = route.decide(cp, "T1", rules, hits, ledger)
+        skip = {d["rule"]: d["reason"] for d in out["skip"]}
+        assert skip.get("lambda-adr") == "dropped in the approved plan", (cp, out)
+        assert not out["plan_change"], (cp, out)
+        assert skip.get("theta-docs") == "already open", (cp, out)   # the open item still counts
+    out = route.decide("c1", "T1", rules, hits, ledger)
+    assert "lambda-adr" in {d["rule"] for d in out["dispatch"]}, out
+
+
 CASES = [(n[5:], f) for n, f in sorted(globals().items()) if n.startswith("case_")]
 
 

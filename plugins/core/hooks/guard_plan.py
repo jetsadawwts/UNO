@@ -3,7 +3,7 @@
 
 Active only in onboarded projects (`.uno/zones` exists). For Edit/Write/MultiEdit/NotebookEdit:
   - edits inside `.uno/` are allowed, except adding an `Approved-by:` line to a plan
-    (only the owner approves, with scripts/approve_plan.py)
+    (only the owner approves, with the `approve <task-id>` chat message)
   - any other edit needs the current branch to carry a task id (e.g. fix/T7-slug) and
     `.uno/plans/<task-id>.md` to end with an `Approved-by:` line whose sha256 matches the plan text.
     Changing the plan after approval voids the approval.
@@ -13,6 +13,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 from datetime import datetime, timezone
@@ -74,8 +75,8 @@ def check(root, tool_input):
     uno = os.path.join(root, ".uno")
     if inside(target, uno):
         if inside(target, os.path.join(uno, "plans")) and APPROVAL in new_text(tool_input):
-            return ("UNO: only the owner approves a plan. Show the plan and ask the owner to run "
-                    "`! python3 ~/UNO/uno/scripts/approve_plan.py <task-id>`.")
+            return ("UNO: only the owner approves a plan. Show the plan and ask the owner to send "
+                    "`approve <task-id>` as a chat message.")
         return None
     if not inside(target, root):
         return None
@@ -89,8 +90,8 @@ def check(root, tool_input):
     if status is None:
         return None
     return (f"UNO: plan for {task} is {status}. Write or update .uno/plans/{task}.md "
-            f"(template: work/templates/plan.md), show it to the owner, and stop until they run "
-            f"`! python3 ~/UNO/uno/scripts/approve_plan.py {task}`. No code edits before that.")
+            f"(template: work/templates/plan.md), show it to the owner, and stop until they send "
+            f"`approve {task}` as a chat message. No code edits before that.")
 
 
 # Commands that add, remove or upgrade a dependency, per ecosystem. Installing from an existing
@@ -228,6 +229,27 @@ def writes_files(cmd):
     return False
 
 
+READ_HEADS = {"grep", "cat", "head", "tail", "wc"}
+READ_GIT = {"log", "show", "diff"}
+SHELL_SYNTAX = re.compile(r"[;&|<>`\n]|\$\(")
+
+
+def read_only_lookup(cmd):
+    """True for one plain read-only command (v0.5.35): reading an Approved-by line is not approving."""
+    if SHELL_SYNTAX.search(cmd):
+        return False
+    try:
+        parts = shlex.split(cmd)
+    except ValueError:
+        return False
+    if not parts:
+        return False
+    if parts[0] in READ_HEADS:
+        return True
+    return parts[0] == "git" and len(parts) > 1 and parts[1] in READ_GIT and \
+        not any(p.startswith("--output") for p in parts)
+
+
 def bash_write_check(root, cmd):
     if not writes_files(cmd):
         return None
@@ -267,9 +289,9 @@ def main():
         if why:
             print(why, file=sys.stderr)
             return 2
-        if "approve_plan" in cmd or "Approved-by" in cmd:
-            print("UNO: only the owner approves a plan. Show the plan, stop, and ask the owner to run "
-                  "`! python3 ~/UNO/uno/scripts/approve_plan.py <task-id>` themselves. Do not run it.",
+        if "approve_plan" in cmd or ("Approved-by" in cmd and not read_only_lookup(cmd)):
+            print("UNO: only the owner approves a plan. Show the plan, stop, and ask the owner to send "
+                  "`approve <task-id>` as a chat message. Never write an Approved-by line or run approve_plan.",
                   file=sys.stderr)
             try:
                 with open(os.path.join(root, ".uno", "audit.log"), "a", encoding="utf-8") as fh:

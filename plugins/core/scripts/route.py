@@ -191,7 +191,9 @@ def decide(checkpoint, task, rules, hits, ledger):
         planned = [i for i in mine if i["status"] != "dropped"]
         base = {"rule": rid, "role": rules[rid]["member"], "why": hits[rid]}
         done = [i for i in planned if i["status"] == "done"]
-        if active:
+        if mine and not planned and checkpoint != "c1":
+            out["skip"].append({**base, "item": mine[-1]["id"], "reason": "dropped in the approved plan"})
+        elif active:
             out["skip"].append({**base, "item": active[0]["id"], "reason": f"already {active[0]['status']}"})
         elif checkpoint == "c4" and planned:
             out["skip"].append({**base, "item": planned[-1]["id"], "reason": "close check only"})

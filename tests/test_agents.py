@@ -218,6 +218,10 @@ def case_before_in_design_and_shot_names():
     assert "--shot <screen>-verify=<path>" in text("test-writer")
 
 
+def case_theta_regenerates_html():
+    assert "regenerate the HTML whenever the Markdown changes" in text("doc-writer")
+
+
 def case_mu_setup_no_worktree():
     """v0.5.33: Mu branches in the project folder, checks it is clean, never stashes."""
     setup = section(text("developer"), "Setup mode") or ""

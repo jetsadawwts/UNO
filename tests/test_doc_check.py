@@ -118,6 +118,24 @@ def case_cli_fail_and_bad_input():
         assert run(str(Path(tmp) / "a.md"))[0] == 3
 
 
+def case_markdown_newer_is_a_warning():
+    """v0.5.35: a .md changed after the HTML gives a warning; the exit code does not change."""
+    import os
+    import time
+    with tempfile.TemporaryDirectory() as tmp:
+        path = write(tmp, GOOD.format(extra=""))
+        rc0, out0 = run(path)
+        assert "warning" not in out0, out0                              # no .md
+        md = os.path.splitext(path)[0] + ".md"
+        Path(md).write_text("# Export a report")
+        old = time.time() - 100
+        os.utime(md, (old, old))
+        assert dcheck.markdown_newer(path) is None                      # HTML is newer
+        os.utime(md, (time.time() + 100, time.time() + 100))
+        rc, out = run(path)
+        assert "warning:" in out and "regenerate the HTML" in out and rc == rc0, (rc, rc0, out)
+
+
 def case_patterns_match_the_data_check():
     """doc_check reuses the repo data-check patterns; the plugin cannot import scripts/, so they are copied."""
     src = (ROOT / "scripts" / "check_no_company_data.py").read_text()

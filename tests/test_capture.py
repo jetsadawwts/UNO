@@ -147,6 +147,19 @@ def case_bad_input_exit_3():
             assert rc == 3, (args, rc, out)
 
 
+def case_task_from_tasks_md_row():
+    """v0.5.35: Gamma's design mode runs before .uno/tasks/<task>/ exists; a tasks.md row is enough."""
+    with tempfile.TemporaryDirectory() as tmp:
+        project(tmp, data="none", task="T1")
+        os.rmdir(os.path.join(tmp, ".uno", "tasks", "T1"))
+        Path(tmp, ".uno", "tasks.md").write_text("| ID | Task |\n|---|---|\n| T3 | footer |\n")
+        assert dc.known_task(tmp, "T3") and not dc.known_task(tmp, "T1") and not dc.known_task(tmp, "T")
+        rc, out = run(tmp, "--task", "T3", "--smoke")
+        assert rc == 1 and "Data: fake" in out, (rc, out)       # got past the task check
+        rc, out = run(tmp, "--task", "T4", "--smoke")
+        assert rc == 3 and "not in .uno/tasks.md" in out, (rc, out)
+
+
 def case_not_repo_root():
     with tempfile.TemporaryDirectory() as tmp:
         rc, out = run(tmp, "--task", "T1", "--smoke")

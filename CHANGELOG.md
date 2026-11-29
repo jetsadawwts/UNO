@@ -2,6 +2,16 @@
 
 Newest first. Each entry: what changed, why, and what to do after updating.
 
+## v0.5.35 — 2026-11-30
+**Fixes from the third sandbox run** (v0.5.34 passed: 6 items done, 1 dropped, `review: quick`). Plan: `docs/proposals/2026-11-30-third-dry-run-fixes-plan.md`.
+- **The plan lists all of a user document's files:** `<doc>.md` (source), `<doc>.html`, and `<User docs>/assets/<doc>/*.png`. (The run turned Theta's Markdown and images into a PLAN CHANGE.)
+- **`doc_capture.py` works before approval:** a task is accepted when `.uno/tasks/<task>/` exists or `.uno/tasks.md` has its row, so Gamma's BEFORE capture in `design` mode no longer stops with exit 3.
+- **`route.py` no longer raises dropped items:** at C2, C3 and C4 a rule whose ledger items are all `dropped` is skipped as `dropped in the approved plan`.
+- **`guard_plan` self-approval check:** one plain read-only command that mentions `Approved-by` (`grep`, `cat`, `head`, `tail`, `wc`, `git log/show/diff`) is allowed; anything that can write, or has shell syntax, is still blocked, and `approve_plan` always is. Its messages now say the owner approves with the `approve <task-id>` chat message.
+- **`doc_check.py` warns** when `<doc>.md` was changed after `<doc>.html` (a warning only; the exit code is unchanged). Theta regenerates the HTML whenever the Markdown changes.
+- **Tests:** hooks 371, route 38, capture 17, doc_check 7, agents 16, skills 17.
+- **After updating:** update `core@uno` and restart sessions.
+
 ## v0.5.34 — 2026-11-30
 **Fixes from the capture dry run** (v0.5.33 run passed phase 4). Plan: `docs/proposals/2026-11-29-capture-dry-run-fixes-plan.md`. Instructions only; no script or hook changed.
 - **Not-needed items are closed right after approval.** For every Deliverables row the approved plan marks as not needed, Uno sets the ledger item `dropped` (`out-of-scope`, `--plan-change-approved`): the plan's approval is the owner's. An optional item still open at C4 is listed in the PR as `open (optional)`. (The dry run left the ADR item `open`.)

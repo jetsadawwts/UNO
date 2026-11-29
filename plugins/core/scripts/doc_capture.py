@@ -263,6 +263,18 @@ def one_shot(browser, url, path, name, vp, allowed, raw):
         ctx.close()
 
 
+def known_task(root, task):
+    """True when .uno/tasks/<task>/ exists or .uno/tasks.md has a row for it (Gamma's design mode
+    captures BEFORE before approval, when the folder does not exist yet)."""
+    if os.path.isdir(os.path.join(root, ".uno", "tasks", task)):
+        return True
+    try:
+        text = open(os.path.join(root, ".uno", "tasks.md"), encoding="utf-8").read()
+    except OSError:
+        return False
+    return re.search(rf"^\|\s*{re.escape(task)}\s*\|", text, re.M) is not None
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="doc_capture.py", description=__doc__.split("\n")[0])
     ap.add_argument("--task", required=True)
@@ -278,8 +290,8 @@ def main(argv=None):
     try:
         if not TASK.match(args.task):
             raise BadInput("--task must be a task id like T1")
-        if not os.path.isdir(os.path.join(root, ".uno", "tasks", args.task)):
-            raise BadInput(f"no .uno/tasks/{args.task}/ (wrong task id, or not the repo root)")
+        if not known_task(root, args.task):
+            raise BadInput(f"{args.task} is not in .uno/tasks.md or .uno/tasks/ (wrong task id, or not the repo root)")
         if args.assets is not None and not NAME.match(args.assets):
             raise BadInput("--assets takes a document name in a-z 0-9 -")
         _, _, pages, _ = settings(root)

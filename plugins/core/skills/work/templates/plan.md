@@ -13,6 +13,7 @@ sensitive fields and how they are shown, accessibility, new tokens/dependencies,
 BEFORE: <Gamma's screenshot names in .uno/evidence/<task-id>/raw/, e.g. home-before-1280.png, or "none: <reason>">
 
 ## Files to change
+<!-- A user document Theta writes is three rows: <doc>.md (source), <doc>.html, <User docs>/assets/<doc>/*.png -->
 | File | Zone | What changes |
 |---|---|---|
 

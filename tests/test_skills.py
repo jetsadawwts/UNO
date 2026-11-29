@@ -156,6 +156,12 @@ def case_capture_dry_run_fixes():
     assert "right after approval when the approved plan marks it not needed" in text(SKILLS / "work" / "references" / "routing.md")
 
 
+def case_user_doc_is_three_files_in_the_plan():
+    """v0.5.35: Theta's user document is .md, .html and assets in "Files to change"."""
+    assert "A user document Theta writes is three rows" in text(WORK)
+    assert "<doc>.md (source), <doc>.html, <User docs>/assets/<doc>/*.png" in text(SKILLS / "work" / "templates" / "plan.md")
+
+
 def case_uno_bash_read_only_named():
     t = text(WORK)
     assert "**Your Bash is read-only**" in t and "never `git -C`" in t and ".uno/member-scopes.json" in t

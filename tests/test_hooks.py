@@ -94,6 +94,17 @@ def main():
     check("plan: agent self-approves (realpath)", hook("guard_plan.py", edit(plan, "Approved-by: me"), repo)[0], 2)
     check("plan: agent runs approve script", hook("guard_plan.py", bash(f"python3 {APPROVE} T7"), repo)[0], 2)
     check("plan: agent echoes approval", hook("guard_plan.py", bash("echo Approved-by: x >> .uno/plans/T7.md"), repo)[0], 2)
+    # v0.5.35: reading an Approved-by line is not approving; writing one still is
+    for cmd, want in [('grep -n "Approved-by" .uno/plans/T7.md', 0), ("cat .uno/plans/T7.md", 0),
+                      ("tail -1 .uno/plans/T7.md", 0), ('git show HEAD:x | grep Approved-by', 2),
+                      ('git log --grep "Approved-by"', 0),
+                      ("sed -i 's/x/Approved-by: me/' .uno/plans/T7.md", 2),
+                      ('grep Approved-by .uno/plans/T7.md; echo Approved-by: x >> .uno/plans/T7.md', 2),
+                      ('grep "Approved-by" .uno/plans/T7.md > /tmp/x', 2),
+                      ("python3 scripts/approve_plan.py T7", 2), ("cat approve_plan.py", 2)]:
+        check(f"plan: {cmd}", hook("guard_plan.py", bash(cmd), repo)[0], want)
+    rc, msg = hook("guard_plan.py", bash("echo Approved-by: x >> .uno/plans/T7.md"), repo)
+    check("plan: self-approval message names the chat approval", "`approve <task-id>`" in msg and "approve_plan.py" not in msg, True)
 
     # --- approve by prompt ---
     open(os.path.join(data, "plans", "T8.md"), "w").write("# Plan T8\n## Goal\nx\n")

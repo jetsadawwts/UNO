@@ -13,6 +13,7 @@ Rules, per file:
 - no e-mail addresses (except example domains), 13-digit ID numbers, long secret-like tokens,
   IP addresses other than loopback, or URLs to hosts other than localhost / example domains;
 - with Playwright: no horizontal scroll at 375, 768 and 1280 px.
+A warning (not a failure) when `<doc>.md` beside the HTML was changed after it (v0.5.35).
 
 Exit codes: 0 all rules pass · 1 a rule fails · 2 pass, but the layout was not checked (no Playwright:
 report `conditionally-complete — no-browser` only if the plan needs the layout check) · 3 bad input.
@@ -228,6 +229,18 @@ def layout_problems(paths):
     return out
 
 
+def markdown_newer(path):
+    """The `<doc>.md` beside `<doc>.html` when it was modified after the HTML, else None (v0.5.35).
+    A warning only: file times are not reliable after a checkout."""
+    md = os.path.splitext(path)[0] + ".md"
+    try:
+        if os.path.getmtime(md) > os.path.getmtime(path) + 1:
+            return md
+    except OSError:
+        pass
+    return None
+
+
 def main(argv=None):
     paths = list(sys.argv[1:] if argv is None else argv)
     if not paths or any(p.startswith("-") for p in paths):
@@ -246,6 +259,9 @@ def main(argv=None):
         print(f"- {p}: " + ("ok" if not probs else f"{len(probs)} problem(s)"))
         for pr in probs:
             print(f"    {pr}")
+        stale = markdown_newer(p)
+        if stale:
+            print(f"    warning: {stale} changed after the HTML: regenerate the HTML from the Markdown")
     if failed:
         print("DOC CHECK: fail")
         return 1
