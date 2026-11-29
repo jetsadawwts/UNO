@@ -2,6 +2,15 @@
 
 Newest first. Each entry: what changed, why, and what to do after updating.
 
+## v0.5.34 — 2026-11-30
+**Fixes from the capture dry run** (v0.5.33 run passed phase 4). Plan: `docs/proposals/2026-11-29-capture-dry-run-fixes-plan.md`. Instructions only; no script or hook changed.
+- **Not-needed items are closed right after approval.** For every Deliverables row the approved plan marks as not needed, Uno sets the ledger item `dropped` (`out-of-scope`, `--plan-change-approved`): the plan's approval is the owner's. An optional item still open at C4 is listed in the PR as `open (optional)`. (The dry run left the ADR item `open`.)
+- **One naming pattern for screenshots,** given in each brief: Gamma `<screen>-before` / `<screen>-after`, Delta `<screen>-verify`, Theta `<doc>-<step>` with `--assets`.
+- **BEFORE is captured in Gamma's `design` mode,** so the owner sees the current screens before approving. The proposal and the plan's "UI design" list the BEFORE names; `build` captures AFTER (and BEFORE only if `design` had none).
+- **Uno checks the evidence folder after every return.** A report a member forgot to save is saved by Uno under the member's name, unchanged, with a `saved by Uno: <file>` line in `decisions.md`. (The dry run had no step-1 reports.)
+- **Tests:** agents 15, skills 16.
+- **After updating:** update `core@uno` and restart sessions.
+
 ## v0.5.33 — 2026-11-29
 **Worktree fixes** from the first capture dry run. Plan: `docs/proposals/2026-11-29-worktree-fixes-plan.md` (decision D1).
 - **Full mode works in the project folder, with no worktree.** Mu `setup` creates the task branch with `git switch -c … --no-track origin/<default>` in both modes. It first checks that the folder is clean (`git status --porcelain`); otherwise it stops and returns the list, and never stashes or discards changes. `/core:work` tells Uno to skip any worktree step the Superpowers skills suggest.

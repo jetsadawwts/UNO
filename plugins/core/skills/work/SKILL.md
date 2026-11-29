@@ -75,6 +75,8 @@ Never edit `ledger.json` by hand and never mark an item `done` that the member d
 
 **Evidence and record keeping.** Every evidence name must exist (`ledger.py` checks): a file in `.uno/evidence/<task-id>/`, a file in the repo, or `reply`. Members that can write save their own report as `.uno/evidence/<task-id>/<member>-<mode>.md` (for example `mu-step2.md`, `theta-docs.md`). Read-only members (Beta, Epsilon, Delta in `review` and `verify`, Lambda in `review`) cannot: save their report yourself with Write under that name, exactly as they sent it (`epsilon-security.md`, `delta-verify.md`). That is record keeping for the ledger, not hands-on work; you never change what they wrote.
 
+**Check after every return.** Run `ls .uno/evidence/<task-id>/`. If a member who can write did not save its report, save the report it returned under its name, unchanged, and add one line to `.uno/tasks/<task-id>/decisions.md`: `saved by Uno: <file>`.
+
 ## 0. Preconditions — stop if any fail
 
 - `.uno/zones` and `.uno/tasks.md` exist. Missing → the project is not onboarded; tell the user to run `/core:onboard`.
@@ -101,11 +103,11 @@ Brief Mu with `mode: setup`, the task id, the type (`feat`, `fix`, `test`, `chor
 
 No code edit before the owner approves a plan. The `guard_plan` hook enforces it: edits outside `.uno/` are blocked unless the branch carries the task id and `.uno/plans/<task-id>.md` is approved and unchanged since.
 
-1. Collect drafts: Beta (`codebase-explorer`) answers concrete questions with file:line (do not read whole folders yourself); Gamma (`design`) for anything that changes how screens look; Lambda (`architect`) first, for an ADR, when the task is bigger than one task (new service, cross-part change, new language or framework, major dependency) — the owner approves the ADR, then each of its tasks gets its own plan.
+1. Collect drafts: Beta (`codebase-explorer`) answers concrete questions with file:line (do not read whole folders yourself); Gamma (`design`) for anything that changes how screens look, with the capture command so Gamma captures BEFORE now and the owner sees it before approving (copy the BEFORE names into the plan's "UI design"); Lambda (`architect`) first, for an ADR, when the task is bigger than one task (new service, cross-part change, new language or framework, major dependency) — the owner approves the ADR, then each of its tasks gets its own plan.
 2. Write `.uno/plans/<task-id>.md` from `templates/plan.md` in this skill's base directory (if it is missing, use these sections: Goal and acceptance check, UI design, Files to change, Deliverables, Dependencies, Steps, Verification, Rollback, Decisions during the work, Risks and out of scope). Facts from the repo now: base = Mu's base sha; tier and review from `.uno/project-profile.md`; baseline test and lint counts from Delta (`verify` on the base, read-only) when the plan needs them. Steps: one commit each, with who does each (Mu, Delta, Gamma, Iota, Kappa, Theta) and the commit message as `<type>(<task-id>): <step>`. In full mode this is the output of `superpowers:writing-plans`, saved there. Small mode may keep each section to one line, but no section is skipped.
 3. **C1**: run `route.py c1` and fill "Deliverables" from its `dispatch` list. A member it names that the steps do not use: add the step, or say in the plan why not (the owner sees it).
 4. Show the plan in chat and **stop**. Ask the owner to approve with `approve <task-id>` as a chat message. Never write the `Approved-by:` line and never run `approve_plan.py` yourself; hooks block both. Only the owner's own chat message approves.
-5. After approval: `ledger.py init`.
+5. After approval: `ledger.py init`. Then, for every Deliverables row the approved plan marks as not needed (with its reason), run `ledger.py set --task <task-id> --item L<n> --status dropped --reason out-of-scope --plan-change-approved`: the owner approved that in the plan. An optional item still open at C4 goes into the PR's ledger summary as `open (optional)`.
 6. Never edit files under `~/UNO/uno` from a project session; UNO changes are made in the UNO repo and released as a version.
 
 ## 4. Steps
@@ -177,6 +179,8 @@ Review limit in both flows: 3 failed rounds on the same step or branch → `esca
 | docs only, tests only | none (unless the docs need screenshots) |
 
    Only when `.uno/project-profile.md` has a `## Preview` section with `- Data: fake`. Otherwise skip it, the ledger item for it is `conditionally-complete — no-preview`, and the PR is `review: careful` (condition 10) — unless the profile says `URL: none` (no screens) and Delta's verify passed the acceptance check: then there is nothing to look at, and condition 10 does not apply.
+
+   Shot names, given in each brief: Gamma `--shot <screen>-before=<path>` (in `design`) and `--shot <screen>-after=<path>` (in `build`), Delta `--shot <screen>-verify=<path>`, Theta `--shot <doc>-<step>=<path> --assets <doc>`.
 
    **Members capture; you only route.** Put the commands in the brief of Delta (`verify`), Gamma and Theta, with `<plugin>` as in "Routing and the ledger": `Capture: python3 "<plugin>/scripts/doc_capture.py" --task <task-id>` and, for Theta, `Check: python3 "<plugin>/scripts/doc_check.py"`. The script opens only the fake-data preview (localhost or `Allowed hosts`), never clicks or types, and saves `.uno/evidence/<task-id>/raw/<name>-<viewport>.png` plus `manifest.json`. If the app is not running, Delta starts it with the profile's `Run` command. Their reason codes go into the ledger unchanged: `no-preview`, `no-browser` (Playwright missing: the owner installs it, see the manual), `login-needed` (stop and ask the owner: capture cannot sign in, and nobody types a password). Hand Gamma's BEFORE/AFTER names to Delta and Theta; they judge; you do not.
 3. Theta's documents and Gamma's BEFORE/AFTER are in the ledger like every other deliverable.

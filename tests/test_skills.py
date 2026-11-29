@@ -142,6 +142,20 @@ def case_work_no_worktree_and_release_line():
     assert "- UNO release:" in text(SKILLS / "work" / "templates" / "plan.md")
 
 
+def case_capture_dry_run_fixes():
+    """v0.5.34: not-needed items dropped after approval, shot names, BEFORE in design, evidence check."""
+    t = text(WORK)
+    assert "--status dropped --reason out-of-scope --plan-change-approved" in t, "drop not-needed items"
+    assert "open (optional)" in t
+    for flag in ("--shot <screen>-before=<path>", "--shot <screen>-after=<path>", "--shot <screen>-verify=<path>",
+                 "--shot <doc>-<step>=<path> --assets <doc>"):
+        assert flag in t, flag
+    assert "Gamma captures BEFORE now" in t and "copy the BEFORE names" in t
+    assert "**Check after every return.**" in t and "saved by Uno: <file>" in t
+    assert "BEFORE:" in text(SKILLS / "work" / "templates" / "plan.md")
+    assert "right after approval when the approved plan marks it not needed" in text(SKILLS / "work" / "references" / "routing.md")
+
+
 def case_uno_bash_read_only_named():
     t = text(WORK)
     assert "**Your Bash is read-only**" in t and "never `git -C`" in t and ".uno/member-scopes.json" in t

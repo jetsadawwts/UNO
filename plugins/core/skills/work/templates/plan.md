@@ -10,6 +10,7 @@
 ## UI design (Gamma) — required when the task changes how anything looks; else write "none"
 <paste Gamma's DESIGN PROPOSAL here: intent, screens/components, before → after, states,
 sensitive fields and how they are shown, accessibility, new tokens/dependencies, needs human decision>
+BEFORE: <Gamma's screenshot names in .uno/evidence/<task-id>/raw/, e.g. home-before-1280.png, or "none: <reason>">
 
 ## Files to change
 | File | Zone | What changes |

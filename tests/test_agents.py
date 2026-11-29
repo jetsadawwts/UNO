@@ -209,6 +209,15 @@ def case_paths_relative_and_mu_git_safety():
 
 
 
+def case_before_in_design_and_shot_names():
+    """v0.5.34: Gamma captures BEFORE in design and lists it; AFTER in build; Delta names verify shots."""
+    g = text("ui-designer")
+    assert "In `design` mode, capture **before** evidence" in g and "--shot <screen>-before=<path>" in g
+    assert "- BEFORE: <screenshot names" in g and "--shot <screen>-after=<path>" in g
+    assert "except the BEFORE screenshots" in g
+    assert "--shot <screen>-verify=<path>" in text("test-writer")
+
+
 def case_mu_setup_no_worktree():
     """v0.5.33: Mu branches in the project folder, checks it is clean, never stashes."""
     setup = section(text("developer"), "Setup mode") or ""

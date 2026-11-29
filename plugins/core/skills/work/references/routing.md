@@ -84,7 +84,7 @@ One file per task: `.uno/tasks/<T#>/ledger.json`, written only by `scripts/ledge
 
 | Status | Meaning | Allowed next |
 |---|---|---|
-| `open` | routed, not started | `in-progress`; `dropped` only through an approved plan change |
+| `open` | routed, not started | `in-progress`; `dropped` only through an approved plan change, or right after approval when the approved plan marks it not needed (`--reason out-of-scope --plan-change-approved`) |
 | `in-progress` | a member is on it | `done`, `conditionally-complete`, `incomplete` |
 | `done` | finished, with evidence | — (final) |
 | `conditionally-complete` | finished in part, e.g. text without screenshots | `in-progress` (retry) |

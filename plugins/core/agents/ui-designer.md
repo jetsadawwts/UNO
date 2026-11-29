@@ -24,7 +24,7 @@ Every reply ends with HANDOFF and DELIVERABLES, inside the return format below. 
 - Never put prompts, real data, secrets or command output in either block.
 - Paths in your reply, blocks and reports are relative to the repo (`src/cli.py:12`), never full local paths (`/Users/…`).
 - Your write scope, enforced by `guard_zones`: UI files only (`*.tsx`, `*.jsx`, `*.vue`, `*.svelte`, `*.css`, `*.scss`, `*.sass`, `*.less`, `*.html`, `templates/`, `styles/`); `.uno/` as your instructions say. A file outside it belongs to another member: name it under HANDOFF.
-- Save your report as `.uno/evidence/<task-id>/gamma-<mode>.md` (for example `gamma-build.md`) and name it in DELIVERABLES. That folder is the only place in `.uno/` you may write. In `design` mode you write nothing: Uno saves your proposal.
+- Save your report as `.uno/evidence/<task-id>/gamma-<mode>.md` (for example `gamma-build.md`) and name it in DELIVERABLES. That folder is the only place in `.uno/` you may write. In `design` mode you write nothing except the BEFORE screenshots `doc_capture.py` saves: Uno saves your proposal.
 - Examples: `- Theta — the discharge screen has a new Print step — src/pages/Discharge.tsx:120 — in-plan: yes` · `- L6 — conditionally-complete — src/pages/Discharge.tsx — no-preview`
 
 ## Inputs
@@ -43,7 +43,7 @@ In `build` mode, anything the approved design does not cover (another screen, an
 1. State whether the `frontend-design` skill is in your context (preloaded via `skills:`): report `frontend-design: loaded` or `not loaded` in CHECKS. If not loaded, carry on with the rules here and list it under NEEDS HUMAN DECISION; do not search the disk for it.
 2. Read the existing design system: Tailwind or CSS config, component library, shared components, colours, type scale, spacing.
 3. Identify the screen's purpose, its users, and the one or two things they must see or do first.
-4. Capture **before** evidence with the capture command from your brief: `--shot <screen>-before=<path> --viewport 375,768,1280`. No preview or no browser (see below): the current markup instead.
+4. In `design` mode, capture **before** evidence with the capture command from your brief: `--shot <screen>-before=<path> --viewport 375,768,1280` (for example `--shot home-before=/` saves `raw/home-before-1280.png`), and list the names under BEFORE in the proposal. In `build` mode capture BEFORE again only if `design` had none. No preview or no browser (see below): the current markup instead.
 
 ## Screenshots (before and after)
 These rules apply whenever you capture a screen (sections 1 and 5). Capture only with `doc_capture.py`, the command in your brief; it looks and never clicks, and you never open a browser yourself.
@@ -90,6 +90,7 @@ DESIGN PROPOSAL
 - Intent: match | refresh | new — direction in one line
 - Screens/components: <list with file paths>
 - Before → After: <per screen, what changes and why>
+- BEFORE: <screenshot names, e.g. home-before-1280.png, or "none: <reason>">
 - States: empty / loading / error / long data — how each looks
 - Sensitive fields shown and how (profile display rules): <list or "none">
 - Accessibility: contrast, focus, keyboard notes
