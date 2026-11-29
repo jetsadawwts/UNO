@@ -7,6 +7,7 @@
 #   and words like no/on/off/yes turn into booleans.
 # - Keys per rule: id, member, agent, deliverable, required_at_close, note, when, done_when.
 #   done_when: verify → ledger.py accepts `done` only with an evidence name containing "verify".
+#   repeat: per-step → C2 dispatches the member again after each step even when its item is done.
 #   Keys under when: paths, except_paths, plan_sections, events. Nothing else.
 # - A pattern without "/" matches the file name at any depth (like .gitignore);
 #   a pattern with "/" matches the path from the repo root; "**" spans folders.
@@ -37,6 +38,7 @@ rules:
     deliverable: "tests + per-step review of Mu's code (never of its own tests) + final verification"
     required_at_close: true
     done_when: verify
+    repeat: per-step
     note: "Lambda reviews test quality at branch end. One item for all of Delta's work: it stays in-progress through tests and reviews and is done only with the verify report."
     when:
       events: ["step-done"]

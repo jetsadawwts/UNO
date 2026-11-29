@@ -157,8 +157,8 @@ Review limit in both flows: 3 failed rounds on the same step or branch → `esca
 
 ## 5. Branch review
 
-1. Lambda (`architect`, `mode: review`) on the whole branch diff, including the quality of the tests (Delta does not judge its own). FAIL → Mu fixes, Delta reviews the fix, Lambda again.
-2. Epsilon (`security-reviewer`) on the branch diff. Always, and its verdict goes into the PR. BLOCK → stop (point 3).
+1. Save the branch diff for the reviewers: `git diff --output=.uno/tasks/<task-id>/branch.diff <base sha>..HEAD` (one plain command; Lambda and Epsilon have no shell to make it). Then Lambda (`architect`, `mode: review`) on that file, including the quality of the tests (Delta does not judge its own). FAIL → Mu fixes, Delta reviews the fix, Lambda again.
+2. Epsilon (`security-reviewer`) on the same `branch.diff`. Always, and its verdict goes into the PR. BLOCK → stop (point 3).
 
 ## 6. Verify — evidence, not opinion
 
@@ -173,7 +173,7 @@ Review limit in both flows: 3 failed rounds on the same step or branch → `esca
 | export, print, PDF, download | smoke + the steps + open the produced file and look at it |
 | docs only, tests only | none (unless the docs need screenshots) |
 
-   Only when `.uno/project-profile.md` has a `## Preview` section with `- Data: fake`. Otherwise skip it, the ledger item for it is `conditionally-complete — no-preview`, and the PR is `review: careful` (condition 10).
+   Only when `.uno/project-profile.md` has a `## Preview` section with `- Data: fake`. Otherwise skip it, the ledger item for it is `conditionally-complete — no-preview`, and the PR is `review: careful` (condition 10) — unless the profile says `URL: none` (no screens) and Delta's verify passed the acceptance check: then there is nothing to look at, and condition 10 does not apply.
 
    **Temporary exception, until phase 4:** you take the screenshots. Use the built-in browser (Claude desktop app; Claude in Chrome only if the owner asks). Start the app with the profile's `Run` command through Delta if it is not running, open its `URL`; `guard_browser` blocks any host other than localhost and `Allowed hosts`. A login page: stop and ask the owner to sign in by hand; never type, read back or store a password. Save screenshots as `.uno/evidence/<task-id>/<screen>-before|after-<viewport>.png`, never into the repo, and hand the names to Delta (`verify`), Gamma and Theta. They judge; you do not.
 3. Theta's documents and Gamma's BEFORE/AFTER are in the ledger like every other deliverable.

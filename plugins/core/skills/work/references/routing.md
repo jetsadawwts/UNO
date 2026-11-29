@@ -71,7 +71,8 @@ It may only add paths. It cannot remove a rule, change `Except`, or add an owner
 | C3 Handoff | a member returns `HANDOFF` lines | the lines | new ledger items; out of plan → PLAN CHANGE |
 | C4 Close | before the PR | the whole branch diff and the ledger | pass, pass with reasons, or blocked |
 
-- **No duplicates.** A rule that already has an `open` or `in-progress` item is skipped.
+- **No duplicates.** A rule that already has an `open` or `in-progress` item is skipped. At C2 a rule whose items are all `done` is skipped too (`already done`), unless it has `repeat: per-step` (Delta reviews every step). C3 still dispatches a done member when a HANDOFF asks for new in-plan work.
+- **C4 only checks.** It dispatches nobody; members it matches appear under `skip` (`close check only`) or `plan_change`.
 - **No silent scope growth.** At C2 and C3 a match that the approved plan does not list becomes a PLAN CHANGE for the owner, never a dispatch.
 - `route.py` only reads: git, the registry, the plan and the ledger. It writes nothing and makes no network calls.
 

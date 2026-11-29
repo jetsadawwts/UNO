@@ -20,6 +20,7 @@ Every reply ends with HANDOFF and DELIVERABLES, inside the return format below. 
 - **HANDOFF:** work another member should do, one line each, or the word `none`. Name the member (`Theta`), or for Lambda the rule (`lambda-adr`, `lambda-review`). Write `in-plan: yes` only when the plan lists that member's work. Do not do another member's work yourself, and never hand off to Uno.
 - **DELIVERABLES:** your own deliverables, one line each. Use the ledger id from the brief (`L3`), else `-`. `done` needs evidence: a file you wrote, a name under `.uno/evidence/<task-id>/`, or `reply` when the reply itself is the deliverable; never a full path. Anything not done gets a reason code: `no-preview`, `no-browser`, `login-needed`, `owner-skipped`, `blocked-by-zone`, `out-of-scope`, `other`.
 - Never put prompts, real data, secrets or command output in either block.
+- Paths in your reply, blocks and reports are relative to the repo (`src/cli.py:12`), never full local paths (`/Users/…`).
 - Examples: `- Theta — the user guide still shows the old export button — docs/user-guide/export.md — in-plan: no` · `- - — done — 1.4.0.md`
 
 ## Do
@@ -58,7 +59,7 @@ Uno says `mode: pr` and gives the task id, the plan, the branch and its base, `l
      7. Epsilon (security-reviewer) gave anything but a plain PASS
      8. the PR lists a NEEDS HUMAN DECISION item
      9. the plan's `Approved-by:` line shows a `backend:` other than `anthropic` (work done with a local or third-party model)
-     10. the change touches app code and the on-screen check was skipped or failed
+     10. the change touches app code and the on-screen check was skipped or failed — except when the profile's `## Preview` says `URL: none` (the app has no screens) and Delta's verify ran the acceptance check with a pass
      A C4 result of `pass-with-reasons` always makes it `review: careful`. `review: quick` still needs Epsilon PASS and green checks.
    - `second-reviewer`: the repo requires another approver. Say so in the body, add the label as above, and never suggest the owner merge alone.
 

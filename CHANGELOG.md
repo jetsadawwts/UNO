@@ -2,6 +2,20 @@
 
 Newest first. Each entry: what changed, why, and what to do after updating.
 
+## v0.5.30 — 2026-11-29
+Fixes from the second dry run of `/core:work T1` (all 7 earlier fixes confirmed there).
+1. **`route.py` no longer re-dispatches finished work.**
+   - C2 skips a rule whose items are all `done` (`already done`), unless the registry marks it `repeat: per-step`. Only `delta-tests` is marked: Delta reviews every step.
+   - C4 dispatches nobody; it only checks.
+   - C3 still dispatches a done member when a HANDOFF asks for new in-plan work.
+2. **Mu's branch has no upstream:** `git switch -c <branch> --no-track origin/<default>` (and `worktree add --no-track`). The push always names `origin <branch>`, so a bare `git push` can never aim at the default branch.
+3. **Lambda and Epsilon review a real diff.** Before the branch review, Uno runs `git diff --output=.uno/tasks/<task-id>/branch.diff <base>..HEAD`. That is one plain command with no redirect. Before, Lambda had no shell and read the files at HEAD.
+4. **Repo-relative paths:** every agent writes `src/cli.py:12`, never `/Users/…`, in replies, blocks and reports.
+5. **Non-GitHub origin:** Mu reports `PR: not opened — origin is not a GitHub host` and the `git log` range to review instead.
+6. **Review label condition 10 (owner decision A):** a skipped on-screen check does not count when the profile says `URL: none` (no screens) and Delta's verify passed the acceptance check.
+- **Tests:** route 37, skills 13, agents 11.
+- **After updating:** update `core@uno` and restart sessions. No hook change, no `tools:` change.
+
 ## v0.5.29 — 2026-11-29
 Fixes for the 7 problems the phase 3 dry run showed (plan: `docs/proposals/2026-11-29-dry-run-fixes-plan.md`).
 1. **`route.py c1` no longer calls Gamma for "UI design: none (…)".** A plan section is empty when every line starts with "none" (any case), such as `none (CLI, no screens)` or `None — command line only`. "Intent: none of the old colours" still counts as filled.

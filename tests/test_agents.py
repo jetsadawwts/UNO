@@ -182,6 +182,16 @@ def case_writers_save_their_own_report():
         assert "<mode>.md`" not in text(ro), f"{ro} is read-only; Uno saves its report"
 
 
+
+def case_paths_relative_and_mu_git_safety():
+    for name in TOOLS:
+        assert "never full local paths" in text(name), f"{name}: no repo-relative path rule"
+    mu = text("developer")
+    for must in ("--no-track origin/<default>", "never a bare `git push`", "origin is not a GitHub host"):
+        assert must in mu, f"developer: missing {must!r}"
+    assert "`URL: none` (the app has no screens)" in text("release-manager")
+
+
 CASES = [(n[5:], f) for n, f in sorted(globals().items()) if n.startswith("case_")]
 
 

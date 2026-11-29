@@ -190,8 +190,14 @@ def decide(checkpoint, task, rules, hits, ledger):
         active = [i for i in mine if i["status"] in ACTIVE]
         planned = [i for i in mine if i["status"] != "dropped"]
         base = {"rule": rid, "role": rules[rid]["member"], "why": hits[rid]}
+        done = [i for i in planned if i["status"] == "done"]
         if active:
             out["skip"].append({**base, "item": active[0]["id"], "reason": f"already {active[0]['status']}"})
+        elif checkpoint == "c4" and planned:
+            out["skip"].append({**base, "item": planned[-1]["id"], "reason": "close check only"})
+        elif (checkpoint == "c2" and done and len(done) == len(planned)
+              and rules[rid].get("repeat") != "per-step"):
+            out["skip"].append({**base, "item": done[-1]["id"], "reason": "already done"})
         elif checkpoint == "c1" or planned:
             out["dispatch"].append({**base, "in_plan": True})
         else:

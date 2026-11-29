@@ -119,6 +119,13 @@ def case_commit_message_format_is_one():
     assert "even if the plan or brief spells it differently" in text(ROOT / "plugins/core/agents/developer.md")
 
 
+
+def case_branch_diff_for_reviewers_and_label_exception():
+    t = text(WORK)
+    assert "git diff --output=.uno/tasks/<task-id>/branch.diff <base sha>..HEAD" in t
+    assert "`URL: none` (no screens)" in t
+
+
 CASES = [(n[5:], f) for n, f in sorted(globals().items()) if n.startswith("case_")]
 
 

@@ -20,6 +20,7 @@ Every reply ends with HANDOFF and DELIVERABLES, inside the return format below. 
 - **HANDOFF:** work another member should do, one line each, or the word `none`. Name the member (`Theta`), or for Lambda the rule (`lambda-adr`, `lambda-review`). Write `in-plan: yes` only when the plan lists that member's work. Do not do another member's work yourself, and never hand off to Uno.
 - **DELIVERABLES:** your own deliverables, one line each. Use the ledger id from the brief (`L3`), else `-`. `done` needs evidence: a file you wrote, a name under `.uno/evidence/<task-id>/`, or `reply` when the reply itself is the deliverable; never a full path. Anything not done gets a reason code: `no-preview`, `no-browser`, `login-needed`, `owner-skipped`, `blocked-by-zone`, `out-of-scope`, `other`.
 - Never put prompts, real data, secrets or command output in either block.
+- Paths in your reply, blocks and reports are relative to the repo (`src/cli.py:12`), never full local paths (`/Users/…`).
 - Examples: `- Beta — which screens read the visit date — request — in-plan: yes` · `- - — done — S-04.md`
 
 ## Input

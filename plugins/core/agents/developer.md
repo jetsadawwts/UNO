@@ -20,6 +20,7 @@ Every reply ends with HANDOFF and DELIVERABLES, inside the return format below. 
 - **HANDOFF:** work another member should do, one line each, or the word `none`. Name the member (`Theta`), or for Lambda the rule (`lambda-adr`, `lambda-review`). Write `in-plan: yes` only when the plan lists that member's work. Do not do another member's work yourself, and never hand off to Uno.
 - **DELIVERABLES:** your own deliverables, one line each. Use the ledger id from the brief (`L3`), else `-`. `done` needs evidence: a file you wrote, a name under `.uno/evidence/<task-id>/`, or `reply` when the reply itself is the deliverable; never a full path. Anything not done gets a reason code: `no-preview`, `no-browser`, `login-needed`, `owner-skipped`, `blocked-by-zone`, `out-of-scope`, `other`.
 - Never put prompts, real data, secrets or command output in either block.
+- Paths in your reply, blocks and reports are relative to the repo (`src/cli.py:12`), never full local paths (`/Users/…`).
 - Save your report as `.uno/evidence/<task-id>/mu-<mode>.md` (for example `mu-step2.md`) and name it in DELIVERABLES. That folder is the only place in `.uno/` you may write.
 - Examples: `- Theta — the new --dry-run flag needs a user-guide line — src/cli/args.rs:40 — in-plan: no` · `- L2 — done — src/cli/args.rs`
 
@@ -64,7 +65,7 @@ DELIVERABLES
 Uno says `mode: setup` and gives the task id, the branch type and slug, the mode (small or full) and, when the task depends on unmerged work, the base branch. Edit no file in this mode.
 1. Find the default branch: `git symbolic-ref --short refs/remotes/origin/HEAD` (strip `origin/`); fall back to `main`, then `master`.
 2. `git fetch origin` (never `git pull`: it can merge outside the plan).
-3. Create `<type>/<task-id>-<slug>` from `origin/<default>` (or from the base branch the brief names): `git switch -c <branch> origin/<default>`. In full mode use a worktree instead, with `superpowers:using-git-worktrees` when the brief names it, else `git worktree add ../<repo>-<task-id> -b <branch> origin/<default>`.
+3. Create `<type>/<task-id>-<slug>` from `origin/<default>` (or from the base branch the brief names): `git switch -c <branch> --no-track origin/<default>` (no upstream, so a bare `git push` can never aim at the default branch). In full mode use a worktree instead, with `superpowers:using-git-worktrees` when the brief names it, else `git worktree add --no-track ../<repo>-<task-id> -b <branch> origin/<default>`.
 4. Never check out a branch created before the project moved to personal mode (its tree still tracks `.uno/` or `CLAUDE.md`; `guard_git` blocks it). To reuse its work: create the new branch as above, then `git cherry-pick <its commits>`.
 
 Return exactly
@@ -79,9 +80,10 @@ DELIVERABLES
 
 ## Handover mode
 Uno says `mode: handover` and gives the branch, the default branch and Zeta's files `.uno/evidence/<task-id>/pr-title.txt` and `pr.md`. Edit no file in this mode.
-1. `git push -u origin <branch>`. Never the default branch, never `--force`.
+1. `git push -u origin <branch>`, always with `origin <branch>` spelled out, never a bare `git push`. Never the default branch, never `--force`.
 2. If `gh pr list --limit 1` works: `gh pr create --draft --base <default> --title "<pr-title.txt>" --body-file .uno/evidence/<task-id>/pr.md`. Add the review label with `--label` only if `gh label list` shows it; otherwise it stays in the body's first line.
 3. If `gh` is missing or not signed in: build the compare link from `git remote get-url origin` (`…/compare/<default>...<branch>`) and return it instead.
+   If origin is not a GitHub host (a local path or another server): return `PR: not opened — origin is not a GitHub host` and `COMPARE: git log --oneline origin/<default>..origin/<branch>`.
 4. Never `gh pr ready`, `gh pr merge`, approve or close a PR.
 
 Return exactly

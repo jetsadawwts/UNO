@@ -22,7 +22,7 @@ ROUTING_MD = REFS / "routing.md"
 AGENTS = ROOT / "plugins" / "core" / "agents"
 TEAM_MD = REFS / "team.md"
 
-RULE_KEYS = {"id", "member", "agent", "deliverable", "required_at_close", "note", "when", "done_when"}
+RULE_KEYS = {"id", "member", "agent", "deliverable", "required_at_close", "note", "when", "done_when", "repeat"}
 REQUIRED_KEYS = {"id", "member", "agent", "deliverable", "required_at_close", "when"}
 WHEN_KEYS = {"paths", "except_paths", "plan_sections", "events"}
 EVENTS = {"request", "step-done", "branch-ready", "release", "incident", "new-module"}
@@ -690,6 +690,25 @@ def case_ledger_delta_closes_at_verify():
         p.init("delta-tests")
         p.run("set", "--item", "L1", "--status", "in-progress")
         _code(p.run("set", "--item", "L1", "--status", "incomplete", "--reason", "owner-skipped"), 0, "owner skipped")
+
+
+
+def case_route_c2_skips_done_unless_per_step_and_c4_only_checks():
+    with _Repo() as r:
+        ids = _started(r)
+        r.commit("step 1", "src/server/handler.rs")
+        _finish(r, ids["mu-code"], "--status", "done", "--evidence", "mu-step1.md")
+        _finish(r, ids["delta-tests"], "--status", "done", "--evidence", "delta-verify.md")
+        out = r.route("c2", "--since", r.base, "--task", "T7")
+        assert _rules(out) == {"delta-tests"}, out                      # per-step: Delta again
+        assert {d["rule"]: d["reason"] for d in out["skip"]}["mu-code"] == "already done", out
+        for iid in (ids["epsilon-security"], ids["lambda-review"]):
+            _finish(r, iid)
+        res = _sp.run([sys.executable, str(ROUTE), "c4", "--base", r.base, "--task", "T7", "--repo", str(r.dir)],
+                      capture_output=True, text=True)
+        c4 = _json.loads(res.stdout)
+        assert c4["dispatch"] == [] and res.returncode == 0, c4
+        assert all(s["reason"] == "close check only" for s in c4["skip"]), c4
 
 
 CASES = [(n[5:], f) for n, f in sorted(globals().items()) if n.startswith("case_")]
