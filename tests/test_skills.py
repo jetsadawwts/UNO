@@ -162,6 +162,12 @@ def case_user_doc_is_three_files_in_the_plan():
     assert "<doc>.md (source), <doc>.html, <User docs>/assets/<doc>/*.png" in text(SKILLS / "work" / "templates" / "plan.md")
 
 
+def case_read_only_members_checked_by_git_status():
+    """Phase 5 D1 (A): after a read-only member returns, Uno checks git status and stops on any change."""
+    t = text(WORK)
+    assert "git status --porcelain" in t and "Stop with a PLAN CHANGE that names the member" in t
+
+
 def case_uno_bash_read_only_named():
     t = text(WORK)
     assert "**Your Bash is read-only**" in t and "never `git -C`" in t and ".uno/member-scopes.json" in t

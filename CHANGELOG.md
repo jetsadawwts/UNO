@@ -2,6 +2,22 @@
 
 Newest first. Each entry: what changed, why, and what to do after updating.
 
+## v0.5.36 — 2026-11-30
+**Phase 5, validation and acceptance (part 1: tools).** Plan: `docs/proposals/2026-11-30-phase-5-validation-plan.md`.
+- **`tests/test_acceptance.py`** (new) checks the acceptance criteria code can check alone:
+  - **H1:** 12 fixture changes are routed to exactly the expected roles.
+  - **H2:** a mixed UI + migration + docs task names Gamma, Kappa, Delta, Epsilon, Lambda and Theta, and no one else.
+  - **H3:** no member has the `Agent`/`Task` tool.
+  - **H7:** no member has a browser tool, and `doc_capture.py` never acts.
+  - **H8:** no duplicate dispatch.
+  - **H10:** only the two approval paths write `Approved-by`, no code merges, tags, releases or deploys, and the settings templates deny `gh pr merge`, `gh pr ready`, `gh release` and `docker push`.
+  `smoke_test.sh` runs it.
+- **`scripts/acceptance_report.py`** (new, read-only) checks one finished task: H4 screenshots (files and sha256), H5 the HTML guide (`doc_check`), H6 fallback items (never `done`, reason in `pr.md`), H9 ledger evidence, H5b no edits by Uno outside UNO's files, and H3 call counts, plus metrics. It prints Markdown with counts, ids and names only.
+- **D1 (option A):** after a read-only member returns, Uno runs `git status --porcelain`; any change stops the task with a PLAN CHANGE naming the member.
+- **`docs/proposals/2026-11-30-phase-5-acceptance.md`:** the report template the owner signs.
+- **Tests:** acceptance 8, skills 18.
+- **After updating:** update `core@uno` and restart sessions. Then the three runs in the plan, each followed by `python3 ~/UNO/uno/scripts/acceptance_report.py --project <project folder> --task <task-id>`.
+
 ## v0.5.35 — 2026-11-30
 **Fixes from the third sandbox run** (v0.5.34 passed: 6 items done, 1 dropped, `review: quick`). Plan: `docs/proposals/2026-11-30-third-dry-run-fixes-plan.md`.
 - **The plan lists all of a user document's files:** `<doc>.md` (source), `<doc>.html`, and `<User docs>/assets/<doc>/*.png`. (The run turned Theta's Markdown and images into a PLAN CHANGE.)

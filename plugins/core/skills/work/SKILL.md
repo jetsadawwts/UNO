@@ -75,7 +75,7 @@ Never edit `ledger.json` by hand and never mark an item `done` that the member d
 
 **Evidence and record keeping.** Every evidence name must exist (`ledger.py` checks): a file in `.uno/evidence/<task-id>/`, a file in the repo, or `reply`. Members that can write save their own report as `.uno/evidence/<task-id>/<member>-<mode>.md` (for example `mu-step2.md`, `theta-docs.md`). Read-only members (Beta, Epsilon, Delta in `review` and `verify`, Lambda in `review`) cannot: save their report yourself with Write under that name, exactly as they sent it (`epsilon-security.md`, `delta-verify.md`). That is record keeping for the ledger, not hands-on work; you never change what they wrote.
 
-**Check after every return.** Run `ls .uno/evidence/<task-id>/`. If a member who can write did not save its report, save the report it returned under its name, unchanged, and add one line to `.uno/tasks/<task-id>/decisions.md`: `saved by Uno: <file>`.
+**Check after every return.** Run `ls .uno/evidence/<task-id>/`. If a member who can write did not save its report, save the report it returned under its name, unchanged, and add one line to `.uno/tasks/<task-id>/decisions.md`: `saved by Uno: <file>`. After a read-only member returns (Beta, Epsilon, Lambda `review`, Delta `review` and `verify`, Gamma `design`), also run `git status --porcelain`: any change means a read-only member wrote to the repo. Stop with a PLAN CHANGE that names the member and the files; change nothing yourself.
 
 ## 0. Preconditions — stop if any fail
 
