@@ -461,6 +461,43 @@ def main():
                        capture_output=True, text=True, env=CLEAN_ENV)
     check("allow_uno_scripts: bad input never blocks", (r.returncode, r.stdout), (0, ""))
 
+    # guard_lead_bash (v0.5.29, dry-run fix 7): Uno runs one plain command per call, in onboarded projects
+    def lead(cmd, agent=False, cwd=None, env=None):
+        ev = bash(cmd)
+        if agent:
+            ev.update(agent_id="a1", agent_type="developer")
+        rc, out = hook("guard_lead_bash.py", ev, cwd or repo, env)
+        return rc
+
+    for label, cmd, want in (
+        ("plain command", "git status", 0),
+        ("plugin script with quoted path", 'python3 "/x/Application Support/scripts/route.py" c1 --request', 0),
+        ("pipe inside single quotes", "grep -n 'a|b' file.txt", 0),
+        ("semicolon inside double quotes", 'git log --format="%h; %s" -3', 0),
+        ("semicolon", "ls .uno; cat .uno/zones", 2),
+        ("and-chain", "git fetch && git status", 2),
+        ("or-chain", "git status || true", 2),
+        ("pipe", "cat .uno/zones | head -30", 2),
+        ("redirect", "git log > out.txt", 2),
+        ("stderr redirect", "ls missing 2>/dev/null", 2),
+        ("substitution", "echo $(whoami)", 2),
+        ("substitution in double quotes", 'echo "$(whoami)"', 2),
+        ("backticks", "echo `whoami`", 2),
+        ("leading assignment", "P=/tmp ls", 2),
+        ("second line", "git status\ngit log", 2),
+    ):
+        check(f"guard_lead_bash: {label}", lead(cmd), want)
+    check("guard_lead_bash: subagent not affected", lead("cat .uno/zones | head -3", agent=True), 0)
+    check("guard_lead_bash: UNO_LEAD_BASH=allow", lead("ls; ls", env={"UNO_LEAD_BASH": "allow"}), 0)
+    plain_dir = os.path.join(tmp, "not-onboarded")
+    os.makedirs(plain_dir)
+    check("guard_lead_bash: not onboarded", lead("ls; ls", cwd=plain_dir), 0)
+    r = subprocess.run([sys.executable, os.path.join(HOOKS, "guard_lead_bash.py")], input="[]",
+                       capture_output=True, text=True, env=CLEAN_ENV)
+    check("guard_lead_bash: bad input never blocks", r.returncode, 0)
+    log = open(os.path.join(repo, ".uno", "audit.log"), encoding="utf-8").read()
+    check("guard_lead_bash: logs the rule, not the command", ("lead-one-command" in log, "whoami" in log), (True, False))
+
     shutil.rmtree(tmp, ignore_errors=True)
     failed = [r for r in results if not r[1]]
     for label, ok, got, want in results:

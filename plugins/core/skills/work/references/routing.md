@@ -14,7 +14,7 @@ To refresh it after editing the YAML: `python3 tests/test_route.py --print-table
 | Rule | Member | Fires on paths | Except | Plan sections | Events | Deliverable | Needed at C4 |
 |---|---|---|---|---|---|---|---|
 | mu-code | Mu | `**` | `tests/**` `test/**` `**/__tests__/**` `*_test.*` `*.test.*` `*.spec.*` `test_*.py` `docs/**` `*.md` `.uno/**` `.github/**` `.claude/**` `*.tsx` `*.jsx` `*.vue` `*.svelte` `*.css` `*.scss` `**/templates/**` `migrations/**` `*.sql` `**/schema.*` `**/models/**` `Dockerfile*` `docker-compose*` `compose*.yml` `k8s/**` `helm/**` `*.tf` `.gitlab-ci.yml` | — | — | code change + checks run | yes |
-| delta-tests | Delta | — | — | — | `step-done` | tests + per-step review of Mu's code (never of its own tests) | yes |
+| delta-tests | Delta | — | — | — | `step-done` | tests + per-step review of Mu's code (never of its own tests) + final verification | yes |
 | gamma-ui | Gamma | `*.tsx` `*.jsx` `*.vue` `*.svelte` `*.css` `*.scss` `**/templates/**` | — | `UI design` | — | design proposal, UI build, BEFORE/AFTER | yes |
 | epsilon-security | Epsilon | `**/auth/**` `*auth*` `package.json` `*.lock` `Cargo.toml` `requirements*.txt` `pyproject.toml` `go.mod` `**/config/**` `*logging*` | — | — | `branch-ready` | security verdict | yes |
 | kappa-migration | Kappa | `migrations/**` `*.sql` `**/schema.*` `**/models/**` | — | — | — | migration up/down/up evidence | yes |
@@ -90,7 +90,8 @@ One file per task: `.uno/tasks/<T#>/ledger.json`, written only by `scripts/ledge
 | `incomplete` | not finished | `in-progress` (retry) |
 | `dropped` | removed by an approved plan change | — (final) |
 
-- `done` needs at least one evidence entry. Every other final status needs a reason.
+- `done` needs at least one evidence entry, and every evidence name must exist: a file in `.uno/evidence/<T#>/`, a file in the repo (such as the source file Mu changed), or `reply` when the member's reply is the deliverable. Every other final status needs a reason.
+- A rule with `done_when: verify` (Delta's `delta-tests`) is `done` only with an evidence name containing `verify`; before that it stays `in-progress`, and `conditionally-complete`/`incomplete` need the reason `owner-skipped`.
 - **Reason codes** (no free text): `no-preview`, `no-browser`, `login-needed`, `owner-skipped`, `blocked-by-zone`, `out-of-scope`, `other`.
-- **Evidence** is a name relative to the task's evidence folder (`.uno/evidence/<T#>/`, or `~/UNO/data/<project>/evidence/<T#>/` for user-doc shots). Absolute paths and `..` are refused.
+- **Evidence** is a name relative to the task's evidence folder or the repo (`.uno/evidence/<T#>/`, or `~/UNO/data/<project>/evidence/<T#>/` for user-doc shots). Absolute paths and `..` are refused.
 - **Never stored:** prompts, member answers, commands, file contents or changed-file lists. A rule id says why an item exists.

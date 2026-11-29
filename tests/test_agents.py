@@ -171,6 +171,17 @@ def case_profile_template_user_docs():
     assert "User docs" in ONBOARD.read_text(encoding="utf-8"), "onboard SKILL.md does not fill User docs"
 
 
+
+def case_writers_save_their_own_report():
+    for name, m in (("developer", "mu"), ("test-writer", "delta"), ("ui-designer", "gamma"),
+                    ("devops-engineer", "iota"), ("data-engineer", "kappa"), ("doc-writer", "theta")):
+        t = text(name)
+        assert f"`.uno/evidence/<task-id>/{m}-<mode>.md`" in t, f"{name}: no own-report rule"
+        assert "the only place in `.uno/` you may write" in t, name
+    for ro in ("security-reviewer", "codebase-explorer"):
+        assert "<mode>.md`" not in text(ro), f"{ro} is read-only; Uno saves its report"
+
+
 CASES = [(n[5:], f) for n, f in sorted(globals().items()) if n.startswith("case_")]
 
 

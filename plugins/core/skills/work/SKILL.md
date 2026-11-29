@@ -34,7 +34,7 @@ Once started with a task id, carry the task through every step below in one go. 
 3. **Escalation** — 3 failed attempts at the same check or review, Epsilon BLOCK, a NEEDS HUMAN DECISION item, or a login screen.
 4. **Package installs** — not asked separately: `guard_plan` lets an install through only if every package is listed under the approved plan's "Dependencies"; anything else is a plan change (point 2).
 
-**Decide yourself, without asking**, only details that leave the plan exactly as approved: names in briefs, the order of independent briefs, re-running a flaky check through Delta. Write the notable ones in the plan's "Decisions during the work". If you are unsure whether something affects the plan, treat it as if it does.
+**Decide yourself, without asking**, only details that leave the plan exactly as approved: names in briefs, the order of independent briefs, re-running a flaky check through Delta. Write the notable ones as one dated line each in `.uno/tasks/<task-id>/decisions.md`, **never in the plan**: any edit to the plan changes its hash and voids the approval. If you are unsure whether something affects the plan, treat it as if it does.
 
 **How to ask for a joint decision** (keep it short):
 ```
@@ -47,7 +47,7 @@ Options:
   C) stop the task here (only if sensible)
 My recommendation: <A/B> because <one line>
 ```
-Wait for the owner's choice, write it into the plan (with a "Decision" line: what was chosen and why), then ask for re-approval. An approved plan change that adds work: `ledger.py add --plan-change-approved`; one that removes work: `ledger.py set … --status dropped --reason out-of-scope --plan-change-approved`.
+Wait for the owner's choice. A choice that changes the plan: write it into the plan's "Decisions during the work" (what was chosen and why), then ask for re-approval. A choice that leaves the plan as it is (for example "no change" on a `plan_change` the owner already decided, or an optional review comment not applied): write it to `.uno/tasks/<task-id>/decisions.md` and carry on; no new approval. An approved plan change that adds work: `ledger.py add --plan-change-approved`; one that removes work: `ledger.py set … --status dropped --reason out-of-scope --plan-change-approved`.
 
 **Always ask** (even if it looks small) when the choice changes what users see or what data leaves the system, touches a `review` or `forbidden` zone beyond the plan, changes how a sensitive field is shown, or cannot be undone with git.
 
@@ -68,6 +68,10 @@ When the PR is open, finish with a short report (PR link, review label, what the
 | C4, before the PR | `route.py c4 --base <base sha> --task <task-id>` | exit `0` → section 8; exit `2` → section 8, the gaps go in the PR and the label is `review: careful`; exit `1` → back to the members its `blocked` list names, never a PR |
 
 Never edit `ledger.json` by hand and never mark an item `done` that the member did not report done.
+
+**Delta's item** (`delta-tests`) covers its tests, every step review and the final verify: keep it `in-progress` until Delta's `verify` report; `ledger.py` refuses `done` without an evidence name containing `verify`.
+
+**Evidence and record keeping.** Every evidence name must exist (`ledger.py` checks): a file in `.uno/evidence/<task-id>/`, a file in the repo, or `reply`. Members that can write save their own report as `.uno/evidence/<task-id>/<member>-<mode>.md` (for example `mu-step2.md`, `theta-docs.md`). Read-only members (Beta, Epsilon, Delta in `review` and `verify`, Lambda in `review`) cannot: save their report yourself with Write under that name, exactly as they sent it (`epsilon-security.md`, `delta-verify.md`). That is record keeping for the ledger, not hands-on work; you never change what they wrote.
 
 ## 0. Preconditions — stop if any fail
 
@@ -95,7 +99,7 @@ Brief Mu with `mode: setup`, the task id, the type (`feat`, `fix`, `test`, `chor
 No code edit before the owner approves a plan. The `guard_plan` hook enforces it: edits outside `.uno/` are blocked unless the branch carries the task id and `.uno/plans/<task-id>.md` is approved and unchanged since.
 
 1. Collect drafts: Beta (`codebase-explorer`) answers concrete questions with file:line (do not read whole folders yourself); Gamma (`design`) for anything that changes how screens look; Lambda (`architect`) first, for an ADR, when the task is bigger than one task (new service, cross-part change, new language or framework, major dependency) — the owner approves the ADR, then each of its tasks gets its own plan.
-2. Write `.uno/plans/<task-id>.md` from `templates/plan.md` in this skill's base directory (if it is missing, use these sections: Goal and acceptance check, UI design, Files to change, Deliverables, Dependencies, Steps, Verification, Rollback, Decisions during the work, Risks and out of scope). Facts from the repo now: base = Mu's base sha; tier and review from `.uno/project-profile.md`; baseline test and lint counts from Delta (`verify` on the base, read-only) when the plan needs them. Steps: one commit each, with who does each (Mu, Delta, Gamma, Iota, Kappa, Theta). In full mode this is the output of `superpowers:writing-plans`, saved there. Small mode may keep each section to one line, but no section is skipped.
+2. Write `.uno/plans/<task-id>.md` from `templates/plan.md` in this skill's base directory (if it is missing, use these sections: Goal and acceptance check, UI design, Files to change, Deliverables, Dependencies, Steps, Verification, Rollback, Decisions during the work, Risks and out of scope). Facts from the repo now: base = Mu's base sha; tier and review from `.uno/project-profile.md`; baseline test and lint counts from Delta (`verify` on the base, read-only) when the plan needs them. Steps: one commit each, with who does each (Mu, Delta, Gamma, Iota, Kappa, Theta) and the commit message as `<type>(<task-id>): <step>`. In full mode this is the output of `superpowers:writing-plans`, saved there. Small mode may keep each section to one line, but no section is skipped.
 3. **C1**: run `route.py c1` and fill "Deliverables" from its `dispatch` list. A member it names that the steps do not use: add the step, or say in the plan why not (the owner sees it).
 4. Show the plan in chat and **stop**. Ask the owner to approve with `approve <task-id>` as a chat message. Never write the `Approved-by:` line and never run `approve_plan.py` yourself; hooks block both. Only the owner's own chat message approves.
 5. After approval: `ledger.py init`.

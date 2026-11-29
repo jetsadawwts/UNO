@@ -5,7 +5,8 @@
 # Rules for editing:
 # - Quote every glob, section and event ("**/*.sql"). Unquoted, `*` is a YAML alias
 #   and words like no/on/off/yes turn into booleans.
-# - Keys per rule: id, member, agent, deliverable, required_at_close, note, when.
+# - Keys per rule: id, member, agent, deliverable, required_at_close, note, when, done_when.
+#   done_when: verify → ledger.py accepts `done` only with an evidence name containing "verify".
 #   Keys under when: paths, except_paths, plan_sections, events. Nothing else.
 # - A pattern without "/" matches the file name at any depth (like .gitignore);
 #   a pattern with "/" matches the path from the repo root; "**" spans folders.
@@ -33,9 +34,10 @@ rules:
   - id: delta-tests
     member: Delta
     agent: test-writer
-    deliverable: "tests + per-step review of Mu's code (never of its own tests)"
+    deliverable: "tests + per-step review of Mu's code (never of its own tests) + final verification"
     required_at_close: true
-    note: "Lambda reviews test quality at branch end."
+    done_when: verify
+    note: "Lambda reviews test quality at branch end. One item for all of Delta's work: it stays in-progress through tests and reviews and is done only with the verify report."
     when:
       events: ["step-done"]
 

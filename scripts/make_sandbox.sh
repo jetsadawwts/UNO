@@ -51,6 +51,7 @@ def main(argv=None):
 if __name__ == "__main__":
     raise SystemExit(main())
 EOF
+printf '' > tests/__init__.py
 cat > tests/test_cli.py <<'EOF'
 import unittest
 
@@ -88,7 +89,7 @@ git push -q -u origin main
 git remote set-head origin main
 
 # --- UNO files (outside the repo's history) ----------------------------------------------
-if python3 -m pytest --version >/dev/null 2>&1; then TEST="python3 -m pytest -q"; else TEST="python3 -m unittest -q"; fi
+if python3 -m pytest --version >/dev/null 2>&1; then TEST="python3 -m pytest -q tests"; else TEST="python3 -m unittest discover -s tests -q"; fi
 cp "$UNO/plugins/core/skills/onboard/templates/zones" "$DATA/zones"
 cat > "$DATA/project-profile.md" <<EOF
 # Project profile: $NAME

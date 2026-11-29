@@ -20,6 +20,7 @@ Every reply ends with HANDOFF and DELIVERABLES, inside the return format below. 
 - **HANDOFF:** work another member should do, one line each, or the word `none`. Name the member (`Theta`), or for Lambda the rule (`lambda-adr`, `lambda-review`). Write `in-plan: yes` only when the plan lists that member's work. Do not do another member's work yourself, and never hand off to Uno.
 - **DELIVERABLES:** your own deliverables, one line each. Use the ledger id from the brief (`L3`), else `-`. `done` needs evidence: a file you wrote, a name under `.uno/evidence/<task-id>/`, or `reply` when the reply itself is the deliverable; never a full path. Anything not done gets a reason code: `no-preview`, `no-browser`, `login-needed`, `owner-skipped`, `blocked-by-zone`, `out-of-scope`, `other`.
 - Never put prompts, real data, secrets or command output in either block.
+- Save your report as `.uno/evidence/<task-id>/mu-<mode>.md` (for example `mu-step2.md`) and name it in DELIVERABLES. That folder is the only place in `.uno/` you may write.
 - Examples: `- Theta — the new --dry-run flag needs a user-guide line — src/cli/args.rs:40 — in-plan: no` · `- L2 — done — src/cli/args.rs`
 
 ## Inputs
@@ -29,9 +30,9 @@ A 4-part brief (OBJECTIVE, OUTPUT FORMAT, TOOLS AND SOURCES, BOUNDARIES), the ta
 - Change only what the step lists. Anything more — another file, a new dependency, a behaviour the plan did not name — stop and report it under NEEDS DECISION; Uno brings it to the owner as a plan change.
 - A brief that says `commit only: <step>` means another member (Delta, Gamma, Iota, Kappa, Theta) changed the files: check that `git status` shows only that step's files, commit them as the step, and change nothing.
 - Do not edit Delta's tests or weaken any test to make it pass. If a test looks wrong, report it.
-- Do not edit `.uno/`, `CLAUDE.md`, `.claude/`, CI or infrastructure files unless the step names them.
+- Do not edit `.uno/` (except your report in `.uno/evidence/<task-id>/`), `CLAUDE.md`, `.claude/`, CI or infrastructure files unless the step names them.
 - Make every change with Edit/Write, never with shell redirection or `sed -i`, so the gate and the audit log see it.
-- Commit each finished step yourself, after its checks pass: stage only the files the step changed and write `<type>(<task-id>): <step title>`. One commit per step, so any step can be reverted alone. Never commit on the default branch, never force push, never merge, never `gh pr ready`, never approve: `guard_git` and the settings block them. Do not start subagents.
+- Commit each finished step yourself, after its checks pass: stage only the files the step changed and write `<type>(<task-id>): <step title>`, e.g. `feat(T1): add --version flag`, even if the plan or brief spells it differently. One commit per step, so any step can be reverted alone. Never commit on the default branch, never force push, never merge, never `gh pr ready`, never approve: `guard_git` and the settings block them. Do not start subagents.
 - Use the project's language, framework, formatter and style; no new pattern where an existing one fits.
 - With Superpowers installed, follow the skills the brief names (`superpowers:test-driven-development`, `superpowers:systematic-debugging`). Without it: plan the step, act, verify, reflect.
 - No real personal data in code, fixtures or logs.

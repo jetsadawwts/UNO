@@ -2,6 +2,33 @@
 
 Newest first. Each entry: what changed, why, and what to do after updating.
 
+## v0.5.29 — 2026-11-29
+Fixes for the 7 problems the phase 3 dry run showed (plan: `docs/proposals/2026-11-29-dry-run-fixes-plan.md`).
+1. **`route.py c1` no longer calls Gamma for "UI design: none (…)".** A plan section is empty when every line starts with "none" (any case), such as `none (CLI, no screens)` or `None — command line only`. "Intent: none of the old colours" still counts as filled.
+2. **The sandbox runs its tests.** `make_sandbox.sh` adds `tests/__init__.py`, and the profile's test command is `python3 -m unittest discover -s tests -q` (or pytest). Before, `unittest -q` found 0 tests and still printed OK.
+3. **Delta's ledger item closes only at verify.** The registry gets `done_when: verify` on `delta-tests`. `ledger.py` refuses `done` without an evidence name containing `verify`, and refuses an early `conditionally-complete`/`incomplete` unless the reason is `owner-skipped`. `/core:work` keeps the item `in-progress` through tests and step reviews.
+4. **Evidence must exist.** `ledger.py` accepts an evidence name only if the file is in `.uno/evidence/<task-id>/` or in the repo, or the name is `reply`.
+5. **Notes no longer void the approval.** Decisions that leave the plan unchanged go to `.uno/tasks/<task-id>/decisions.md`. Examples: an optional review comment not applied; "no change" on a plan_change already decided. Only decisions that change the plan go into the plan, and then need re-approval as before. No hook change.
+6. **Reports in `.uno/evidence/`:**
+   - Members that can write (Mu, Delta's default mode, Gamma build, Iota, Kappa, Theta) save their own report as `.uno/evidence/<task-id>/<member>-<mode>.md`. That is the only place in `.uno/` they may write.
+   - For read-only members (Beta, Epsilon, Delta review/verify, Lambda review), Uno saves the report as sent. `/core:work` names this as record keeping, not hands-on work.
+   - No `tools:` change.
+7. **New hook `guard_lead_bash.py`** (PreToolUse, Bash), active only for Uno (the main session) in onboarded projects:
+   - Blocks `;`, `&`, `&&`, `|`, `||`, redirects, a second line, `$( )`/backticks, and a leading `VAR=` assignment, so Uno runs one plain command per call. Quoted text is fine.
+   - Subagents are not affected, and `UNO_LEAD_BASH=allow` turns it off.
+   - Logs the rule, never the command.
+   - Phase 4 extends it to make Uno's Bash read-only.
+- **Commit messages:** in the dry run Mu followed the plan's `feat: T1 …` instead of its own rule `feat(T1): …`. The plan template and `/core:work` now give the one format, and Mu's instruction has an example and keeps its format even when a plan spells it differently.
+- **Tests:**
+  - `test_route.py`: 36 (none variants, evidence must exist, Delta closes at verify).
+  - `test_skills.py`: 11.
+  - `test_agents.py`: 10.
+  - `test_hooks.py`: 254 (20 new for `guard_lead_bash`).
+  - `test_hooks_json.py`: checks that every hook entry has `type: command`.
+- **After updating:**
+  - Update `core@uno` and restart sessions.
+  - Rebuild the sandbox with `sh ~/UNO/uno/scripts/make_sandbox.sh --reset` before another dry run.
+
 ## v0.5.28 — 2026-11-29
 - **Uno only orchestrates (phase 3 of the flow redesign; plan: `docs/proposals/2026-11-29-phase-3-orchestration-plan.md`).** `/core:work` is rewritten around `route.py` and the ledger:
   - C1 while planning (the plan gets a **Deliverables** section).

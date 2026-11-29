@@ -38,6 +38,9 @@ def main():
         out = r.stdout + r.stderr
         started = "can't open file" not in out and "No such file" not in out
         results.append((f"{event}: {cmd}", started and r.returncode == 0, r.returncode, out.strip()[:160]))
+    hooks_all = json.loads((PLUGIN / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
+    untyped = [h for groups in hooks_all.values() for g in groups for h in g.get("hooks", []) if h.get("type") != "command"]
+    results.append(("every hook entry has type: command", not untyped, 0, f"untyped: {untyped}"))
     wired = {(e, c.split('trace_heartbeat.py"')[1].strip()) for e, c in commands() if "trace_heartbeat.py" in c}
     need = {(e, "") for e in ("UserPromptSubmit", "PreToolUse", "PostToolUse", "PostToolUseFailure",
                               "PermissionRequest", "Stop", "StopFailure", "SessionEnd", "SubagentStart", "SubagentStop")}

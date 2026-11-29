@@ -22,7 +22,7 @@ ROUTING_MD = REFS / "routing.md"
 AGENTS = ROOT / "plugins" / "core" / "agents"
 TEAM_MD = REFS / "team.md"
 
-RULE_KEYS = {"id", "member", "agent", "deliverable", "required_at_close", "note", "when"}
+RULE_KEYS = {"id", "member", "agent", "deliverable", "required_at_close", "note", "when", "done_when"}
 REQUIRED_KEYS = {"id", "member", "agent", "deliverable", "required_at_close", "when"}
 WHEN_KEYS = {"paths", "except_paths", "plan_sections", "events"}
 EVENTS = {"request", "step-done", "branch-ready", "release", "incident", "new-module"}
@@ -164,7 +164,19 @@ class _Proj:
     def __exit__(self, *exc):
         _shutil.rmtree(self.dir, ignore_errors=True)
 
-    def run(self, *args):
+    def make_evidence(self, args):
+        """Create the evidence files a `set` names, so the existence check passes (plain names only)."""
+        for i, a in enumerate(args):
+            if a == "--evidence" and i + 1 < len(args):
+                name = args[i + 1]
+                if name != "reply" and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/-]*", name) and ".." not in name:
+                    p = self.dir / ".uno" / "evidence" / "T7" / name
+                    p.parent.mkdir(parents=True, exist_ok=True)
+                    p.write_text("evidence\n")
+
+    def run(self, *args, make_evidence=True):
+        if make_evidence and args and args[0] == "set":
+            self.make_evidence(args)
         cmd = [sys.executable, str(LEDGER), args[0], "--task", "T7", "--repo", str(self.dir), *args[1:]]
         r = _sp.run(cmd, capture_output=True, text=True)
         assert "Traceback" not in r.stderr, f"traceback for {args}: {r.stderr}"
@@ -383,6 +395,8 @@ class _Repo(_Proj):
         return _json.loads(r.stdout) if code == 0 else r
 
     def ledger(self, *args):
+        if args and args[0] == "set":
+            self.make_evidence(args)
         r = _sp.run([sys.executable, str(LEDGER), args[0], "--task", "T7", "--repo", str(self.dir), *args[1:]],
                     capture_output=True, text=True)
         assert r.returncode == 0, r.stderr
@@ -440,7 +454,7 @@ def case_route_c2_skips_active_items_h8():
         assert first == r.route("c2", "--since", r.base, "--task", "T7"), "rerun must not change anything"
         ids = {i["rule"]: i["id"] for i in _json.loads(r.ledger("show", "--json").stdout)["items"]}
         r.ledger("set", "--item", ids["delta-tests"], "--status", "in-progress")
-        r.ledger("set", "--item", ids["delta-tests"], "--status", "done", "--evidence", "review-1.txt")
+        r.ledger("set", "--item", ids["delta-tests"], "--status", "done", "--evidence", "delta-verify-1.txt")
         again = r.route("c2", "--since", r.base, "--task", "T7")
         assert _rules(again) == {"delta-tests"}, again                     # next step's review, in plan
         r.ledger("add", "--rule", "delta-tests", "--source", "c2", "--in-plan")
@@ -528,7 +542,7 @@ def _handoff(r, *lines, header=True):
 
 def _finish(r, iid, *extra):
     r.ledger("set", "--item", iid, "--status", "in-progress")
-    r.ledger("set", "--item", iid, *(extra or ("--status", "done", "--evidence", "ok.txt")))
+    r.ledger("set", "--item", iid, *(extra or ("--status", "done", "--evidence", "verify-ok.txt")))
 
 
 def case_route_c3_handoff():
@@ -638,6 +652,44 @@ def case_route_c4_hand_edited_ledger_without_reason():
         f.write_text(_json.dumps(d))
         close = _c4(r, 1)
         assert close["blocked"][0]["reason"] == "incomplete without a reason", close
+
+
+
+def case_route_ui_section_none_variants():
+    with _Repo() as r:
+        for ui in ("none", "none.", "None", "none (CLI, no screens)", "None — command line only"):
+            assert "gamma-ui" not in _rules(r.route("c1", "--plan", r.plan(["src/server/x.rs"], ui=ui))), ui
+        assert "gamma-ui" in _rules(r.route("c1", "--plan", r.plan(["src/server/x.rs"],
+                                                                    ui="Intent: none of the old colours stay")))
+
+
+def case_ledger_evidence_must_exist():
+    with _Proj() as p:
+        p.init("iota-infra", "epsilon-security", "mu-code")
+        for item in ("L1", "L2", "L3"):
+            p.run("set", "--item", item, "--status", "in-progress")
+        _code(p.run("set", "--item", "L2", "--status", "done", "--evidence", "missing.txt", make_evidence=False), 1,
+              "missing evidence")
+        (p.dir / "src").mkdir()
+        (p.dir / "src" / "a.py").write_text("x\n")
+        _code(p.run("set", "--item", "L3", "--status", "done", "--evidence", "src/a.py", make_evidence=False), 0,
+              "repo file as evidence")
+        _code(p.run("set", "--item", "L1", "--status", "done", "--evidence", "reply", make_evidence=False), 0,
+              "reply as evidence")
+
+
+def case_ledger_delta_closes_at_verify():
+    with _Proj() as p:
+        p.init("delta-tests")
+        p.run("set", "--item", "L1", "--status", "in-progress")
+        _code(p.run("set", "--item", "L1", "--status", "done", "--evidence", "delta-tests-step1.md"), 1, "done before verify")
+        _code(p.run("set", "--item", "L1", "--status", "conditionally-complete", "--reason", "other"), 1,
+              "partial before verify")
+        _code(p.run("set", "--item", "L1", "--status", "done", "--evidence", "delta-verify.md"), 0, "done with verify")
+    with _Proj() as p:
+        p.init("delta-tests")
+        p.run("set", "--item", "L1", "--status", "in-progress")
+        _code(p.run("set", "--item", "L1", "--status", "incomplete", "--reason", "owner-skipped"), 0, "owner skipped")
 
 
 CASES = [(n[5:], f) for n, f in sorted(globals().items()) if n.startswith("case_")]

@@ -97,6 +97,28 @@ def case_refactor_and_new_project_use_mu():
         assert "handover" in t and "Zeta (`release-manager`, `mode: pr`)" in t, f"{name}: PRs not via Zeta and Mu"
 
 
+
+def case_work_decisions_do_not_void_approval():
+    t = text(WORK)
+    assert "`.uno/tasks/<task-id>/decisions.md`, **never in the plan**" in t
+    assert "A choice that leaves the plan as it is" in t and "no new approval" in t
+    assert "decisions.md, never here" in text(SKILLS / "work" / "templates" / "plan.md")
+
+
+def case_work_evidence_record_keeping_named():
+    t = text(WORK)
+    assert "**Evidence and record keeping.**" in t and "not hands-on work" in t
+    assert "you never change what they wrote" in t
+    assert "keep it `in-progress` until Delta's `verify` report" in t
+
+
+
+def case_commit_message_format_is_one():
+    assert "`<type>(<task-id>): <step>`" in text(WORK)
+    assert "`<type>(<task-id>): <step>`" in text(SKILLS / "work" / "templates" / "plan.md")
+    assert "even if the plan or brief spells it differently" in text(ROOT / "plugins/core/agents/developer.md")
+
+
 CASES = [(n[5:], f) for n, f in sorted(globals().items()) if n.startswith("case_")]
 
 

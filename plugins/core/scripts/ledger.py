@@ -9,6 +9,7 @@
   common: --repo <project root> (default: current folder)
 
 Exit: 0 ok · 1 refused by a ledger rule · 3 bad input. One line on stderr, never a traceback.
+Evidence must exist: a file in .uno/evidence/<T#>/, a file in the repo, or `reply`.
 Stores rule ids, statuses, reason codes and evidence names only: never prompts, answers,
 commands, file contents or changed-file lists. Rules: plugins/core/skills/work/references/routing.md.
 """
@@ -57,6 +58,15 @@ def check_evidence(name):
     if len(name) > 160 or not EVIDENCE_RE.fullmatch(name) or ".." in name.split("/"):
         raise Refused(f"evidence must be a plain name inside the task's evidence folder, got {name!r}")
     return name
+
+
+def evidence_exists(repo, task, name):
+    """`reply`: the member's reply is the deliverable (read-only members). Else a file in the
+    task's evidence folder, or a file in the repo (e.g. the source file Mu changed)."""
+    if name == "reply":
+        return True
+    root = Path(repo)
+    return (root / ".uno" / "evidence" / task / name).is_file() or (root / name).is_file()
 
 
 def next_id(items):
@@ -117,9 +127,19 @@ def cmd_set(a):
         raise Refused(f"{a.item}: {old} → {new} not allowed; from {old}: {allowed}")
     if new == "dropped" and not a.plan_change_approved:
         raise Refused(f"{a.item}: dropping needs an approved plan change (--plan-change-approved)")
-    evidence = item["evidence"] + [check_evidence(e) for e in a.evidence if e not in item["evidence"]]
+    added = [check_evidence(e) for e in a.evidence if e not in item["evidence"]]
+    for e in added:
+        if not evidence_exists(a.repo, a.task, e):
+            raise Refused(f"{a.item}: evidence {e!r} not found in .uno/evidence/{a.task}/ or in the repo")
+    evidence = item["evidence"] + added
     if new == "done" and not evidence:
         raise Refused(f"{a.item}: done needs at least one --evidence")
+    if load_registry().get(item["rule"], {}).get("done_when") == "verify":
+        verified = any("verify" in e for e in evidence)
+        if new == "done" and not verified:
+            raise Refused(f"{a.item}: {item['rule']} is done only with the verify report (an evidence name containing 'verify')")
+        if new in ("conditionally-complete", "incomplete") and not verified and a.reason != "owner-skipped":
+            raise Refused(f"{a.item}: {item['rule']} stays in-progress until verify (or reason owner-skipped)")
     if new in NEEDS_REASON and not a.reason:
         raise Refused(f"{a.item}: {new} needs --reason ({', '.join(REASONS)})")
     if new not in NEEDS_REASON and a.reason:

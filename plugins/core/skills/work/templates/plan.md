@@ -22,7 +22,8 @@ sensitive fields and how they are shown, accessibility, new tokens/dependencies,
 <exact package names and versions, e.g. `xlsx 0.20.3 (upgrade, fixes CVE)`, or "none".
 Installs are checked against this list by `guard_plan` (no separate prompt); a package not listed here is a plan change.>
 
-## Steps (one commit each by Mu, so any step can be reverted alone; name who does each: Mu, Delta, Gamma, Iota, Kappa, Theta)
+## Steps (one commit each by Mu, so any step can be reverted alone; name who does each: Mu, Delta, Gamma, Iota, Kappa, Theta;
+commit message `<type>(<task-id>): <step>`, e.g. `test(T1): pin --version output`)
 1.
 2.
 
@@ -36,7 +37,8 @@ Installs are checked against this list by `guard_plan` (no separate prompt); a p
 - Anything git cannot undo (data, config on a server, a dependency in production): <none | describe>
 
 ## Decisions during the work
-<added after approval when the plan changes: date · what changed · options considered · chosen and why>
+<added after approval only when the plan changes (then approve again): date · what changed · options considered · chosen and why.
+Notes that leave the plan unchanged go to .uno/tasks/<task-id>/decisions.md, never here: any edit here voids the approval.>
 
 ## Risks and out of scope
 - Risk:

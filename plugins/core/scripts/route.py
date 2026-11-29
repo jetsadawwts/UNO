@@ -129,7 +129,7 @@ def read_plan(path):
     for name, lines in sections.items():
         body = re.sub(r"<!--.*?-->|<[^>]*>", "", "\n".join(lines), flags=re.S)
         real = [l.strip() for l in body.splitlines() if l.strip()]
-        if real and not all(re.fullmatch(r"(?i)none\.?", l) for l in real):
+        if real and not all(re.match(r"(?i)none\b", l) for l in real):  # "none", "none (CLI)", "None — …"
             filled.add(name)
     return filled, files
 
