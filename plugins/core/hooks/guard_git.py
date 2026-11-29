@@ -7,6 +7,8 @@ Blocks (exit 2):
   - `git merge` into the default branch
   - `git checkout` / `git switch` to a ref whose tree still tracks `.uno/` or `CLAUDE.md`
     while those are local symlinks (personal mode): git would replace the symlinks with old files
+  - `git worktree add` (v0.5.33): UNO works in the project folder, where every hook, `.uno` and the
+    preview apply. UNO_WORKTREE=allow turns this off for a session.
 Only active when `.uno/zones` exists (project onboarded). Never blocks on its own errors.
 """
 import json
@@ -138,6 +140,9 @@ def check(root, command):
         if not args:
             continue
         sub, rest = args[0], args[1:]
+        if sub == "worktree" and rest[:1] == ["add"] and os.environ.get("UNO_WORKTREE", "") != "allow":
+            return ("UNO: no worktrees. UNO works in the project folder, where its hooks, .uno and the "
+                    "preview apply: use `git switch -c <branch> --no-track origin/<default>` there.")
         if sub == "commit" and current != base:
             why = manifest_check(root, current)
             if why:

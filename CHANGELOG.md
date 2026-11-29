@@ -2,6 +2,16 @@
 
 Newest first. Each entry: what changed, why, and what to do after updating.
 
+## v0.5.33 — 2026-11-29
+**Worktree fixes** from the first capture dry run. Plan: `docs/proposals/2026-11-29-worktree-fixes-plan.md` (decision D1).
+- **Full mode works in the project folder, with no worktree.** Mu `setup` creates the task branch with `git switch -c … --no-track origin/<default>` in both modes. It first checks that the folder is clean (`git status --porcelain`); otherwise it stops and returns the list, and never stashes or discards changes. `/core:work` tells Uno to skip any worktree step the Superpowers skills suggest.
+  Why: every UNO hook, `.uno` and the preview apply only in the project folder. In a worktree, `guard_git` read the main folder's branch and blocked Mu's commits, the preview showed the old page, and `.uno` was missing.
+- **Security fix in `guard_zones`:** edits to files in another worktree of the same repo were treated as "outside the project" and skipped the forbidden zones, Uno's edit limit and the member scopes. They are now checked against that worktree's root with the same rules.
+- **`guard_git` blocks `git worktree add`** in onboarded projects (also when a Superpowers skill tries it). `UNO_WORKTREE=allow` turns this off for a session. `git worktree list` and `prune` still work.
+- **The plan names the installed release:** `/core:work` writes `UNO release: <version>` from the plugin's `plugin.json` at the top of the plan. If something the task needs is missing from the installed plugin, Uno stops and asks for an update; it never runs UNO scripts from another folder.
+- **Tests:** hooks 360 (+13: `worktree add` blocked and allowed cases, zone, scope and Uno checks inside a real second worktree), agents 14, skills 15.
+- **After updating:** update `core@uno`, restart sessions, and check that `/plugin` shows 0.5.33. A task left in a worktree from an earlier run: commit or copy its changes in the project folder on the task branch, then `git worktree remove <path>`.
+
 ## v0.5.32 — 2026-11-29
 **Phase 4, part 2 (capture)** of the flow redesign. Plan: `docs/proposals/2026-11-29-phase-4-tool-permissions-plan.md`. Members now capture screens themselves; Uno only routes.
 - **`plugins/core/scripts/doc_capture.py`** (new): headless Chromium through Playwright. It looks and never acts.

@@ -6,11 +6,14 @@ In an onboarded project the main thread (Uno) may edit only LEAD_FILES; members 
 the `agent_id` Claude Code sends for subagent calls, and each member may write only inside its scope
 in member_scopes.json (by `agent_type`; v0.5.31). `.uno/` is UNO's own data and is not scope-checked.
 A project may add globs per member in `.uno/member-scopes.json`; UNO_MEMBER_SCOPES=off turns it off.
+A file in another git worktree of the same repo is checked against that worktree's root with the
+same rules (v0.5.33); other paths outside the project are left to other policies.
 Exit 2 blocks the tool call and shows stderr to Claude; exit 0 allows it.
 """
 import json
 import os
 import re
+import subprocess
 import sys
 from datetime import datetime, timezone
 from fnmatch import fnmatch
@@ -106,6 +109,21 @@ def scope_problem(root, event, rel):
     return f"outside the {kind} scope"
 
 
+def worktree_of(root, abs_target):
+    """The root of another worktree of this repo that holds abs_target, or None."""
+    try:
+        out = subprocess.run(["git", "-C", root, "worktree", "list", "--porcelain"],
+                             capture_output=True, text=True, timeout=5).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    for line in out.splitlines():
+        if line.startswith("worktree "):
+            wt = os.path.realpath(line[len("worktree "):])
+            if abs_target.startswith(wt + os.sep):
+                return wt
+    return None
+
+
 def who(event):
     """Who made this call, names only: the subagent type (e.g. core:developer), or "uno" for the main thread."""
     kind = event.get("agent_type")
@@ -135,7 +153,9 @@ def main():
     abs_target = os.path.realpath(os.path.join(root, target))
     abs_root = os.path.realpath(root)
     if not abs_target.startswith(abs_root + os.sep):
-        return 0  # outside the project; other policies handle that
+        abs_root = worktree_of(root, abs_target)
+        if not abs_root:
+            return 0  # outside the project; other policies handle that
     rel = os.path.relpath(abs_target, abs_root).replace(os.sep, "/")
 
     entry = {"time": datetime.now(timezone.utc).isoformat(timespec="seconds"),

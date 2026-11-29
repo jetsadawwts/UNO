@@ -209,6 +209,14 @@ def case_paths_relative_and_mu_git_safety():
 
 
 
+def case_mu_setup_no_worktree():
+    """v0.5.33: Mu branches in the project folder, checks it is clean, never stashes."""
+    setup = section(text("developer"), "Setup mode") or ""
+    assert "git worktree add --" not in setup and "using-git-worktrees" not in setup, "setup still makes a worktree"
+    assert "Never `git worktree add`" in setup and "git status --porcelain" in setup, "no clean check"
+    assert "Never stash" in setup and "WORKTREE: none" in setup
+
+
 def case_every_agent_names_its_scope():
     import json as _j
     scopes = _j.loads((ROOT / "plugins/core/hooks/member_scopes.json").read_text(encoding="utf-8"))["members"]

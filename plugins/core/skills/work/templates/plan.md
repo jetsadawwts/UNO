@@ -1,6 +1,7 @@
 # Plan <task-id>: <task title>
 
 - Branch: `<type>/<task-id>-<slug>` from `origin/<default>` at `<short sha>` (rollback point)
+- UNO release: <version from the installed plugin's plugin.json>
 - Mode: small | full · Tier: <tier> · Expected review label: quick | careful (Zeta decides at the end from its 10 conditions)
 
 ## Goal and acceptance check

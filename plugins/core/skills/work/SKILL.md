@@ -78,6 +78,7 @@ Never edit `ledger.json` by hand and never mark an item `done` that the member d
 ## 0. Preconditions — stop if any fail
 
 - `.uno/zones` and `.uno/tasks.md` exist. Missing → the project is not onboarded; tell the user to run `/core:onboard`.
+- Read `version` in `<plugin>/.claude-plugin/plugin.json` and write it into the plan as `UNO release:`. Run UNO's scripts only from the installed plugin, never from another folder (such as the UNO source tree). If a script, mode or rule the task needs is missing from the installed plugin, stop and ask the owner to update `core@uno` and restart.
 - Read the project's registry entry (`tier`, `autonomy`), `CLAUDE.md`, the header of `.uno/project-profile.md` (`Tier`, `Review`) and the **last 5 entries** of the Done log in `.uno/tasks.md` plus any task in `depends_on`. Do not read `.uno/audit.log` or the whole history; it is for retro and benchmarks.
 - Tasks in `in-review`: check each with `gh pr view <n> --json state,mergeCommit` (read-only; skip if `gh` does not work). Merged → Alpha (`backlog`) with the PR number, the merge commit and the plan's `Approved-by:` line, so it sets the row to `done` and writes the Done log entry.
 - The task is in `.uno/tasks.md` with status `ready` or `in-progress`. A request that is not in the backlog: Alpha (`intake-triager`) adds it as a `proposed` row; stop until a human marks it `ready`.
@@ -88,13 +89,13 @@ Never edit `ledger.json` by hand and never mark an item `done` that the member d
 | Mode | Use when **all** are true | Steps |
 |---|---|---|
 | **small** | touches ≤ 3 files · no `review` zone · no behaviour change, or behaviour is pinned by existing tests · no new dependency | Mu setup → short plan → **owner approves** → Mu changes and commits → Delta reviews → Lambda reviews → Delta verifies → C4 → PR |
-| **full** | anything else, and every UI task | Mu setup (worktree) → brainstorm → written plan → **owner approves** → Mu step by step, Delta reviews each step → Lambda reviews the branch → Delta verifies → C4 → PR |
+| **full** | anything else, and every UI task | Mu setup (branch) → brainstorm → written plan → **owner approves** → Mu step by step, Delta reviews each step → Lambda reviews the branch → Delta verifies → C4 → PR |
 
 Alpha (`backlog`) writes the chosen mode, the reason and status `in-progress` into the task row. When unsure, use **full**.
 
 ## 2. Branch — Mu (`setup`)
 
-Brief Mu with `mode: setup`, the task id, the type (`feat`, `fix`, `test`, `chore`, `docs`, `refactor`), a slug, the mode, and the base branch only if the task truly depends on unmerged work (then `depends_on` is set and the PR says so). Mu fetches, creates `<type>/<task-id>-<slug>` from `origin/<default>` (a worktree in full mode, with `superpowers:using-git-worktrees` when installed) and returns the branch and its base sha. Never build a task branch on top of another task branch otherwise; never work on the default branch (`guard_git` blocks it).
+Brief Mu with `mode: setup`, the task id, the type (`feat`, `fix`, `test`, `chore`, `docs`, `refactor`), a slug, the mode, and the base branch only if the task truly depends on unmerged work (then `depends_on` is set and the PR says so). Mu fetches, creates `<type>/<task-id>-<slug>` from `origin/<default>` in the project folder, in both modes, and returns the branch and its base sha. **No worktrees:** every hook, `.uno` and the preview apply only in the project folder (`guard_git` blocks creating one). If the folder has uncommitted changes, Mu stops and returns the list; ask the owner, and never let a member stash or discard them. Never build a task branch on top of another task branch otherwise; never work on the default branch (`guard_git` blocks it).
 
 ## 3. Plan — every task, every mode
 
@@ -115,7 +116,7 @@ No code edit before the owner approves a plan. The `guard_plan` hook enforces it
 |---|---|
 | clarify the change (full mode only) | `superpowers:brainstorming` — skip when the task row already has clear acceptance criteria |
 | plan | `superpowers:writing-plans` |
-| implement | `superpowers:subagent-driven-development` (or `superpowers:executing-plans` for human checkpoints), with the UNO roles below |
+| implement | `superpowers:subagent-driven-development` (or `superpowers:executing-plans` for human checkpoints), with the UNO roles below; skip any worktree step these skills suggest: Mu's branch in the project folder is the workspace |
 | tests | `superpowers:test-driven-development` (named in Mu's and Delta's briefs) |
 | debugging | `superpowers:systematic-debugging` (named in Mu's brief) |
 | before saying "done" | `superpowers:verification-before-completion` → Delta (`verify`), section 6 |

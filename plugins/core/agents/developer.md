@@ -66,13 +66,14 @@ DELIVERABLES
 Uno says `mode: setup` and gives the task id, the branch type and slug, the mode (small or full) and, when the task depends on unmerged work, the base branch. Edit no file in this mode.
 1. Find the default branch: `git symbolic-ref --short refs/remotes/origin/HEAD` (strip `origin/`); fall back to `main`, then `master`.
 2. `git fetch origin` (never `git pull`: it can merge outside the plan).
-3. Create `<type>/<task-id>-<slug>` from `origin/<default>` (or from the base branch the brief names): `git switch -c <branch> --no-track origin/<default>` (no upstream, so a bare `git push` can never aim at the default branch). In full mode use a worktree instead, with `superpowers:using-git-worktrees` when the brief names it, else `git worktree add --no-track ../<repo>-<task-id> -b <branch> origin/<default>`.
-4. Never check out a branch created before the project moved to personal mode (its tree still tracks `.uno/` or `CLAUDE.md`; `guard_git` blocks it). To reuse its work: create the new branch as above, then `git cherry-pick <its commits>`.
+3. Check the folder is clean: `git status --porcelain` shows nothing. If it shows anything, stop: return the list under HANDOFF to Uno and change nothing. Never stash, reset or discard someone's changes.
+4. Create `<type>/<task-id>-<slug>` from `origin/<default>` (or from the base branch the brief names), in the project folder, in small and full mode alike: `git switch -c <branch> --no-track origin/<default>` (no upstream, so a bare `git push` can never aim at the default branch). Never `git worktree add`: UNO's hooks, `.uno` and the preview apply only in the project folder (`guard_git` blocks it).
+5. Never check out a branch created before the project moved to personal mode (its tree still tracks `.uno/` or `CLAUDE.md`; `guard_git` blocks it). To reuse its work: create the new branch as above, then `git cherry-pick <its commits>`.
 
 Return exactly
 ```
 BRANCH: <name> from <base> at <short sha>
-WORKTREE: <path, or "none">
+WORKTREE: none
 HANDOFF
 - <member> — <what> — <file:line or name> — in-plan: yes/no
 DELIVERABLES

@@ -133,6 +133,15 @@ def case_branch_diff_for_reviewers_and_label_exception():
 
 
 
+def case_work_no_worktree_and_release_line():
+    """v0.5.33: full mode branches in the project folder; the plan names the installed UNO release."""
+    t = text(WORK)
+    assert "Mu setup (branch)" in t and "Mu setup (worktree)" not in t
+    assert "using-git-worktrees" not in t and "**No worktrees:**" in t
+    assert "never from another folder" in t and "`UNO release:`" in t
+    assert "- UNO release:" in text(SKILLS / "work" / "templates" / "plan.md")
+
+
 def case_uno_bash_read_only_named():
     t = text(WORK)
     assert "**Your Bash is read-only**" in t and "never `git -C`" in t and ".uno/member-scopes.json" in t

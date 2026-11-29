@@ -77,6 +77,13 @@ def main():
                       ("git switch old", 2), ("git switch -c t old", 2), ("git switch -c t origin/master", 0),
                       ("git checkout old -- a.txt", 0), ("git cherry-pick old", 0)]:
         check(f"git: {cmd}", hook("guard_git.py", bash(cmd), repo)[0], want)
+    # v0.5.33: no worktrees in onboarded projects
+    for cmd, want in [("git worktree add ../wt -b x origin/master", 2), ("git worktree add --no-track ../wt", 2),
+                      ("cd sub && git worktree add ../wt", 2), ("git -C . worktree add ../wt", 2),
+                      ("git worktree list", 0), ("git worktree prune", 0)]:
+        check(f"git: {cmd}", hook("guard_git.py", bash(cmd), repo)[0], want)
+    check("git: worktree add with UNO_WORKTREE=allow",
+          hook("guard_git.py", bash("git worktree add ../wt"), repo, {"UNO_WORKTREE": "allow"})[0], 0)
 
     # --- plan gate: edits ---
     check("plan: edit without plan", hook("guard_plan.py", edit("src/a.ts"), repo)[0], 2)
@@ -258,6 +265,22 @@ def main():
     open(os.path.join(data, "zones"), "w").write("[forbidden]\nsecret/**\n[review]\n")
     check("lead: forbidden still blocks members", hook("guard_zones.py", {**edit("secret/k"), **member}, repo)[0], 2)
     check("lead: forbidden block names the member", last_zone().get("name"), "core:developer")
+    # v0.5.33: a file in another worktree of the repo gets the same checks, relative to that worktree
+    wt = os.path.join(tmp, "repo-wt")
+    sh("git", "worktree", "add", "-q", "-b", "wt-branch", wt, cwd=repo)
+    open(os.path.join(data, "zones"), "w").write("[forbidden]\nsecret/**\n[review]\n")
+    tester = {"agent_id": "a8", "agent_type": "core:test-writer"}
+    check("worktree: forbidden zone blocks a member",
+          hook("guard_zones.py", {**edit(os.path.join(wt, "secret", "k")), **member}, repo)[0], 2)
+    check("worktree: block names the worktree-relative path", last_zone().get("file"), "secret/k")
+    check("worktree: Uno editing code blocked", hook("guard_zones.py", edit(os.path.join(wt, "src", "a.ts")), repo)[0], 2)
+    check("worktree: member out of scope blocked",
+          hook("guard_zones.py", {**edit(os.path.join(wt, "src", "a.ts")), **tester}, repo)[0], 2)
+    check("worktree: member in scope allowed",
+          hook("guard_zones.py", {**edit(os.path.join(wt, "src", "a.ts")), **member}, repo)[0], 0)
+    check("worktree: path outside the project and every worktree still allowed",
+          hook("guard_zones.py", {**edit(os.path.join(tmp, "elsewhere", "secret", "k")), **member}, repo)[0], 0)
+    sh("git", "worktree", "remove", "--force", wt, cwd=repo)
     open(os.path.join(data, "zones"), "w").write("[forbidden]\n[review]\n")
     sh("git", "switch", "-q", "master", cwd=repo)
     hook("guard_git.py", {**bash("git commit -m x"), **member}, repo)
