@@ -151,7 +151,7 @@ import shutil as _shutil
 import subprocess as _sp
 import tempfile as _tempfile
 
-LEDGER = ROOT / "scripts" / "ledger.py"
+LEDGER = ROOT / "plugins" / "core" / "scripts" / "ledger.py"
 
 
 class _Proj:
@@ -279,7 +279,7 @@ def case_ledger_bad_input_is_one_line():
 
 
 def case_ledger_write_is_atomic():
-    sys.path.insert(0, str(ROOT / "scripts"))
+    sys.path.insert(0, str(ROOT / "plugins" / "core" / "scripts"))
     import uno_routing
     d = Path(_tempfile.mkdtemp(prefix="uno-atomic-"))
     try:
@@ -315,7 +315,7 @@ def case_ledger_show_sorted():
 
 # ---------------------------------------------------------------- route cases (step 3: C1, C2)
 
-ROUTE = ROOT / "scripts" / "route.py"
+ROUTE = ROOT / "plugins" / "core" / "scripts" / "route.py"
 ALWAYS = {"delta-tests", "epsilon-security", "lambda-review"}  # every plan has steps and ends in a branch
 BASE_FILES = ["src/main.rs", "src/app.py", "src/server/mod.rs", "src/cli/mod.rs", "src/auth/mod.py",
               "web/src/App.tsx", "web/src/Old.vue", "web/package.json", "README.md", "docs/index.md", "db/migrations/001.sql",
@@ -498,7 +498,7 @@ def case_route_without_pyyaml():
 
 
 def case_glob_rules():
-    sys.path.insert(0, str(ROOT / "scripts"))
+    sys.path.insert(0, str(ROOT / "plugins" / "core" / "scripts"))
     from route import matches
     yes = [("*.sql", "db/v2/001.sql"), ("docs/**", "docs/a/b.md"), ("**/auth/**", "src/auth/x.py"),
            ("**/auth/**", "auth/x.py"), ("**", "a/b/c"), ("Dockerfile*", "svc/Dockerfile.dev"),

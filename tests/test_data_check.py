@@ -41,6 +41,8 @@ CASES = [
     ("registry placeholder 'none' is not a term", {"registry/projects.yaml": "- repo: none # no remote\n",
                                                     "a.css": ".x{background:none;list-style:none}\n"}, (), 0),
     ("registry name is still a term", {"registry/projects.yaml": "- name: shopapi\n", "a.md": "about shopapi\n"}, (), 1),
+    ("UNO's own sandbox name is not a term", {"registry/projects.yaml": "- name: uno-sandbox\n  repo: local\n",
+                                               "a.md": "cd ~/UNO/sandbox/uno-sandbox\n"}, (), 0),
 ]
 
 

@@ -428,6 +428,39 @@ def main():
                        capture_output=True, text=True, env=CLEAN_ENV)
     check("heartbeat: bad input exits 0", r.returncode, 0)
 
+    # allow_uno_scripts (v0.5.28, phase 3 D2): only this plugin's route.py / ledger.py with plain arguments
+    scripts = os.path.join(ROOT, "plugins", "core", "scripts")
+    route_py, ledger_py = os.path.join(scripts, "route.py"), os.path.join(scripts, "ledger.py")
+    elsewhere = os.path.join(tmp, "copy")
+    os.makedirs(elsewhere)
+    shutil.copy(route_py, os.path.join(elsewhere, "route.py"))
+
+    def allows(cmd, tool="Bash"):
+        ev = bash(cmd) if tool == "Bash" else {"tool_name": tool, "tool_input": {"command": cmd}}
+        rc, out = hook("allow_uno_scripts.py", ev, repo)
+        return rc == 0 and '"permissionDecision": "allow"' in out
+
+    for label, cmd, want in (
+        ("route c1, quoted path", f'python3 "{route_py}" c1 --plan .uno/plans/T7.md --task T7', True),
+        ("route c2, plain path", f"python3 {route_py} c2 --since abc123 --task T7", True),
+        ("ledger set", f'python3 "{ledger_py}" set --task T7 --item L3 --status done --evidence src/a.py', True),
+        ("chained command", f'python3 "{route_py}" c1 --request; rm -rf x', False),
+        ("pipe", f'python3 "{route_py}" c1 --request | tee out', False),
+        ("substitution", f'python3 "{route_py}" c1 --plan $(cat x)', False),
+        ("redirect", f'python3 "{route_py}" c1 --request > out.json', False),
+        ("other script in the folder", f'python3 "{os.path.join(scripts, "uno_routing.py")}"', False),
+        ("copy of route.py elsewhere", f'python3 "{os.path.join(elsewhere, "route.py")}" c1 --request', False),
+        ("python -c", 'python3 -c "print(1)"', False),
+        ("interpreter option first", f'python3 -I "{route_py}" c1 --request', False),
+        ("other interpreter", f'python "{route_py}" c1 --request', False),
+        ("newline", f'python3 "{route_py}" c1 --request\nrm x', False),
+    ):
+        check(f"allow_uno_scripts: {label}", allows(cmd), want)
+    check("allow_uno_scripts: not for Edit", allows(f'python3 "{route_py}" c1 --request', tool="Edit"), False)
+    r = subprocess.run([sys.executable, os.path.join(HOOKS, "allow_uno_scripts.py")], input="not json",
+                       capture_output=True, text=True, env=CLEAN_ENV)
+    check("allow_uno_scripts: bad input never blocks", (r.returncode, r.stdout), (0, ""))
+
     shutil.rmtree(tmp, ignore_errors=True)
     failed = [r for r in results if not r[1]]
     for label, ok, got, want in results:

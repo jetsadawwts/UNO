@@ -1,0 +1,116 @@
+#!/usr/bin/env python3
+"""Instruction tests for UNO's skills (flow redesign, phase 3): Uno only orchestrates.
+
+/core:work runs route.py C1–C4 and the ledger at the right points, hands every hands-on job to a
+member, and keeps one named, temporary exception (screenshots until phase 4). refactor and
+new-project give commits and PRs to Mu. Run: python3 tests/test_skills.py
+"""
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+SKILLS = ROOT / "plugins" / "core" / "skills"
+WORK = SKILLS / "work" / "SKILL.md"
+
+# Things only members do now. None may appear in /core:work as something Uno runs or does.
+UNO_MUST_NOT = [
+    r"\bgit (commit|push|switch|checkout|fetch|cherry-pick|worktree)\b",
+    r"\bgh pr (create|edit)\b",
+    r"commit (its|the|each) step yourself",
+    r"\byou commit\b",
+    r"\bPush the branch\b",
+    r"open the PR yourself",
+    r"Update the task row",
+    r"Run the task's acceptance check",
+]
+
+
+def text(p):
+    return Path(p).read_text(encoding="utf-8")
+
+
+def section(t, title):
+    m = re.search(rf"^## {re.escape(title)}.*?$(.*?)(?=^## |\Z)", t, flags=re.M | re.S)
+    return m.group(1) if m else ""
+
+
+def case_work_runs_every_checkpoint():
+    t = text(WORK)
+    for must in ("route.py c1", "route.py c2", "route.py c3", "route.py c4", "ledger.py init", "ledger.py set",
+                 "ledger.py add --plan-change-approved", "references/routing.md"):
+        assert must in t, f"work: missing {must!r}"
+
+
+def case_work_close_before_handover():
+    t = text(WORK)
+    c4, pr, handover = t.index("## 7. Close — C4"), t.index("Zeta (`mode: pr`)"), t.index("Mu (`mode: handover`)")
+    approve, init = t.index("Show the plan in chat and **stop**"), t.index("After approval: `ledger.py init`")
+    assert approve < init, "ledger init must come after plan approval"
+    assert c4 < pr < handover, "C4 must run before Zeta writes the PR and Mu opens it"
+
+
+def case_work_hands_on_jobs_belong_to_members():
+    t = text(WORK)
+    for pat in UNO_MUST_NOT:
+        m = re.search(pat, t)
+        assert not m, f"work: Uno still told to {m.group(0)!r}"
+    for must in ("Mu (`developer`): `setup`, step, `handover`", "Delta (`test-writer`): default, `review`, `verify`",
+                 "Zeta (`release-manager`): `pr`", "Alpha (`intake-triager`): `backlog`"):
+        assert must in t, f"work: job table lacks {must!r}"
+
+
+def case_work_label_rules_live_with_zeta():
+    t = text(WORK)
+    assert "### Review label" not in t, "the 10 label conditions moved to Zeta"
+    assert "`backend:` other than `anthropic`" in text(ROOT / "plugins/core/agents/release-manager.md")
+
+
+def case_work_screenshot_exception_is_temporary():
+    t = text(WORK)
+    assert "One temporary exception (until phase 4" in t and "Temporary exception, until phase 4" in t
+    assert "You judge nothing on screen" in t and "They judge; you do not." in t
+
+
+def case_work_plan_change_from_routing():
+    t = text(WORK)
+    assert "every `plan_change` that `route.py` reports" in t
+    assert "`plan_change` → stop (point 2)" in t
+
+
+def case_plan_template_has_deliverables():
+    t = text(SKILLS / "work" / "templates" / "plan.md")
+    assert "## Deliverables" in t and "route.py c1" in t, "plan template: no Deliverables section from C1"
+
+
+def case_team_and_brief():
+    team = text(SKILLS / "work" / "references" / "team.md")
+    row = next(l for l in team.splitlines() if l.startswith("| Uno |"))
+    assert "orchestrat" in row and "commits each step" not in row and "never writes code, commits, pushes or opens PRs" in row, row
+    assert "Ledger item" in text(SKILLS / "work" / "references" / "subagent-brief.md")
+
+
+def case_refactor_and_new_project_use_mu():
+    for name in ("refactor", "new-project"):
+        t = text(SKILLS / name / "SKILL.md")
+        assert not re.search(r"Uno (commits|opens the PR|writes items)", t), f"{name}: Uno still commits or opens PRs"
+        assert "handover" in t and "Zeta (`release-manager`, `mode: pr`)" in t, f"{name}: PRs not via Zeta and Mu"
+
+
+CASES = [(n[5:], f) for n, f in sorted(globals().items()) if n.startswith("case_")]
+
+
+def main():
+    failed = 0
+    for name, fn in CASES:
+        try:
+            fn()
+        except (AssertionError, ValueError, StopIteration) as e:
+            failed += 1
+            print(f"FAIL skills: {name}: {e}")
+    print(f"UNO skill tests: {len(CASES) - failed}/{len(CASES)} passed")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

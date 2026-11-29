@@ -10,8 +10,8 @@ import sys
 import tempfile
 from pathlib import Path
 
-UNO = Path(__file__).resolve().parent.parent
-REGISTRY = UNO / "plugins" / "core" / "skills" / "work" / "references" / "responsibilities.yaml"
+PLUGIN = Path(__file__).resolve().parent.parent  # plugins/core: what Claude Code installs
+REGISTRY = PLUGIN / "skills" / "work" / "references" / "responsibilities.yaml"
 TASK_RE = re.compile(r"T[0-9]{1,5}")
 
 

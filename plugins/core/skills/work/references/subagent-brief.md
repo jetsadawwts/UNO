@@ -5,6 +5,7 @@ Every subagent UNO starts gets these four parts. A brief missing any of them lea
 ```
 OBJECTIVE
 One or two sentences: what to find or change, and why it matters for task <ID>.
+In /core:work also: "Ledger item: L<n>" (or "-"), and the mode when the member has several.
 
 OUTPUT FORMAT
 Exactly what to return, e.g. "a list of file:line with one-line reason each",

@@ -28,7 +28,7 @@ Write `docs/adr/0001-architecture.md` from `templates/adr.md`. Compare at most 3
 
 ## Step 4 — Scaffold
 
-Only after Steps 1–3 are approved. Uno does not write code here either: Mu (`developer`) writes items 1–2, Iota (`devops-engineer`) item 3, Delta (`test-writer`, `mode: review`) and Lambda (`architect`, `mode: review`) review the scaffold; Uno writes items 4–7. Create, in this order:
+Only after Steps 1–3 are approved. Uno does not write code here either: Mu (`developer`) writes items 1–2, Iota (`devops-engineer`) item 3, Delta (`test-writer`, `mode: review`) and Lambda (`architect`, `mode: review`) review the scaffold; the UNO files of items 4–7 (`CLAUDE.md`, `.uno/`, settings) are Uno's, outside the PR. Create, in this order:
 1. Project skeleton for the chosen stack, with a single passing smoke test.
 2. Lint, format and type check configured and passing.
 3. CI that runs lint + tests on every PR and blocks merge on failure.
@@ -37,7 +37,7 @@ Only after Steps 1–3 are approved. Uno does not write code here either: Mu (`d
 6. `.claude/settings.local.json` with the `permissions` block of `templates/settings.internal.json` (open and internal) or `templates/settings.sensitive.json`. UNO files (`.uno/`, `CLAUDE.md`, `.claude/settings.local.json`) go to `.git/info/exclude` when the repo is shared; commit them only if the owner says the repo is personal.
 7. `.uno/onboarding.md` with all phases marked "n/a — born on UNO" except baseline.
 
-Open the scaffold (code, tests, CI, zones-free) as one PR: `chore: scaffold <name>`. A human merges it. UNO's own files are not part of it.
+Mu (`developer`) commits items 1–3 on a branch from `setup`; Zeta (`release-manager`, `mode: pr`) writes the PR text; Mu (`handover`) opens the scaffold (code, tests, CI, zones-free) as one draft PR: `chore: scaffold <name>`. A human merges it. UNO's own files are not part of it.
 
 ## Step 5 — Register
 

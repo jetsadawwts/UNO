@@ -1,6 +1,6 @@
 # Routing: checkpoints, ledger and statuses
 
-Reference for the routing registry (`responsibilities.yaml`, same folder), `scripts/route.py` and `scripts/ledger.py`.
+Reference for the routing registry (`responsibilities.yaml`, same folder), `route.py` and `ledger.py` (in the plugin's `scripts/` folder, `plugins/core/scripts/` in the UNO repo).
 Added in v0.5.26 (phase 1 of the flow redesign, `docs/proposals/2026-11-29-agent-operational-flow.md`).
 **Not used by any skill yet.** `/core:work` and the other skills start calling it in phase 3.
 `route.py` and `ledger.py` need PyYAML (`python3 -m pip install --user pyyaml`); hooks do not.

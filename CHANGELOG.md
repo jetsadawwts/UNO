@@ -2,6 +2,43 @@
 
 Newest first. Each entry: what changed, why, and what to do after updating.
 
+## v0.5.28 — 2026-11-29
+- **Uno only orchestrates (phase 3 of the flow redesign; plan: `docs/proposals/2026-11-29-phase-3-orchestration-plan.md`).** `/core:work` is rewritten around `route.py` and the ledger:
+  - C1 while planning (the plan gets a **Deliverables** section).
+  - `ledger.py init` after `approve T#`.
+  - Every brief carries its ledger id.
+  - C2 after each step commit, and C3 on members' HANDOFF lines. A `plan_change` stops for the owner, as before.
+  - C4 before the PR: exit 1 blocks the PR; exit 2 opens it with the gaps listed and `review: careful`.
+- **Hands-on work moves off Uno:**
+
+  | Member | New mode | Takes over |
+  |---|---|---|
+  | Mu (`developer`) | `setup`, step, `handover` | creates the task branch (or worktree); **commits each step itself**, including files other members changed (`commit only`); pushes and opens the draft PR |
+  | Delta | `verify` | the final checks: acceptance check, then build/test/lint of every touched Stack part against the baseline |
+  | Zeta | `pr` | writes `.uno/evidence/<task-id>/pr-title.txt` and `pr.md`, and picks the review label. The 10 conditions moved here from `work/SKILL.md`. |
+  | Alpha | `backlog` | updates the task row and writes the Done log entry after a merge |
+
+  `refactor` and `new-project` follow the same split. `release` and `incident` are unchanged.
+- **One temporary exception, named in the skill:** until phase 4 gives members a browser, Uno takes the screenshots for the on-screen check and hands the file names to Delta, Gamma and Theta, who judge them.
+- **Routing scripts moved into the plugin:** `plugins/core/scripts/` holds `route.py`, `ledger.py` and `uno_routing.py`, so project sessions run the released version.
+- **New hook `allow_uno_scripts.py`** (PreToolUse, Bash) lets exactly `python3 "<this plugin>/scripts/route.py|ledger.py" <plain arguments>` run without a permission prompt. It refuses `;`, `|`, `$( )`, redirects, newlines, any other script or path, `python3 -c`, and interpreter options. Other hooks still apply, and a deny from any of them wins.
+- **Other instruction changes:**
+  - Plan template: Deliverables section; steps name who does each; Delta runs Verification.
+  - `team.md`: Uno is "orchestrates only".
+  - `subagent-brief.md`: the brief carries `Ledger item: L<n>`.
+- **Tests:**
+  - New `tests/test_skills.py` (9 cases): checkpoints and their order; no hands-on instruction for Uno; label rules live with Zeta; the screenshot exception is temporary; refactor and new-project use Mu and Zeta.
+  - `test_agents.py`: `ownership_moved`.
+  - `test_hooks.py`: 15 cases for the new hook.
+  - The smoke test runs `test_skills.py`.
+- **`scripts/make_sandbox.sh`** builds a local dry-run project: `~/UNO/sandbox/uno-sandbox` with a bare local origin, `~/UNO/data/uno-sandbox`, and task T1 `--version`. Checklist: `docs/proposals/2026-11-29-phase-3-dry-run.md`.
+- **Commit data check:** the sandbox's registry name (`uno-sandbox`, UNO's own) is no longer treated as a company term; one new test in `tests/test_data_check.py`.
+- **Manuals** (`~/UNO/data/manual.md`, `manual.th.md`): `/core:work`, daily work, review label, team table and workflow diagram describe the new flow.
+- **After updating:**
+  - Update `core@uno` and restart Claude Code sessions.
+  - The first `/core:work` in a project creates `.uno/tasks/<task-id>/` (route output, ledger) and `.uno/evidence/<task-id>/` (PR text, screenshots).
+  - `uno-report` changed only its version number.
+
 ## v0.5.27 — 2026-11-29
 - **Agent instructions (phase 2 of the flow redesign; plan: `docs/proposals/2026-11-29-phase-2-agent-instructions-plan.md`).** Every member's instructions now have:
   - `## Responsibility` with the same seven lines (owns, notices when called, does without asking, must deliver, evidence kept, reports to Uno, stops and asks), written with **today's** ownership: Uno still commits, pushes and opens PRs until phase 3 moves that to Mu, Delta, Zeta and Alpha together with the skills.

@@ -4,7 +4,7 @@ AI team members are named in lifecycle order. People hold **roles** (`owner`, `t
 
 | Name | Code | Job | Helps role | Edits | Status |
 |---|---|---|---|---|---|
-| Uno | `uno` | lead: plans, delegates, enforces rules, commits each step, opens PRs; never writes code | all | `.uno/`, `CLAUDE.md`, `.claude/settings.local.json`, `docs/intent.md`, `docs/spec.md`, `docs/refactor/` only (`guard_zones` blocks the rest) | live (`work`, `onboard`, `new-project`, `refactor`, `portfolio-scan`) |
+| Uno | `uno` | lead: orchestrates only — plans with the members, runs `route.py` C1–C4, keeps the ledger, briefs members, relays plan changes and escalations, reports; never writes code, commits, pushes or opens PRs (Mu does) | all | `.uno/`, `CLAUDE.md`, `.claude/settings.local.json`, `docs/intent.md`, `docs/spec.md`, `docs/refactor/` only (`guard_zones` blocks the rest) | live (`work`, `onboard`, `new-project`, `refactor`, `portfolio-scan`) |
 | Alpha | `intake-triager` | request or bug → spec + proposed tasks | owner | `.uno/` only | live (`/core:intake`) |
 | Beta | `codebase-explorer` | read-only search, file:line answers | tech-lead | nothing | live (called by skills) |
 | Gamma | `ui-designer` | UI design (`design` mode, in the plan) and build (`build` mode) | tech-lead | design: nothing · build: UI inside the plan | live |

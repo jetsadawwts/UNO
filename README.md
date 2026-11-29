@@ -13,9 +13,10 @@ autonomy levels, backlog and guard hooks. How one task gets coded is delegated t
 |---|---|
 | `plugins/core/skills/` | `portfolio-scan`, `onboard`, `work`, `new-project`, `refactor` |
 | `plugins/core/agents/` | the 12 members (Alpha to Mu); each has a Responsibility section and ends every reply with HANDOFF and DELIVERABLES |
-| `plugins/core/hooks/` | `guard_zones`, `guard_git`, `trace_agents` |
+| `plugins/core/hooks/` | guards (`guard_zones`, `guard_plan`, `guard_git`, `guard_secrets`, `guard_infra`, `guard_danger`, `guard_browser`), traces, `approve_on_prompt`, `allow_uno_scripts` |
+| `plugins/core/scripts/` | `route.py` (who a task needs, checkpoints C1–C4) and `ledger.py` (one record per deliverable), installed with the plugin |
 | `plugins/core/skills/work/references/` | team, routing registry (`responsibilities.yaml`) and its rules (`routing.md`) |
-| `scripts/` | `route.py` (who a task needs, checkpoints C1–C4), `ledger.py` (one record per deliverable), plan approval, data check, smoke test |
+| `scripts/` | plan approval, data check, smoke test, `make_sandbox.sh` (a local project for dry runs) |
 | `registry/projects.example.yaml` | shape of the local project registry |
 | `ONBOARDING.md` | playbook: flows, loops, install, update, rollback, limits |
 | `CHANGELOG.md` | what changed in each version |

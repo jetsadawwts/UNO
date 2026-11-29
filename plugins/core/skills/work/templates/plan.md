@@ -1,7 +1,7 @@
 # Plan <task-id>: <task title>
 
 - Branch: `<type>/<task-id>-<slug>` from `origin/<default>` at `<short sha>` (rollback point)
-- Mode: small | full · Tier: <tier> · Expected review label: quick | careful (which of the 8 conditions)
+- Mode: small | full · Tier: <tier> · Expected review label: quick | careful (Zeta decides at the end from its 10 conditions)
 
 ## Goal and acceptance check
 <one or two lines; the exact command or observation that proves it is done>
@@ -14,16 +14,20 @@ sensitive fields and how they are shown, accessibility, new tokens/dependencies,
 | File | Zone | What changes |
 |---|---|---|
 
+## Deliverables (from `route.py c1`; one ledger item each after approval)
+| Member | Rule | Deliverable | Step |
+|---|---|---|---|
+
 ## Dependencies (install / upgrade / remove)
 <exact package names and versions, e.g. `xlsx 0.20.3 (upgrade, fixes CVE)`, or "none".
 Installs are checked against this list by `guard_plan` (no separate prompt); a package not listed here is a plan change.>
 
-## Steps (one commit each, so any step can be reverted alone)
+## Steps (one commit each by Mu, so any step can be reverted alone; name who does each: Mu, Delta, Gamma, Iota, Kappa, Theta)
 1.
 2.
 
 ## Verification
-<commands: lint, tsc, tests, build, plus the acceptance check>
+<commands Delta (verify) runs: lint, tsc, tests, build, plus the acceptance check; baseline counts on the base>
 <on screen: none | smoke | smoke + steps | smoke + steps + screenshots | smoke + steps + open the file — and the steps>
 
 ## Rollback

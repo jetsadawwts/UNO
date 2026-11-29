@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parent.parent
 AGENTS = ROOT / "plugins" / "core" / "agents"
 TEMPLATE = ROOT / "plugins" / "core" / "skills" / "onboard" / "templates" / "project-profile.md"
 ONBOARD = ROOT / "plugins" / "core" / "skills" / "onboard" / "SKILL.md"
-sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(ROOT / "plugins" / "core" / "scripts"))
 
 try:
     import route
@@ -150,10 +150,18 @@ def case_gamma_screenshots():
         assert must in t, f"ui-designer: missing {must!r}"
 
 
-def case_no_ownership_moves_yet():
-    """D1: commits, pushes and PRs stay with Uno until phase 3."""
-    t = section(text("developer"), "Responsibility") or ""
-    assert re.search(r"no commit", t, flags=re.I), "developer: Responsibility must say Mu does not commit yet"
+def case_ownership_moved():
+    """Phase 3: Mu owns branch, commits, push and draft PR; Delta verifies; Zeta writes the PR; Alpha the backlog."""
+    mu = section(text("developer"), "Responsibility") or ""
+    assert re.search(r"commit it", mu) and "draft PR" in mu and "no commit" not in mu, "developer: ownership"
+    for name, mode in (("developer", "Setup mode"), ("developer", "Handover mode"), ("test-writer", "Verify mode"),
+                       ("release-manager", "PR mode"), ("intake-triager", "Backlog mode")):
+        assert section(text(name), mode) is not None, f"{name}: no ## {mode}"
+    zeta = text("release-manager")
+    for must in ("review: careful", "`Approved-by:` line shows a `backend:`", "pass-with-reasons", "never opens the PR"):
+        assert must in zeta, f"release-manager: missing {must!r}"
+    for must in ("gh pr ready", "--draft", "--force"):
+        assert must in text("developer"), f"developer: missing {must!r}"
 
 
 def case_profile_template_user_docs():

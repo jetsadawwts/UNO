@@ -32,7 +32,7 @@ Before touching production code (Delta, `test-writer`, writes these tests; Uno n
 1. Write characterization tests that pin the current behaviour of the target, including odd behaviour. Name them `*characterization*` so they are easy to find.
 2. Cover: public interfaces of the module, main paths from the critical flows in the profile, error paths, and any data written.
 3. Run them on the current code: all must pass. Record the count and run time in the plan.
-4. Commit tests alone in their own PR. Merge it before any refactor PR.
+4. The tests go alone in their own PR: Mu (`developer`) commits them on a branch from `setup`, Zeta (`release-manager`, `mode: pr`) writes the PR text, Mu (`handover`) opens the draft PR. Merge it before any refactor PR.
 
 No safety net, no refactor. If the code cannot be tested as is, the first refactor step is a minimal seam (e.g. extract an interface) reviewed by a human line by line.
 
@@ -47,7 +47,7 @@ Large changes use strangler steps: build the new path beside the old, route a sm
 
 ## Step 4 — Execute, one step at a time
 
-For each step run the UNO inner loop (act → verify → reflect, max 3 tries, then escalate) as in `/core:work` section 3: Mu (`developer`) makes the change, Delta (`test-writer`, `mode: review`) reviews it, Lambda (`architect`, `mode: review`) reviews the branch before the PR. Uno commits and opens the PR. Per PR:
+For each step run the UNO flow (act → verify → reflect, max 3 tries, then escalate) as in `/core:work` sections 2–8, with `route.py` C1–C4 and the ledger per PR: Mu (`developer`) creates the branch (`setup`), makes the change and commits it; Delta (`test-writer`, `mode: review`) reviews it; Lambda (`architect`, `mode: review`) reviews the branch; Delta (`mode: verify`) verifies; after C4, Zeta (`release-manager`, `mode: pr`) writes the PR text and Mu (`handover`) opens the draft PR. Uno only orchestrates. Per PR:
 - title prefix `refactor:`; description links the ADR and plan step
 - no feature changes, no bug fixes, no formatting sweeps mixed in — log anything found in the plan's "Found along the way" list
 - tests: characterization + existing suite pass; changed lines covered

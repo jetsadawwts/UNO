@@ -32,6 +32,8 @@ def looks_secret(run):
 
 # Registry values that only say "nothing here yet" (e.g. `repo: none`); never treated as names.
 PLACEHOLDERS = {"none", "null", "n/a", "na", "tbd", "todo", "unknown", "local", "-", "~"}
+# Names UNO itself ships (scripts/make_sandbox.sh registers its dry-run project under this name).
+UNO_OWN_NAMES = {"uno-sandbox"}
 
 
 def terms():
@@ -40,7 +42,8 @@ def terms():
     if reg.exists():
         for line in reg.read_text(encoding="utf-8").splitlines():
             m = re.match(r"\s*-?\s*(name|repo|owner):\s*([^#\s]+)", line)
-            if m and not m.group(2).startswith("<") and m.group(2).lower() not in PLACEHOLDERS:
+            if (m and not m.group(2).startswith("<") and m.group(2).lower() not in PLACEHOLDERS
+                    and m.group(2).lower() not in UNO_OWN_NAMES):
                 for part in re.split(r"[/:]", m.group(2)):
                     if len(part) >= 4:
                         found.add(part.lower())
