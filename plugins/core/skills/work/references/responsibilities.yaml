@@ -1,0 +1,137 @@
+# UNO routing registry: which member owns which kind of change.
+# Read by scripts/route.py with yaml.safe_load. Explained in routing.md (same folder);
+# the table there must match this file (tests/test_route.py checks it).
+#
+# Rules for editing:
+# - Quote every glob, section and event ("**/*.sql"). Unquoted, `*` is a YAML alias
+#   and words like no/on/off/yes turn into booleans.
+# - Keys per rule: id, member, agent, deliverable, required_at_close, note, when.
+#   Keys under when: paths, except_paths, plan_sections, events. Nothing else.
+# - A pattern without "/" matches the file name at any depth (like .gitignore);
+#   a pattern with "/" matches the path from the repo root; "**" spans folders.
+# - A project may ADD globs in its own .uno/responsibilities.yaml; it can never
+#   remove a rule or add an owner.
+
+version: 1
+
+rules:
+  - id: mu-code
+    member: Mu
+    agent: developer
+    deliverable: "code change + checks run"
+    required_at_close: true
+    note: "Application source only; tests, docs, UI, schema and infra have their own owners."
+    when:
+      paths: ["**"]
+      except_paths: ["tests/**", "test/**", "**/__tests__/**", "*_test.*", "*.test.*", "*.spec.*", "test_*.py",
+                     "docs/**", "*.md",
+                     ".uno/**", ".github/**", ".claude/**",
+                     "*.tsx", "*.jsx", "*.vue", "*.svelte", "*.css", "*.scss", "**/templates/**",
+                     "migrations/**", "*.sql", "**/schema.*", "**/models/**",
+                     "Dockerfile*", "docker-compose*", "compose*.yml", "k8s/**", "helm/**", "*.tf", ".gitlab-ci.yml"]
+
+  - id: delta-tests
+    member: Delta
+    agent: test-writer
+    deliverable: "tests + per-step review of Mu's code (never of its own tests)"
+    required_at_close: true
+    note: "Lambda reviews test quality at branch end."
+    when:
+      events: ["step-done"]
+
+  - id: gamma-ui
+    member: Gamma
+    agent: ui-designer
+    deliverable: "design proposal, UI build, BEFORE/AFTER"
+    required_at_close: true
+    when:
+      paths: ["*.tsx", "*.jsx", "*.vue", "*.svelte", "*.css", "*.scss", "**/templates/**"]
+      plan_sections: ["UI design"]
+
+  - id: epsilon-security
+    member: Epsilon
+    agent: security-reviewer
+    deliverable: "security verdict"
+    required_at_close: true
+    note: "Fires on every branch; security review stays enforced."
+    when:
+      paths: ["**/auth/**", "*auth*", "package.json", "*.lock", "Cargo.toml", "requirements*.txt",
+              "pyproject.toml", "go.mod", "**/config/**", "*logging*"]
+      events: ["branch-ready"]
+
+  - id: kappa-migration
+    member: Kappa
+    agent: data-engineer
+    deliverable: "migration up/down/up evidence"
+    required_at_close: true
+    when:
+      paths: ["migrations/**", "*.sql", "**/schema.*", "**/models/**"]
+
+  - id: iota-infra
+    member: Iota
+    agent: devops-engineer
+    deliverable: "validated config + owner command list"
+    required_at_close: true
+    when:
+      paths: ["Dockerfile*", "docker-compose*", "compose*.yml", "k8s/**", "helm/**", "*.tf",
+              ".github/workflows/**", ".gitlab-ci.yml"]
+
+  - id: theta-docs
+    member: Theta
+    agent: doc-writer
+    deliverable: "user docs (HTML) / developer docs (Markdown)"
+    required_at_close: true
+    note: "Path globs miss flags added inside other files; Mu reports those with HANDOFF Theta (C3)."
+    when:
+      paths: ["*.tsx", "*.jsx", "*.vue", "*.svelte", "*.css", "*.scss", "**/templates/**",
+              "**/routes/**", "**/cli/**", "*settings*", ".env.example",
+              "README*", "docs/**"]
+
+  - id: lambda-review
+    member: Lambda
+    agent: architect
+    deliverable: "branch review verdict, including test quality"
+    required_at_close: true
+    when:
+      events: ["branch-ready"]
+
+  - id: lambda-adr
+    member: Lambda
+    agent: architect
+    deliverable: "ADR"
+    required_at_close: false
+    note: "Lambda decides whether an ADR is needed."
+    when:
+      events: ["new-module"]
+
+  - id: beta-evidence
+    member: Beta
+    agent: codebase-explorer
+    deliverable: "findings with file:line"
+    required_at_close: false
+    when:
+      events: ["request"]
+
+  - id: alpha-spec
+    member: Alpha
+    agent: intake-triager
+    deliverable: "spec + proposed tasks"
+    required_at_close: false
+    when:
+      events: ["request"]
+
+  - id: zeta-release
+    member: Zeta
+    agent: release-manager
+    deliverable: "release notes, rollback"
+    required_at_close: true
+    when:
+      events: ["release"]
+
+  - id: eta-incident
+    member: Eta
+    agent: incident-scribe
+    deliverable: "incident record"
+    required_at_close: true
+    when:
+      events: ["incident"]
