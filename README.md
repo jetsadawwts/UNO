@@ -12,7 +12,7 @@ autonomy levels, backlog and guard hooks. How one task gets coded is delegated t
 | Path | What |
 |---|---|
 | `plugins/core/skills/` | `portfolio-scan`, `onboard`, `work`, `new-project`, `refactor` |
-| `plugins/core/agents/` | Gamma (`ui-designer`), Epsilon (`security-reviewer`) |
+| `plugins/core/agents/` | the 12 members (Alpha to Mu); each has a Responsibility section and ends every reply with HANDOFF and DELIVERABLES |
 | `plugins/core/hooks/` | `guard_zones`, `guard_git`, `trace_agents` |
 | `plugins/core/skills/work/references/` | team, routing registry (`responsibilities.yaml`) and its rules (`routing.md`) |
 | `scripts/` | `route.py` (who a task needs, checkpoints C1–C4), `ledger.py` (one record per deliverable), plan approval, data check, smoke test |

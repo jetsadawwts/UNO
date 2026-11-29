@@ -39,6 +39,8 @@ Uncommitted work: if `git status` shows changes, stop and ask the owner to commi
 
 Every claim in the profile carries a confidence tag: `[seen]` (read in code), `[inferred]` (deduced), `[unknown]` (needs a human). Never write `[seen]` for something you did not open.
 
+User docs: fill `## Preview` → `- User docs:` with the folder where the project already keeps user-facing guides (for example `docs/manual/`) `[seen]`; if there is none, write `docs/user-guide/ [inferred]` so the owner confirms it at the review gate. Theta writes user documents there.
+
 Output: `.uno/project-profile.md` from `templates/project-profile.md`, and a draft `.uno/zones.draft` from `templates/zones`.
 
 ## Phase 2 — Human review gate (required)

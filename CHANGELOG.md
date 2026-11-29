@@ -2,6 +2,18 @@
 
 Newest first. Each entry: what changed, why, and what to do after updating.
 
+## v0.5.27 — 2026-11-29
+- **Agent instructions (phase 2 of the flow redesign; plan: `docs/proposals/2026-11-29-phase-2-agent-instructions-plan.md`).** Every member's instructions now have:
+  - `## Responsibility` with the same seven lines (owns, notices when called, does without asking, must deliver, evidence kept, reports to Uno, stops and asks), written with **today's** ownership: Uno still commits, pushes and opens PRs until phase 3 moves that to Mu, Delta, Zeta and Alpha together with the skills.
+  - `## Hand-offs and deliverables`, and HANDOFF + DELIVERABLES at the end of every return format (both modes for Gamma, Delta and Lambda), in the shape `route.py c3` and `ledger.py` read. Nothing reads them yet; Uno sees them in the reply.
+- **Theta** classifies documents by reader: user-facing → HTML (Markdown source), developer → Markdown; writes user docs to the profile's `User docs` folder (else the project's own, else `docs/user-guide/` with an `index.html`); HTML self-contained with relative links, viewport, one `h1`, `alt` on every image. Theta cannot capture screens before phase 4, so a user doc that needs images is reported `conditionally-complete — no-browser`, never `done`. Stale docs outside the plan go to NEEDS DECISION.
+- **Gamma** screenshot rules: fake-data preview and allowed hosts only, stop at a login screen (`login-needed`), never real data, files `<screen>-before|after-<viewport>.png` in `.uno/evidence/<task-id>/`, `HANDOFF Theta` when UI text or flow changed.
+- **Delta** never judges the quality of its own tests in review mode; **Lambda**'s branch review now includes test quality.
+- Kappa's and Iota's instructions said application code is Uno's; now Mu's.
+- **Onboarding:** the profile template gets `- User docs:` under `## Preview`, and `/core:onboard` fills it.
+- `tests/test_agents.py` (9 cases: the seven headings, both blocks in every return format, examples that parse with `route.py`/`ledger.py`, no hand-off to Uno or to oneself, Theta's and Gamma's rules, the template line, and every agent's `tools:` line unchanged); the smoke test runs it. No tool, hook or skill flow changed.
+- **After updating:** update `core@uno` and restart Claude Code sessions; add `- User docs:` to existing project profiles when you want Theta to use a folder other than `docs/user-guide/`.
+
 ## v0.5.26 — 2026-11-29
 - **Routing machinery (phase 1 of the flow redesign, `docs/proposals/2026-11-29-agent-operational-flow.md`; plan: `docs/proposals/2026-11-29-phase-1-core-workflow-plan.md`).** Nothing calls it yet: Uno, the skills, the agents and the hooks work exactly as in v0.5.25. Phase 3 wires it into `/core:work`.
   - `plugins/core/skills/work/references/responsibilities.yaml`: the registry of who owns which kind of change (13 rules, 12 members; Uno owns none). Explained in `routing.md` next to it, whose table must match the YAML.

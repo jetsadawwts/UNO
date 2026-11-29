@@ -2,7 +2,7 @@
 # UNO smoke test — run after updating Claude Code, Ollama or UNO.
 # Usage:  sh ~/UNO/uno/scripts/smoke_test.sh <onboarded-project-folder> [local]
 #   local = also test the Ollama session (same settings as the uno-local shell function)
-# Checks: hook logic and routing tests pass; uno-stable is on a tag; a real Claude Code session loads UNO's hooks.
+# Checks: hook logic, routing and agent instruction tests pass; uno-stable is on a tag; a real Claude Code session loads UNO's hooks.
 # Sends "uno-smoke <nonce>" per backend; the UNO hook blocks it before any model call and logs the nonce.
 set -u
 PROJ="${1:?give the path of an onboarded project}"
@@ -12,6 +12,7 @@ fail() { echo "FAIL  $1"; bad=$((bad+1)); }
 
 echo "claude: $(claude --version 2>/dev/null || echo 'not found')"
 python3 "$UNO/tests/test_hooks.py" >/tmp/uno-smoke-tests.txt 2>&1 && pass "hook logic tests ($(tail -1 /tmp/uno-smoke-tests.txt))" || fail "hook logic tests — see /tmp/uno-smoke-tests.txt"
+python3 "$UNO/tests/test_agents.py" >/tmp/uno-smoke-agents.txt 2>&1 && pass "agent instruction tests ($(tail -1 /tmp/uno-smoke-agents.txt))" || fail "agent instruction tests — see /tmp/uno-smoke-agents.txt"
 python3 "$UNO/tests/test_route.py" >/tmp/uno-smoke-route.txt 2>&1 && pass "routing tests ($(tail -1 /tmp/uno-smoke-route.txt))" || fail "routing tests — see /tmp/uno-smoke-route.txt (needs PyYAML: python3 -m pip install --user pyyaml)"
 tag=$(git -C "$STABLE" describe --tags --exact-match 2>/dev/null) && pass "uno-stable on tag $tag" || fail "uno-stable is not on a release tag"
 [ -L "$PROJ/.uno" ] && [ -f "$PROJ/.uno/zones" ] && pass ".uno link and zones present" || fail ".uno is not a link to ~/UNO/data or zones missing"
