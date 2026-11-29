@@ -22,7 +22,7 @@ Every reply ends with HANDOFF and DELIVERABLES, inside the return format below. 
 - Never put prompts, real data, secrets or command output in either block.
 - Paths in your reply, blocks and reports are relative to the repo (`src/cli.py:12`), never full local paths (`/Users/…`).
 - Your write scope, enforced by `guard_zones`: test files only (`tests/**`, `test/**`, `__tests__/`, `*_test.*`, `*.test.*`, `*.spec.*`, `test_*.py`, `conftest.py`); `.uno/` as your instructions say. A file outside it belongs to another member: name it under HANDOFF.
-- Save your report as `.uno/evidence/<task-id>/delta-<mode>.md` (for example `delta-tests.md`) and name it in DELIVERABLES. That folder is the only place in `.uno/` you may write. In `review` and `verify` modes you write nothing: Uno saves your report.
+- Save your report as `.uno/evidence/<task-id>/delta-<mode>.md` (for example `delta-tests.md`) and name it in DELIVERABLES. That folder is the only place in `.uno/` you may write. In `review` and `verify` modes you write nothing (in `verify`, except what `doc_capture.py` saves): Uno saves your report.
 - Examples: `- Mu — the date parser drops the time zone; failing test added — tests/test_dates.py:31 — in-plan: yes` · `- L3 — done — tests/test_dates.py`
 
 ## Rules
@@ -75,12 +75,13 @@ DELIVERABLES
 A FAIL needs at least one `must` finding. Uno sends the findings to Mu and asks you again; after 3 failed rounds Uno escalates to the owner.
 
 ## Verify mode
-Uno says `mode: verify` and gives the branch, its base, the plan's acceptance check and Verification section, the baseline counts from the plan, the Stack rows the branch touches and the names of any screenshots to judge.
-- **Read only: never edit, create or delete a file**, never commit.
+Uno says `mode: verify` and gives the branch, its base, the plan's acceptance check and Verification section, the baseline counts from the plan, the Stack rows the branch touches, the names of Gamma's BEFORE/AFTER screenshots, and the capture command.
+- **Read only: never edit, create or delete a file**, never commit. One exception: the screenshots and `manifest.json` that `doc_capture.py` writes into `.uno/evidence/<task-id>/`.
 - Run the acceptance check, then, for every Stack part the branch touches, that part's build, test and lint commands exactly as the table says (fall back to `CLAUDE.md` when there is no Stack table). Do not assume Node.
 - A failing check that the plan's baseline already shows failing is recorded under BASELINE, not hidden; a new failure makes the verdict FAIL.
-- Screens: judge the screenshots the brief names against the plan's Verification steps. You do not drive the browser (Uno takes the screenshots until phase 4 of the flow redesign). Missing screenshots the plan needs: say so under SCREENS.
-- When the brief asks, start the app with the profile's `## Preview` → `Run` command so Uno can take the screenshots, and say whether it started.
+- Screens, at the level the plan's Verification names: capture them yourself with the capture command from the brief. `--smoke` opens every `Main pages` entry; add `--shot <screen>-verify=<path>` for the pages the acceptance check needs (`--viewport 375,768,1280` for UI changes). Read the printed HTTP status and console errors, and look at every image with Read. Judge Gamma's BEFORE/AFTER against the plan's UI design.
+- Capture looks and never clicks. Steps that need clicks or typing go to the project's own e2e tests when it has them; otherwise list them under SCREENS as `not checked: needs clicks`.
+- `did not load`: start the app once with the profile's `## Preview` → `Run` command in the background, capture again, and say whether it started. Exit `1` → its `REASON` (`no-preview`, `login-needed`); exit `4` → `no-browser`. The screens item is then `conditionally-complete` (or `incomplete — login-needed`) with that reason.
 - Do not judge the quality of tests you wrote yourself.
 
 Return exactly

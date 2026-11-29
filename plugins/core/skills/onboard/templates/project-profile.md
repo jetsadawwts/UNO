@@ -83,17 +83,17 @@
 
 ## Preview
 <!-- How UNO may run and look at the app. Leave "Data: none" until the owner confirms the data is fake.
-     The guard_browser hook reads these lines: the browser may open only localhost and "Allowed hosts",
-     and only when Data is "fake". -->
+     The guard_browser hook and scripts/doc_capture.py read these lines: screens are opened only on
+     localhost and "Allowed hosts", and only when Data is "fake". Members capture with doc_capture.py. -->
 - Run: <e.g. npm run dev:uat — local app against the UAT API>
 - URL: <e.g. http://localhost:5173/log>
-- Main pages: <paths the smoke check opens, e.g. /log/opd, /log/ipd>
+- Main pages: <paths the smoke check opens (doc_capture.py --smoke), e.g. /log/opd, /log/ipd>
 - Allowed hosts: <UAT host(s) the local app or tests may open, comma separated; never production>
 - Health: <optional: URL or host:port uno-report --serve checks every minute; default: the Allowed hosts>
 - User docs: <folder for user-facing guides Theta writes, e.g. docs/user-guide/ (the project's own folder if it has one)>
 - Data: none   <!-- none | fake. "fake" only after the owner confirms every record is test data -->
 - Confirmed by: <owner, date>
-- Login: the owner signs in by hand in the built-in browser; never type or store passwords
+- Login: capture never signs in: a page with a password field stops with login-needed; never type or store passwords
 
 ## Display rules for sensitive fields
 <!-- Project-specific rules Gamma and Epsilon must follow, e.g. "HN always shown in full, never truncated";

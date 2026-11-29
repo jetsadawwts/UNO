@@ -2,6 +2,27 @@
 
 Newest first. Each entry: what changed, why, and what to do after updating.
 
+## v0.5.32 — 2026-11-29
+**Phase 4, part 2 (capture)** of the flow redesign. Plan: `docs/proposals/2026-11-29-phase-4-tool-permissions-plan.md`. Members now capture screens themselves; Uno only routes.
+- **`plugins/core/scripts/doc_capture.py`** (new): headless Chromium through Playwright. It looks and never acts.
+  - Opens only when the profile's `## Preview` says `Data: fake`, and only `localhost` or the `Allowed hosts`. Requests from the page to any other host are aborted; a redirect to another host is refused.
+  - Never clicks, types or submits. A page with a password field stops the run with `login-needed`.
+  - Saves `.uno/evidence/<task>/raw/<name>-<viewport>.png` and `manifest.json` (file, URL path, viewport, HTTP status, console errors, sha256, time). No host or full URL is stored; console text has URLs removed.
+  - `--smoke` captures every `Main pages` entry; `--assets <doc>` also copies the images to `<User docs>/assets/<doc>/` for Theta.
+  - Exit codes: `0` captured, `1` refused (`no-preview`, `login-needed`), `3` bad input, `4` no Playwright or no Chromium (`no-browser`).
+- **`plugins/core/scripts/doc_check.py`** (new): checks Theta's HTML: well-formed, viewport meta, one `h1` and heading order, `alt` and existing relative images, nothing loaded from the internet, relative links and anchors resolve, no local paths, no e-mail addresses (except example domains), 13-digit IDs, secret-like tokens, IP addresses or URLs to real hosts; with Playwright, no horizontal scroll at 375, 768 and 1280 px. Exit `0` pass, `1` fail, `2` pass without the layout check, `3` bad input.
+- **`allow_uno_scripts.py`** runs both scripts without a prompt for Delta, Gamma and Theta only (by `agent_type`). Uno's read-only Bash still blocks them.
+- **Instructions:**
+  - `/core:work`: the temporary screenshot exception is removed. Uno puts the capture and check commands in the briefs and passes the reason codes into the ledger.
+  - Delta `verify` captures the smoke and acceptance pages; steps that need clicks go to the project's e2e tests or are listed as not checked.
+  - Gamma captures BEFORE/AFTER; Theta captures user-doc images with `--assets` and runs `doc_check`.
+  - The profile template's `## Preview` comment names `doc_capture.py`; the `Login` line says capture never signs in.
+- **`scripts/make_sandbox.sh --web`**: a static site in `site/` with a fake-data preview, and T1 "add a footer showing the version" for the capture dry run. `--reset` and `--web` may come in any order.
+- **Tests:** hooks 347 (+22: capture scripts per member, Uno blocked), new `test_capture.py` (16) and `test_doc_check.py` (6; browser cases skip without Chromium), agents 13, skills 14. `smoke_test.sh` runs the two new suites.
+- **After updating:**
+  - Update `core@uno` and restart sessions.
+  - Install Playwright once on the Mac (not in any project): `python3 -m pip install --user playwright` then `python3 -m playwright install chromium`. Without it capture reports `no-browser` and the screens item is `conditionally-complete`.
+
 ## v0.5.31 — 2026-11-29
 **Phase 4, part 1 (enforcement)** of the flow redesign. Plan: `docs/proposals/2026-11-29-phase-4-tool-permissions-plan.md`. Hooks now enforce what the instructions said.
 - **Member write scopes** (`guard_zones.py` with the new `hooks/member_scopes.json`, read by `agent_type`). Each member may write only its own kind of file:

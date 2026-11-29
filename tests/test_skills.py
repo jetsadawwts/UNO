@@ -2,7 +2,7 @@
 """Instruction tests for UNO's skills (flow redesign, phase 3): Uno only orchestrates.
 
 /core:work runs route.py C1–C4 and the ledger at the right points, hands every hands-on job to a
-member, and keeps one named, temporary exception (screenshots until phase 4). refactor and
+member; since v0.5.32 (phase 4) members capture screens too, so Uno has no exception left. refactor and
 new-project give commits and PRs to Mu. Run: python3 tests/test_skills.py
 """
 import re
@@ -66,10 +66,16 @@ def case_work_label_rules_live_with_zeta():
     assert "`backend:` other than `anthropic`" in text(ROOT / "plugins/core/agents/release-manager.md")
 
 
-def case_work_screenshot_exception_is_temporary():
+def case_work_members_capture_screens():
+    """Phase 4 (v0.5.32): the temporary screenshot exception is gone; members capture, Uno routes."""
     t = text(WORK)
-    assert "One temporary exception (until phase 4" in t and "Temporary exception, until phase 4" in t
-    assert "You judge nothing on screen" in t and "They judge; you do not." in t
+    assert "temporary exception" not in t.lower() and "until phase 4" not in t, "exception must be removed"
+    assert "Members capture; you only route" in t and "they judge; you do not." in t
+    assert '"<plugin>/scripts/doc_capture.py"' in t and '"<plugin>/scripts/doc_check.py"' in t
+    for code in ("no-preview", "no-browser", "login-needed"):
+        assert code in t, code
+    assert not re.search(r"(?i)you (open|take|capture)[^.]*(browser|screenshot|preview)", t), "Uno must not capture"
+    assert not re.search(r"\b(built-in browser|Claude in Chrome)\b", t), "Uno must not be told to use a browser"
 
 
 def case_work_plan_change_from_routing():

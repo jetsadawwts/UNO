@@ -458,6 +458,29 @@ def main():
     ):
         check(f"allow_uno_scripts: {label}", allows(cmd), want)
     check("allow_uno_scripts: not for Edit", allows(f'python3 "{route_py}" c1 --request', tool="Edit"), False)
+    # v0.5.32 (phase 4): capture scripts only for Delta, Gamma and Theta
+    cap_py, chk_py = os.path.join(scripts, "doc_capture.py"), os.path.join(scripts, "doc_check.py")
+
+    def member_allows(cmd, kind, agent_id="m1"):
+        ev = {**bash(cmd), "agent_type": kind}
+        if agent_id:
+            ev["agent_id"] = agent_id
+        rc, out = hook("allow_uno_scripts.py", ev, repo)
+        return rc == 0 and '"permissionDecision": "allow"' in out
+
+    for kind in ("core:test-writer", "core:ui-designer", "core:doc-writer"):
+        check(f"allow_uno_scripts: {kind} runs doc_capture",
+              member_allows(f'python3 "{cap_py}" --task T1 --shot footer-after=/ --viewport 375,1280', kind), True)
+        check(f"allow_uno_scripts: {kind} runs doc_check",
+              member_allows(f"python3 {chk_py} docs/user-guide/index.html", kind), True)
+        check(f"allow_uno_scripts: {kind} capture with a pipe", member_allows(f'python3 "{cap_py}" --smoke | tee x', kind), False)
+    for kind in ("core:developer", "core:security-reviewer", "core:release-manager", "core:intake-triager"):
+        check(f"allow_uno_scripts: {kind} gets no capture", member_allows(f'python3 "{cap_py}" --task T1 --smoke', kind), False)
+        check(f"allow_uno_scripts: {kind} still runs ledger", member_allows(f'python3 "{ledger_py}" show --task T1', kind), True)
+    check("allow_uno_scripts: Uno gets no capture", allows(f'python3 "{cap_py}" --task T1 --smoke'), False)
+    check("allow_uno_scripts: Uno gets no doc_check", allows(f"python3 {chk_py} a.html"), False)
+    check("allow_uno_scripts: agent_type without agent_id is Uno",
+          member_allows(f'python3 "{cap_py}" --task T1 --smoke', "core:ui-designer", agent_id=None), False)
     r = subprocess.run([sys.executable, os.path.join(HOOKS, "allow_uno_scripts.py")], input="not json",
                        capture_output=True, text=True, env=CLEAN_ENV)
     check("allow_uno_scripts: bad input never blocks", (r.returncode, r.stdout), (0, ""))
@@ -556,6 +579,10 @@ def main():
     log = open(os.path.join(repo, ".uno", "audit.log"), encoding="utf-8").read()
     check("lead read-only: logged by rule", "lead-read-only" in log, True)
     check("lead read-only: subagent not affected", lead("npm test", agent=True), 0)
+    cap = os.path.join(ROOT, "plugins", "core", "scripts", "doc_capture.py")
+    check("lead read-only: Uno may not run doc_capture (v0.5.32)", lead(f'python3 "{cap}" --task T1 --smoke'), 2)
+    check("lead read-only: Uno may not run doc_check (v0.5.32)",
+          lead(f'python3 "{os.path.join(ROOT, "plugins", "core", "scripts", "doc_check.py")}" a.html'), 2)
     check("lead read-only: UNO_LEAD_BASH=allow", lead("npm test", env={"UNO_LEAD_BASH": "allow"}), 0)
 
     # --- v0.5.31 no browser for Uno (guard_browser) ---

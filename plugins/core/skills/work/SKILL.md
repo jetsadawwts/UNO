@@ -23,7 +23,7 @@ UNO decides **what** may be done and **how safe** it must be. The Superpowers sk
 
 In an onboarded project `guard_zones` blocks your edits outside `.uno/`, `CLAUDE.md`, `.claude/settings.local.json`, `docs/intent.md`, `docs/spec.md` and `docs/refactor/`.
 
-**One temporary exception (until phase 4 of the flow redesign):** members cannot drive a browser yet, so you open the fake-data preview and take the screenshots section 6 lists, and hand the file names to Delta, Gamma and Theta. You judge nothing on screen yourself.
+**Screens are the members' job.** Delta (`verify`), Gamma (BEFORE/AFTER) and Theta (user-doc images) capture them with `doc_capture.py`, and Theta checks HTML with `doc_check.py`. You never open a browser (`guard_browser`) and never run these scripts (`guard_lead_bash`); you route and hand over names.
 
 ## Run the whole flow — stop only at these points
 
@@ -177,7 +177,7 @@ Review limit in both flows: 3 failed rounds on the same step or branch → `esca
 
    Only when `.uno/project-profile.md` has a `## Preview` section with `- Data: fake`. Otherwise skip it, the ledger item for it is `conditionally-complete — no-preview`, and the PR is `review: careful` (condition 10) — unless the profile says `URL: none` (no screens) and Delta's verify passed the acceptance check: then there is nothing to look at, and condition 10 does not apply.
 
-   **Temporary exception, until phase 4:** you take the screenshots. Use the built-in browser (Claude desktop app; Claude in Chrome only if the owner asks). Start the app with the profile's `Run` command through Delta if it is not running, open its `URL`; `guard_browser` blocks any host other than localhost and `Allowed hosts`. A login page: stop and ask the owner to sign in by hand; never type, read back or store a password. Save screenshots as `.uno/evidence/<task-id>/<screen>-before|after-<viewport>.png`, never into the repo, and hand the names to Delta (`verify`), Gamma and Theta. They judge; you do not.
+   **Members capture; you only route.** Put the commands in the brief of Delta (`verify`), Gamma and Theta, with `<plugin>` as in "Routing and the ledger": `Capture: python3 "<plugin>/scripts/doc_capture.py" --task <task-id>` and, for Theta, `Check: python3 "<plugin>/scripts/doc_check.py"`. The script opens only the fake-data preview (localhost or `Allowed hosts`), never clicks or types, and saves `.uno/evidence/<task-id>/raw/<name>-<viewport>.png` plus `manifest.json`. If the app is not running, Delta starts it with the profile's `Run` command. Their reason codes go into the ledger unchanged: `no-preview`, `no-browser` (Playwright missing: the owner installs it, see the manual), `login-needed` (stop and ask the owner: capture cannot sign in, and nobody types a password). Hand Gamma's BEFORE/AFTER names to Delta and Theta; they judge; you do not.
 3. Theta's documents and Gamma's BEFORE/AFTER are in the ledger like every other deliverable.
 
 ## 7. Close — C4

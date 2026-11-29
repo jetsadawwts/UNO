@@ -150,6 +150,22 @@ def case_gamma_screenshots():
         assert must in t, f"ui-designer: missing {must!r}"
 
 
+def case_capture_members_use_the_scripts():
+    """Phase 4 (v0.5.32): Delta, Gamma and Theta capture with doc_capture.py; Theta checks with doc_check.py."""
+    for name in ("test-writer", "ui-designer", "doc-writer"):
+        t = text(name)
+        assert "doc_capture.py" in t or "capture command" in t, f"{name}: no capture instructions"
+        assert "capture command from" in t, f"{name}: must use the command from the brief"
+        for code in ("no-preview", "no-browser", "login-needed"):
+            assert code in t, f"{name}: missing reason {code}"
+        assert "phase 4" not in t and "cannot capture" not in t, f"{name}: old 'not yet' wording left"
+        assert "with Read" in t, f"{name}: must look at the images"
+    assert "--assets <doc>" in text("doc-writer") and "doc_check.py" in text("doc-writer")
+    assert "never clicks" in text("test-writer") and "needs clicks" in text("test-writer")
+    for name in ("developer", "security-reviewer", "release-manager", "intake-triager", "codebase-explorer"):
+        assert "doc_capture" not in text(name), f"{name} must not capture"
+
+
 def case_ownership_moved():
     """Phase 3: Mu owns branch, commits, push and draft PR; Delta verifies; Zeta writes the PR; Alpha the backlog."""
     mu = section(text("developer"), "Responsibility") or ""

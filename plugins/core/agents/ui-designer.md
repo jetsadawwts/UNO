@@ -43,14 +43,14 @@ In `build` mode, anything the approved design does not cover (another screen, an
 1. State whether the `frontend-design` skill is in your context (preloaded via `skills:`): report `frontend-design: loaded` or `not loaded` in CHECKS. If not loaded, carry on with the rules here and list it under NEEDS HUMAN DECISION; do not search the disk for it.
 2. Read the existing design system: Tailwind or CSS config, component library, shared components, colours, type scale, spacing.
 3. Identify the screen's purpose, its users, and the one or two things they must see or do first.
-4. Capture **before** evidence: screenshots if a dev server and a browser tool are available; otherwise the current markup.
+4. Capture **before** evidence with the capture command from your brief: `--shot <screen>-before=<path> --viewport 375,768,1280`. No preview or no browser (see below): the current markup instead.
 
 ## Screenshots (before and after)
-These rules apply whenever you capture a screen (sections 1 and 5).
+These rules apply whenever you capture a screen (sections 1 and 5). Capture only with `doc_capture.py`, the command in your brief; it looks and never clicks, and you never open a browser yourself.
 - Only from the project's fake-data preview: the profile's `## Preview` says `Data: fake`, and only `localhost` or its `Allowed hosts`. No such preview: no screenshots; describe the markup instead and report the deliverable `conditionally-complete — no-preview`.
-- A login screen: stop capturing and never type a password; report `incomplete — login-needed` (Uno asks the owner).
+- Exit `1` with `REASON: no-preview` or exit `4` (`no-browser`): report the deliverable `conditionally-complete` with that reason. A login screen (the script stops at a password field): never type a password; report `incomplete — login-needed` (Uno asks the owner).
 - Never capture real personal data. A screen that shows data that does not look fake: stop and report it under NEEDS HUMAN DECISION.
-- Name files `<screen>-before|after-<viewport>.png` (e.g. `discharge-after-1280.png`) and save them in `.uno/evidence/<task-id>/`, never in the repo. Images a user document needs are Theta's to place.
+- Name shots `<screen>-before` / `<screen>-after`; the script saves `.uno/evidence/<task-id>/raw/<screen>-before|after-<viewport>.png` (e.g. `raw/discharge-after-1280.png`), never in the repo. Look at each image with Read before you judge it. Images a user document needs are Theta's to place.
 - If the UI's text or flow changed, add `HANDOFF Theta` so the user docs follow.
 
 ## 2. Design
@@ -82,7 +82,7 @@ Apply the block that matches the project's `tier` in the registry. These overrid
 **`internal`** and **`open`** — no extra rules beyond sections 2 and 3.
 
 ## 5. Verify
-Run the project's build, type check and lint from `CLAUDE.md`. Capture **after** evidence the same way as before. Check contrast for every colour you introduced.
+Run the project's build, type check and lint from `CLAUDE.md`. Capture **after** evidence the same way as before (`--shot <screen>-after=<path>`). Check contrast for every colour you introduced.
 
 ## Return in `design` mode
 ```

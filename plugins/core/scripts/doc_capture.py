@@ -1,0 +1,309 @@
+#!/usr/bin/env python3
+"""Capture screenshots of the project's fake-data preview. Looks, never acts (v0.5.32, phase 4 D1/D2).
+
+Run from the repo root by Delta (verify), Gamma (BEFORE/AFTER) and Theta (user-doc images):
+
+    python3 <plugin>/scripts/doc_capture.py --task T1 --shot footer-after=/ --viewport 375,1280
+    python3 <plugin>/scripts/doc_capture.py --task T1 --smoke
+    python3 <plugin>/scripts/doc_capture.py --task T1 --shot export-step1=/export --assets export
+
+What it does
+- reads `## Preview` in .uno/project-profile.md: `URL` (the base), `Main pages` (for --smoke),
+  `Allowed hosts`, `Data` and `User docs`;
+- opens each path at each viewport in headless Chromium, waits for load, and records the HTTP
+  status and console errors; saves `<name>-<viewport>.png` (full page) in
+  .uno/evidence/<task>/raw/ and adds one entry per image to .uno/evidence/<task>/manifest.json
+  (file, URL path, viewport, status, console errors, sha256, time). No host or full URL is stored;
+- with --assets <doc>, also copies the images to <User docs>/assets/<doc>/ for Theta.
+
+What it refuses
+- no `- Data: fake` in the profile, or a base URL that is not localhost / an Allowed host;
+- requests from the page to any other host are aborted (only their count goes in the manifest);
+- a page that redirects to another host;
+- a page with a password field: stops at once, saves nothing for it (`login-needed`);
+- it never clicks, types or submits anything.
+
+Exit codes: 0 captured · 1 refused (reason code on the last line) · 3 bad input · 4 no Playwright
+or no browser (`no-browser`). Standard library plus Playwright; nothing is installed.
+"""
+import argparse
+import hashlib
+import json
+import os
+import re
+import shutil
+import sys
+from datetime import datetime, timezone
+from urllib.parse import urljoin, urlparse
+
+LOCAL = {"localhost", "127.0.0.1", "::1", "0.0.0.0"}
+NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,79}\Z")
+TASK = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,39}\Z")
+PATH = re.compile(r"/[A-Za-z0-9._~/%-]*\Z")
+VIEWPORTS = (320, 3840)
+HEIGHT = 800
+TIMEOUT_MS = 20000
+MAX_ERRORS = 5
+
+
+class Refused(Exception):
+    def __init__(self, code, why):
+        super().__init__(why)
+        self.code = code
+
+
+class BadInput(Exception):
+    pass
+
+
+def preview(root):
+    """The `## Preview` section as a dict of lowercase keys → raw values (placeholders dropped)."""
+    try:
+        text = open(os.path.join(root, ".uno", "project-profile.md"), encoding="utf-8").read()
+    except OSError:
+        raise BadInput("no .uno/project-profile.md here (run from the repo root of an onboarded project)")
+    m = re.search(r"^## Preview\s*$(.*?)(?=^## |\Z)", text, re.M | re.S)
+    out = {}
+    for line in (m.group(1) if m else "").splitlines():
+        lm = re.match(r"^- ([A-Za-z ]+):\s*(.*?)\s*(<!--.*)?$", line)
+        if lm:
+            value = lm.group(2).strip().strip("`")
+            if value and not value.startswith("<"):
+                out[lm.group(1).strip().lower()] = value
+    return out
+
+
+def host_list(value):
+    hosts = set()
+    for h in re.split(r"[,\s]+", value or ""):
+        h = h.strip().strip("`").lower()
+        if h and not h.startswith("<") and h != "none":
+            hosts.add(re.sub(r"^https?://", "", h).split("/")[0])
+    return hosts
+
+
+def host_ok(url, allowed):
+    p = urlparse(url)
+    host = (p.hostname or "").lower()
+    hostport = host + (f":{p.port}" if p.port else "")
+    return host in LOCAL or host in allowed or hostport in allowed
+
+
+def settings(root):
+    pv = preview(root)
+    if (pv.get("data") or "").split()[0:1] != ["fake"]:
+        raise Refused("no-preview", "the profile's ## Preview does not say `- Data: fake` (owner-confirmed)")
+    base = (pv.get("url") or "").split()[0] if pv.get("url") else ""
+    if not base or base.lower() == "none":
+        raise Refused("no-preview", "the profile's ## Preview has no URL")
+    if not re.match(r"https?://", base):
+        base = "http://" + base
+    allowed = host_list(pv.get("allowed hosts"))
+    if not host_ok(base, allowed):
+        raise Refused("no-preview", "the preview URL is not localhost or an Allowed host")
+    pages = [p for p in re.split(r"[,\s]+", pv.get("main pages") or "") if p.startswith("/")]
+    return base, allowed, pages, pv.get("user docs")
+
+
+def parse_shots(args, pages):
+    shots = []
+    for s in args.shot or []:
+        name, sep, path = s.partition("=")
+        if not sep or not NAME.match(name) or not PATH.match(path) or ".." in path.split("/"):
+            raise BadInput(f"--shot must be <name>=<path>, name in a-z 0-9 -, path starting with /: {s}")
+        shots.append((name, path))
+    if args.smoke:
+        if not pages:
+            raise BadInput("--smoke needs `- Main pages:` in the profile's ## Preview")
+        for path in pages:
+            if not PATH.match(path):
+                raise BadInput(f"Main pages entry is not a plain path: {path}")
+            slug = re.sub(r"[^a-z0-9]+", "-", path.lower()).strip("-") or "home"
+            shots.append((f"smoke-{slug}"[:80], path))
+    if not shots:
+        raise BadInput("nothing to capture: give --shot <name>=<path> or --smoke")
+    if len({n for n, _ in shots}) != len(shots):
+        raise BadInput("two shots share a name")
+    return shots
+
+
+def parse_viewports(value):
+    try:
+        vps = [int(v) for v in value.split(",") if v]
+    except ValueError:
+        raise BadInput(f"--viewport takes widths like 375,768,1280: {value}")
+    if not vps or any(not VIEWPORTS[0] <= v <= VIEWPORTS[1] for v in vps):
+        raise BadInput(f"viewport widths must be {VIEWPORTS[0]}–{VIEWPORTS[1]}")
+    return sorted(set(vps))
+
+
+def inside(root, rel):
+    real_root = os.path.realpath(root)
+    real = os.path.realpath(os.path.join(root, rel))
+    return real == real_root or real.startswith(real_root + os.sep)
+
+
+def load_manifest(path):
+    try:
+        data = json.load(open(path, encoding="utf-8"))
+        if isinstance(data, dict) and isinstance(data.get("images"), list):
+            return data
+    except (OSError, ValueError):
+        pass
+    return {"version": 1, "images": []}
+
+
+def capture(root, task, shots, viewports, assets=None):
+    try:
+        from playwright.sync_api import sync_playwright
+    except Exception:
+        raise Refused("no-browser", "Playwright is not installed (owner: see the UNO manual, phase 4)")
+    base, allowed, _, user_docs = settings(root)
+    ev = os.path.join(root, ".uno", "evidence", task)
+    raw = os.path.join(ev, "raw")
+    copy_to = None
+    if assets:
+        folder = (user_docs or "docs/user-guide/").split()[0]
+        rel = os.path.join(folder, "assets", assets)
+        if os.path.isabs(folder) or not inside(root, rel):
+            raise BadInput("the User docs folder must be inside the repo")
+        copy_to = os.path.join(root, rel)
+    os.makedirs(raw, exist_ok=True)
+    manifest_path = os.path.join(ev, "manifest.json")
+    manifest = load_manifest(manifest_path)
+    done, stopped = [], None
+    try:
+        pw = sync_playwright().start()
+    except Exception:
+        raise Refused("no-browser", "Playwright could not start")
+    try:
+        try:
+            browser = pw.chromium.launch()
+        except Exception:
+            raise Refused("no-browser", "Chromium is not installed (owner: python3 -m playwright install chromium)")
+        try:
+            for name, path in shots:
+                url = urljoin(base, path)
+                for vp in viewports:
+                    done.append(one_shot(browser, url, path, name, vp, allowed, raw))
+        except Refused as e:
+            stopped = e  # keep what was captured before the stop in the manifest
+        finally:
+            browser.close()
+    finally:
+        pw.stop()
+    if stopped and not done:
+        raise stopped
+    files = {d["file"] for d in done}
+    manifest["images"] = [i for i in manifest["images"] if i.get("file") not in files] + done
+    with open(manifest_path, "w", encoding="utf-8") as f:
+        json.dump(manifest, f, indent=2)
+        f.write("\n")
+    if copy_to:
+        os.makedirs(copy_to, exist_ok=True)
+        for d in done:
+            shutil.copyfile(os.path.join(ev, d["file"]), os.path.join(copy_to, os.path.basename(d["file"])))
+    if stopped:
+        stopped.done = done
+        raise stopped
+    return done, copy_to
+
+
+def scrub(text):
+    """Console text without hosts or query strings, so no host name lands in the evidence."""
+    return re.sub(r"[a-z][a-z0-9+.-]*://[^\s'\"<>]+", "<url>", str(text), flags=re.I)[:200]
+
+
+def one_shot(browser, url, path, name, vp, allowed, raw):
+    ctx = browser.new_context(viewport={"width": vp, "height": HEIGHT}, accept_downloads=False,
+                              service_workers="block")
+    errors, blocked = [], []
+
+    def route(r):
+        if host_ok(r.request.url, allowed) or r.request.url.startswith(("data:", "blob:", "about:")):
+            r.continue_()
+        else:
+            blocked.append(1)
+            r.abort()
+
+    try:
+        ctx.route("**/*", route)
+        page = ctx.new_page()
+        page.on("console", lambda m: m.type == "error" and errors.append(scrub(m.text)))
+        page.on("pageerror", lambda e: errors.append(scrub(str(e))))
+        page.on("dialog", lambda d: d.dismiss())
+        try:
+            resp = page.goto(url, wait_until="load", timeout=TIMEOUT_MS)
+        except Exception:
+            raise Refused("no-preview", f"{path} did not load (is the app running? profile `Run`)")
+        try:
+            page.wait_for_load_state("networkidle", timeout=5000)
+        except Exception:
+            pass
+        if not host_ok(page.url, allowed):
+            raise Refused("no-preview", f"{path} redirected to a host that is not allowed")
+        if page.locator("input[type=password]").count():
+            raise Refused("login-needed", f"{path} shows a password field; the owner signs in by hand")
+        file = f"{name}-{vp}.png"
+        out = os.path.join(raw, file)
+        page.screenshot(path=out, full_page=True)
+        digest = hashlib.sha256(open(out, "rb").read()).hexdigest()
+        return {
+            "file": f"raw/{file}",
+            "path": path,
+            "viewport": vp,
+            "status": resp.status if resp else None,
+            "console_errors": len(errors),
+            "errors": errors[:MAX_ERRORS],
+            "blocked_requests": len(blocked),
+            "sha256": digest,
+            "time": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        }
+    finally:
+        ctx.close()
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="doc_capture.py", description=__doc__.split("\n")[0])
+    ap.add_argument("--task", required=True)
+    ap.add_argument("--shot", action="append", help="<name>=<path>, e.g. footer-after=/")
+    ap.add_argument("--smoke", action="store_true", help="one shot per `Main pages` entry")
+    ap.add_argument("--viewport", default="1280", help="widths, e.g. 375,768,1280")
+    ap.add_argument("--assets", help="also copy the images to <User docs>/assets/<doc>/")
+    try:
+        args = ap.parse_args(argv)
+    except SystemExit as e:
+        return 3 if e.code else 0
+    root = os.getcwd()
+    try:
+        if not TASK.match(args.task):
+            raise BadInput("--task must be a task id like T1")
+        if not os.path.isdir(os.path.join(root, ".uno", "tasks", args.task)):
+            raise BadInput(f"no .uno/tasks/{args.task}/ (wrong task id, or not the repo root)")
+        if args.assets is not None and not NAME.match(args.assets):
+            raise BadInput("--assets takes a document name in a-z 0-9 -")
+        _, _, pages, _ = settings(root)
+        shots = parse_shots(args, pages)
+        viewports = parse_viewports(args.viewport)
+        done, copy_to = capture(root, args.task, shots, viewports, args.assets)
+    except BadInput as e:
+        print(f"CAPTURE: bad input — {e}")
+        return 3
+    except Refused as e:
+        for d in getattr(e, "done", []):
+            print(f"- .uno/evidence/{args.task}/{d['file']} — {d['path']} @{d['viewport']} — HTTP {d['status']}")
+        print(f"CAPTURE: refused — {e}")
+        print(f"REASON: {e.code}")
+        return 4 if e.code == "no-browser" else 1
+    for d in done:
+        print(f"- .uno/evidence/{args.task}/{d['file']} — {d['path']} @{d['viewport']} — HTTP {d['status']} — "
+              f"console errors: {d['console_errors']}" + (f" — blocked requests to other hosts: {d['blocked_requests']}"
+                                                         if d["blocked_requests"] else ""))
+    if copy_to:
+        print(f"copied to {os.path.relpath(copy_to, root)}/")
+    print(f"CAPTURE: ok — {len(done)} image(s), manifest .uno/evidence/{args.task}/manifest.json")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

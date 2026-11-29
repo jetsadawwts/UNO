@@ -6,8 +6,19 @@
 #   ~/UNO/data/uno-sandbox                its .uno data (the repo's .uno links here)
 # Task T1 (ready): add a --version flag. It touches code, a test and the README, so route.py
 # should name Mu, Delta, Theta, Epsilon and Lambda.
-# Usage: sh ~/UNO/uno/scripts/make_sandbox.sh [--reset]
+# With --web (v0.5.32, phase 4): the project also has a tiny static site in site/ with a fake-data
+# preview (serve it with: python3 -m http.server 8000 --directory site), and T1 is instead
+# "add a footer showing the version" (UI + user docs), so Gamma, Theta and Delta capture screens.
+# Usage: sh ~/UNO/uno/scripts/make_sandbox.sh [--reset] [--web]
 set -eu
+RESET=no; WEB=no
+for a in "$@"; do
+  case "$a" in
+    --reset) RESET=yes ;;
+    --web) WEB=yes ;;
+    *) echo "usage: make_sandbox.sh [--reset] [--web]"; exit 2 ;;
+  esac
+done
 NAME=uno-sandbox
 UNO="$HOME/UNO/uno"
 BOX="$HOME/UNO/sandbox"
@@ -16,7 +27,7 @@ ORIGIN="$BOX/$NAME-origin.git"
 DATA="$HOME/UNO/data/$NAME"
 
 if [ -e "$REPO" ] || [ -e "$DATA" ]; then
-  if [ "${1:-}" != "--reset" ]; then
+  if [ "$RESET" != yes ]; then
     echo "sandbox exists: $REPO (run again with --reset to rebuild it)"; exit 1
   fi
   rm -rf "$REPO" "$ORIGIN" "$DATA"
@@ -81,6 +92,67 @@ A tiny command line app.
 Prints `Hello, UNO!`.
 EOF
 printf '%s\n' '__pycache__/' > .gitignore
+if [ "$WEB" = yes ]; then
+  mkdir -p site
+  cat > site/style.css <<'EOF'
+body { font-family: system-ui, sans-serif; margin: 0; color: #1d2433; background: #f7f8fa; }
+header { background: #23395b; color: #fff; padding: 1rem 1.5rem; }
+header a { color: #fff; margin-right: 1rem; }
+main { max-width: 40rem; margin: 2rem auto; padding: 0 1.5rem; }
+table { border-collapse: collapse; width: 100%; }
+th, td { text-align: left; padding: .4rem .6rem; border-bottom: 1px solid #d5d9e0; }
+EOF
+  cat > site/index.html <<'EOF'
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sandbox clinic board</title><link rel="stylesheet" href="style.css"></head>
+<body>
+<header><a href="index.html">Board</a><a href="about.html">About</a></header>
+<main>
+<h1>Today's appointments</h1>
+<p>All names below are invented for UNO dry runs.</p>
+<table>
+<tr><th>Time</th><th>Patient</th><th>Room</th></tr>
+<tr><td>09:00</td><td>Test Patient A</td><td>1</td></tr>
+<tr><td>09:30</td><td>Test Patient B</td><td>2</td></tr>
+<tr><td>10:00</td><td>Test Patient C</td><td>1</td></tr>
+</table>
+</main>
+</body>
+</html>
+EOF
+  cat > site/about.html <<'EOF'
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>About the sandbox board</title><link rel="stylesheet" href="style.css"></head>
+<body>
+<header><a href="index.html">Board</a><a href="about.html">About</a></header>
+<main>
+<h1>About</h1>
+<p>A static page used to dry-run UNO's screen capture. Every record is fake.</p>
+</main>
+</body>
+</html>
+EOF
+  cat > tests/test_site.py <<'EOF'
+import unittest
+from pathlib import Path
+
+SITE = Path(__file__).resolve().parent.parent / "site"
+
+
+class SiteTest(unittest.TestCase):
+    def test_pages_have_one_h1(self):
+        for page in ("index.html", "about.html"):
+            self.assertEqual((SITE / page).read_text().count("<h1>"), 1, page)
+
+
+if __name__ == "__main__":
+    unittest.main()
+EOF
+fi
 git add -A
 AT=@
 git -c user.name="UNO sandbox" -c user.email="sandbox${AT}example.invalid" commit -q -m "chore: sandbox app"
@@ -104,12 +176,30 @@ cat > "$DATA/project-profile.md" <<EOF
 |---|---|---|---|---|---|---|---|
 | app | \`/\` | Python 3 (standard library) | none | none | \`$TEST\` | none | \`python3 -m sandbox_app.cli\` |
 
+EOF
+if [ "$WEB" = yes ]; then
+  cat >> "$DATA/project-profile.md" <<'EOF'
+## Preview
+- Run: `python3 -m http.server 8000 --directory site` (static site; the owner may start it in a second terminal)
+- URL: http://localhost:8000/
+- Main pages: /, /about.html
+- Allowed hosts: none
+- User docs: docs/user-guide/
+- Data: fake
+- Confirmed by: JWT, sandbox (make_sandbox.sh invents every record)
+- Login: none
+EOF
+  T1='| T1 | Add a footer to every page in `site/` showing `Version 0.1.0` (the version in `sandbox_app/__init__.py`); add a short user guide for the board | L1 | full | normal | both pages show the footer at 375, 768 and 1280 px; `docs/user-guide/index.html` passes doc_check; tests pass | — | ready | | | phase-4 dry run (capture) |'
+else
+  cat >> "$DATA/project-profile.md" <<'EOF'
 ## Preview
 - Run: none (command line app)
 - URL: none
 - Data: none
 - User docs: docs/user-guide/
 EOF
+  T1='| T1 | Add a `--version` flag that prints the version from `sandbox_app/__init__.py`; mention it in the README | L1 | small | normal | `python3 -m sandbox_app.cli --version` prints `0.1.0`; tests pass | — | ready | | | dry run of the flow redesign |'
+fi
 cat > "$DATA/tasks.md" <<'EOF'
 # UNO tasks: uno-sandbox
 
@@ -117,12 +207,8 @@ Statuses: `proposed` (needs a human) · `ready` · `in-progress` · `in-review` 
 
 | ID | Task | Level | Mode | Zones touched | Acceptance check | depends_on | Status | Branch | PR | Notes |
 |---|---|---|---|---|---|---|---|---|---|---|
-| T1 | Add a `--version` flag that prints the version from `sandbox_app/__init__.py`; mention it in the README | L1 | small | normal | `python3 -m sandbox_app.cli --version` prints `0.1.0`; tests pass | — | ready | | | dry run of the flow redesign |
-
-## Escalations
-
-## Done log
 EOF
+printf '%s\n' "$T1" '' '## Escalations' '' '## Done log' >> "$DATA/tasks.md"
 printf '%s\n' "- $(date +%Y-%m-%d): sandbox created by scripts/make_sandbox.sh; all phases n/a" > "$DATA/onboarding.md"
 ln -s "$DATA" "$REPO/.uno"
 cat > "$REPO/CLAUDE.md" <<'EOF'
@@ -152,3 +238,6 @@ EOF
 fi
 
 echo "sandbox ready: cd $REPO && claude   then: /core:work T1"
+if [ "$WEB" = yes ]; then
+  echo "web preview: in a second terminal: cd $REPO && python3 -m http.server 8000 --directory site"
+fi
