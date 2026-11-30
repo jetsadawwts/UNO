@@ -2,6 +2,19 @@
 
 Newest first. Each entry: what changed, why, and what to do after updating.
 
+## v0.5.40 — 2026-11-30
+**One UNO for Terminal and the Claude app.** Real work now uses only the installed `core@uno` plugin (from GitHub), in Terminal and in the Claude app's Code tab alike. The `~/UNO/uno-stable` copy is no longer used: it was still on an old tag, so Terminal sessions ran an older UNO than the app.
+- **`scripts/smoke_test.sh`:**
+  - Checks that the installed `core@uno` has the repo's version (the newest folder in `~/.claude/plugins/cache/uno/core/`), instead of `uno-stable` being on a tag.
+  - The real-session check runs `claude` with the installed plugin (no `--plugin-dir`).
+  - The Ollama check loads the installed plugin by path, as `uno-local` does.
+- **Manuals:** setup, the `uno` command, data locations, releasing, updating and rollback now describe the single source. New shell functions: `uno() { claude "$@"; }`, and `uno-local` with `--plugin-dir` set to the newest installed plugin.
+- **After updating:**
+  1. Replace `uno`/`uno-local` in `~/.zshrc` (see the manual, First-time setup step 2), then run `source ~/.zshrc`.
+  2. `claude plugin marketplace update uno && claude plugin update core@uno`.
+  3. `cargo install --path ~/UNO/uno/tools/uno-report --force --locked`.
+  4. Later: `git -C ~/UNO/uno worktree remove ~/UNO/uno-stable`.
+
 ## v0.5.39 — 2026-11-30
 **uno-report follows the flow redesign.** Plan: `docs/proposals/2026-11-30-uno-report-flow-redesign-plan.md`.
 - **Hook rule names** in English and Thai for the rules added since v0.5.28: `lead-one-command`, `lead-read-only`, `member-scope`, `preview-shell`, `danger`, and `browser-host`. The old `browser` entry never matched what the hook writes.

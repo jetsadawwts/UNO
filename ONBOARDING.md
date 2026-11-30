@@ -130,21 +130,21 @@ Project files (`.uno/`) are not touched by a rollback.
 - `ui-designer` preloads Anthropic's `frontend-design` skill via `skills:` and reports `loaded` / `not loaded`. Plugin agents preloading skills has had bugs in some Claude Code versions; check the report line. The skill is used only if it is installed (`/plugin install frontend-design@claude-plugins-official`). Enable it per project.
 - Superpowers is a third-party project; its skill names may change. `/core:work` falls back to the built-in loop if a skill is missing.
 
-## Stable copy for daily use
+## One installed UNO for daily use
 
-Project sessions load UNO from a worktree pinned to a release tag, so edits in progress in `~/UNO/uno` never reach real work.
+Since v0.5.40, real work uses only the `core@uno` plugin installed from GitHub, in Terminal and in the Claude app's Code tab alike. Edits in `~/UNO/uno` reach real work only after they are committed (tests pass), pushed and the plugin is updated.
 
 ```bash
-# once
-cd ~/UNO/uno && git worktree add ~/UNO/uno-stable v0.5.2
+# once (user scope)
+claude plugin marketplace add https://<github-user>@github.com/jetsadawwts/UNO.git   # your GitHub user, so the keychain picks the right account
+claude plugin install core@uno
 # daily
-cd ~/UNO/projects/<project> && claude --plugin-dir ~/UNO/uno-stable/plugins/core
-# move to a new release (after it is committed, tagged and its tests pass)
-git -C ~/UNO/uno-stable checkout v0.5.3
-# roll back
-git -C ~/UNO/uno-stable checkout v0.5.2
+cd ~/UNO/projects/<project> && claude          # or the Claude app: Code tab, open the project folder
+# move to a new release (after it is committed and pushed)
+claude plugin marketplace update uno && claude plugin update core@uno
+# roll back: git revert <commit> in ~/UNO/uno, push, then update the plugin as above
 ```
-`approve_plan.py` and the data folder paths do not change.
+`approve_plan.py` and the data folder paths do not change. The old `~/UNO/uno-stable` worktree is no longer used.
 
 ## Local models (Ollama)
 
@@ -152,13 +152,14 @@ Claude Code can talk to an Ollama server (v0.14 or later) instead of Anthropic. 
 
 Add to `~/.zshrc`:
 ```bash
-uno() { claude --plugin-dir ~/UNO/uno-stable/plugins/core "$@"; }
+uno() { claude "$@"; }
 uno-local() {
   local m="${UNO_LOCAL_MODEL:-qwen3-coder:30b}"
+  local p="$(ls -td ~/.claude/plugins/cache/uno/core/*/ | head -1)"   # newest installed core@uno
   CLAUDE_CONFIG_DIR=~/.claude-local ANTHROPIC_AUTH_TOKEN=ollama ANTHROPIC_API_KEY="" \
   ANTHROPIC_BASE_URL="$UNO_LOCAL_URL" ANTHROPIC_MODEL="$m" \
   ANTHROPIC_DEFAULT_OPUS_MODEL="$m" ANTHROPIC_DEFAULT_SONNET_MODEL="$m" ANTHROPIC_DEFAULT_HAIKU_MODEL="$m" \
-  claude --model "$m" --plugin-dir ~/UNO/uno-stable/plugins/core "$@"
+  claude --model "$m" --plugin-dir "$p" "$@"
 }
 export UNO_LOCAL_URL=http://<ollama-host>:<port>
 ```
