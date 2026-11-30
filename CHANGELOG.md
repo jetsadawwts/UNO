@@ -2,6 +2,16 @@
 
 Newest first. Each entry: what changed, why, and what to do after updating.
 
+## v0.5.41 — 2026-11-30
+**Office tab: nobody walks through furniture or stands on top of someone else.** Plan: `docs/proposals/2026-11-30-office-walking-fixes-plan.md` (fix 1 changed to occluders with the owner's approval).
+- **Furniture in front of people (occluders).** Furniture painted into the floor (fridge, dining table and chairs, bar, sofa, arcade, foosball, massage chair, shelf, bean bags, the kitchen bench and the left end of the lounge wall) is listed under `occluders` in `layout.json`. The page draws a clipped copy of the floor over each one at its depth, so someone standing behind it is hidden behind it instead of drawn on top.
+- **One person per place.** New places: a second bar stool, a third dining seat, a second sofa seat and a second bean bag. When every place is taken, a person stays where they are and tries again 2 s later; nobody falls back to the bar any more (4 people used to stand on the same pixel there).
+- **Passing each other.** A walker waits while someone is standing or walking just ahead, gives up after 1.5 s and then passes; everyone walks 4 px to one side of the route (left or right by member).
+- **Faint people explained.** While someone is out of sight in the restroom, the kitchen or the server room, their tag says where ("in the restroom"). With a project chip picked, a note next to the chips says "Faded: working for another project".
+- **Tests:** 152 Rust tests (+1): `walkers_bodies_do_not_overlap_furniture_in_front_of_them` checks a walker's whole body along every route and that every occluder is a blocked area. New `tests/e2e_office.py` (by hand, needs Python Playwright) watches the Office tab and fails on a script error, two people standing on each other for 2 s, or someone standing inside a wall; it fails on v0.5.40 (the bar) and passes on v0.5.41. The golden page was regenerated (Office script and layout only).
+- **Manuals:** Office section: occluders, places, passing, the "in the …" tag, faded people and the Office test.
+- **After updating:** `cargo install --path ~/UNO/uno/tools/uno-report --force --locked`, then restart `uno-report --serve` if it runs and reload the page.
+
 ## v0.5.40 — 2026-11-30
 **One UNO for Terminal and the Claude app.** Real work now uses only the installed `core@uno` plugin (from GitHub), in Terminal and in the Claude app's Code tab alike. The `~/UNO/uno-stable` copy is no longer used: it was still on an old tag, so Terminal sessions ran an older UNO than the app.
 - **`scripts/smoke_test.sh`:**

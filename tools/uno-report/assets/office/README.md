@@ -8,7 +8,7 @@ Pixel art for the Office tab, embedded in the binary by `crates/adapters-web/src
 - `people.webp`: 13 rows (Uno, Alpha..Mu) x 7 frames (stand, walk front x2, walk back x2, sit x2), 56 x 100 px each.
 - `layout.json`: where each piece goes on the floor (px), each seat, Uno's seat and the person height.
 
-The walking routes, the wander spots and the blocked areas are in `layout.json` (`walk`, `blocked`, `desk_footprint`) and must match `floor.webp`; a Rust test checks that no route crosses a blocked area or a desk.
+The walking routes, the wander spots and the blocked areas are in `layout.json` (`walk`, `blocked`, `desk_footprint`, `occluders`) and must match `floor.webp`. Rust tests check that no route crosses a blocked area or a desk, and that a walker's body never covers furniture in front of them unless that furniture is an occluder (drawn again over people behind it).
 
 Mu's desk (`desk12`, v0.5.23) reuses Kappa's desk body with Mu's own items placed on it, so it matches the others in size and colour.
 Lambda's row was redrawn in v0.5.23, Uno's and Epsilon's in v0.5.24; each row can be replaced on its own as long as it keeps the 7-frame, 56 x 100 px layout.

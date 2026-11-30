@@ -364,6 +364,22 @@
    "FOOS": [
     630,
     794
+   ],
+   "SOFA2": [
+    748,
+    685
+   ],
+   "BEAN2": [
+    800,
+    769
+   ],
+   "DIN3": [
+    334,
+    711
+   ],
+   "BAR2": [
+    597,
+    362
    ]
   },
   "edges": [
@@ -640,6 +656,23 @@
    [
     "LB",
     "BEAN"
+   ],
+   [
+    "SOFA",
+    "SOFA2"
+   ],
+   [
+    "BEAN",
+    "BEAN2"
+   ],
+   [
+    "F1",
+    "DIN3"
+   ],
+   [
+    "a1",
+    "BAR2",
+    "seat"
    ]
   ],
   "spots": [
@@ -690,6 +723,22 @@
    [
     "DOOR",
     "back"
+   ],
+   [
+    "BAR2",
+    "back"
+   ],
+   [
+    "DIN3",
+    "front"
+   ],
+   [
+    "SOFA2",
+    "front"
+   ],
+   [
+    "BEAN2",
+    "front"
    ]
   ]
  },
@@ -836,7 +885,7 @@
     752
    ]
   ],
-  "lounge_wall": [
+  "lounge_wall_end": [
    [
     528,
     668
@@ -846,12 +895,12 @@
     640
    ],
    [
-    905,
-    470
+    582,
+    631
    ],
    [
-    905,
-    520
+    582,
+    691
    ],
    [
     565,
@@ -864,6 +913,24 @@
    [
     528,
     760
+   ]
+  ],
+  "lounge_wall": [
+   [
+    582,
+    631
+   ],
+   [
+    905,
+    470
+   ],
+   [
+    905,
+    520
+   ],
+   [
+    582,
+    691
    ]
   ],
   "massage": [
@@ -1222,5 +1289,23 @@
    61,
    84
   ]
+ ],
+ "occluders": [
+  "fridge",
+  "massage",
+  "shelf",
+  "arcade",
+  "sofa",
+  "table_rug",
+  "bean_green",
+  "bean_purple",
+  "foosball",
+  "din_table",
+  "din_chairs_ne",
+  "din_chair_e",
+  "din_chairs_w",
+  "bar",
+  "kitchen_bench",
+  "lounge_wall_end"
  ]
 }

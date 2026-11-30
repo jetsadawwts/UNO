@@ -101,7 +101,7 @@ main:has(#office.on){max-width:1440px}
 .ofc-tl{font-size:12px;margin:3px 0 2px;display:flex;flex-wrap:wrap;gap:2px 6px;align-items:center}.ofc-ti{width:12px;height:12px;stroke:currentColor;fill:none;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;margin-right:2px;vertical-align:-1px}.ofc-ok{color:var(--c2)}.ofc-run{color:var(--c1)}
 .ofc-chips{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0 0}.ofc-chip{border:1px solid var(--line);background:var(--card);border-radius:99px;padding:3px 11px;font:inherit;font-size:13px;display:inline-flex;gap:6px;align-items:center;color:var(--fg);cursor:pointer}
 .ofc-chip b{background:var(--line);border-radius:99px;padding:0 7px;font-size:11.5px}.ofc-chip.on{background:var(--c1);color:#fff;border-color:var(--c1)}.ofc-chip.on b{background:rgba(255,255,255,.25);color:#fff}
-.ofc-chip.err b{background:var(--c3);color:#fff}.ofc-chip.quiet:not(.on){opacity:.6}
+.ofc-chip.err b{background:var(--c3);color:#fff}.ofc-dimnote{align-self:center;font-size:12px;color:var(--muted)}.ofc-chip.quiet:not(.on){opacity:.6}
 .ofc-g{margin:0 0 6px}.ofc-g .gh{display:flex;width:100%;justify-content:space-between;gap:8px;background:none;border:0;border-bottom:1px dashed var(--line);color:var(--fg);font:inherit;font-size:13px;font-weight:600;padding:5px 0;cursor:pointer;text-align:left}
 .ofc-g .gh .muted{font-weight:400}.ofc-g ul{margin:4px 0 6px;padding-left:18px;font-size:13px}.ofc-g ol{list-style:none;margin:0;padding:0}
 .ofc-more{background:none;border:0;color:var(--c1);font:inherit;font-size:12px;cursor:pointer;padding:4px 0}.ofc-quiet{font-size:12px;color:var(--muted);margin:8px 0 0}
@@ -195,7 +195,8 @@ var ICON={bash:'<path d="M4 6l5 5-5 5M11 17h9"/>',edit:'<path d="M14 4l6 6L9 21H
 var TXT={bash:['running a command','รันคำสั่ง'],edit:['editing files','แก้ไฟล์'],read:['reading code','อ่าน / ค้นโค้ด'],agent:['handing off work','ส่งงานต่อ'],
  think:['working','กำลังทำงาน'],wait:['waiting for you','รอคุณตอบ'],err:['stopped by an error','หยุดเพราะ error'],done:['turn finished','ตอบรอบนั้นเสร็จ']};
 var PLACE={WC:['restroom','ห้องน้ำ'],SRV:['server room','ห้อง Server'],BAR:['coffee bar','เคาน์เตอร์กาแฟ'],KIT:['kitchen','ห้องครัว'],DIN1:['dining table','โต๊ะกินข้าว'],
- DIN2:['dining table','โต๊ะกินข้าว'],ARC:['arcade','ตู้เกม'],BEAN:['bean bag','บีนแบ็ก'],SOFA:['sofa','โซฟา'],MAS:['massage chair','เก้าอี้นวด'],FOOS:['foosball','โต๊ะฟุตบอล'],DOOR:["Uno's door",'หน้าห้อง Uno']};
+ DIN2:['dining table','โต๊ะกินข้าว'],ARC:['arcade','ตู้เกม'],BEAN:['bean bag','บีนแบ็ก'],SOFA:['sofa','โซฟา'],MAS:['massage chair','เก้าอี้นวด'],FOOS:['foosball','โต๊ะฟุตบอล'],DOOR:["Uno's door",'หน้าห้อง Uno'],
+ BAR2:['coffee bar','เคาน์เตอร์กาแฟ'],DIN3:['dining table','โต๊ะกินข้าว'],SOFA2:['sofa','โซฟา'],BEAN2:['bean bag','บีนแบ็ก']};
 function th(){return D.dataset.lang==='th'}
 function tx(p){return th()?p[1]:p[0]}
 function svg(k){return '<svg viewBox="0 0 24 24" aria-hidden="true">'+ICON[k]+'</svg>'}
@@ -208,6 +209,8 @@ function img(src,x,y,z){var e=el('img',null,z);e.src=src;e.alt='';e.style.left=x
 img(O.floor,0,0,0).style.width='1024px';
 L.desks.forEach(function(d,i){img(O.chairs[i],d.x,d.y,d.z-2);img(O.desks[i],d.x,d.y,d.z)});
 img(O.ceo,L.ceo.x,L.ceo.y,L.ceo.z);
+/* furniture painted into the floor: a clipped copy of the floor drawn at the furniture's depth hides people behind it */
+(L.occluders||[]).forEach(function(k){var p=L.blocked[k];if(!p)return;var z=Math.round(Math.max.apply(null,p.map(function(q){return q[1]})));var e=img(O.floor,0,0,z);e.style.width='1024px';e.style.clipPath='polygon('+p.map(function(q){return q[0]+'px '+q[1]+'px'}).join(',')+')';e.style.pointerEvents='none'});
 var fx=document.createElementNS('http://www.w3.org/2000/svg','svg');fx.setAttribute('class','ofc-fx');fx.setAttribute('viewBox','0 0 1024 1024');
 fx.innerHTML='<path class="ofc-line" d=""/><circle class="ofc-env" r="7"/>';st.appendChild(fx);var line=fx.firstChild,env=fx.lastChild;
 var ROLES={};document.querySelectorAll('.ofc-roles i').forEach(function(r){ROLES[r.dataset.who]=[r.dataset.en,r.dataset.th]});
@@ -228,7 +231,9 @@ var C=N.map(function(n,i){var m=el('div','ofc-man');m.style.width=PW+'px';m.styl
  if(i===0){c.uno=true;c.seat='U0';c.dz=L.ceo.z}else{c.seat='s'+i;c.dz=L.desks[i-1].z}
  m.onmouseenter=function(){tag.classList.add('hover')};m.onmouseleave=function(){tag.classList.remove('hover')};m.onclick=function(){SEL=n;panels()};return c});
 function taken(k){return C.some(function(c){return c.goal===k||c.at===k})}
-function pick(){var f=SPOT.map(function(s){return s[0]}).filter(function(k){return k!=='DOOR'&&k!=='SRV'&&!taken(k)});return f.length?f[Math.floor(Math.random()*f.length)]:'BAR'}
+function pick(){var f=SPOT.map(function(s){return s[0]}).filter(function(k){return k!=='DOOR'&&k!=='SRV'&&!taken(k)});return f.length?f[Math.floor(Math.random()*f.length)]:null}
+/* wander to a free place; when every place is taken, stay and try again in 2 s (nobody piles up at the bar) */
+function wander(c){var g=pick();if(g)go(c,g);else c.until=Date.now()+2000;return g}
 function spotOf(k){for(var i=0;i<SPOT.length;i++)if(SPOT[i][0]===k)return SPOT[i];return null}
 function go(c,g){c.m.classList.remove('away');var p=route(c.at||c.last||c.seat,g);c.path=p.slice(1).map(function(k){return NODE[k]});c.at=null;c.goal=g;c.last=g;
  if(matchMedia('(prefers-reduced-motion: reduce)').matches){var e=c.path[c.path.length-1];c.x=e[0];c.y=e[1];c.path=[];arrive(c)}}
@@ -237,7 +242,7 @@ function arrive(c){c.at=c.goal;c.goal=null;c.t=0;if(c.at===c.seat){if(c.uno)c.er
  if(c.uno&&c.errand&&c.at===c.errand.node){c.face='front';c.until=Date.now()+4000;deliver(c.errand);return}
  var sp=spotOf(c.at);c.face=sp?sp[3]:'front';
  if(c.at==='DOOR'){c.until=Date.now()+3500;return}
- /* offline: short stops so people keep walking around */c.until=Date.now()+(sp&&sp[3]==='door'?4000+Math.random()*4000:3000+Math.random()*5000);if(sp&&sp[3]==='door')c.m.classList.add('away')}
+ /* offline: short stops so people keep walking around */c.until=Date.now()+(sp&&sp[3]==='door'?4000+Math.random()*4000:3000+Math.random()*5000);if(sp&&sp[3]==='door'){c.m.classList.add('away');read()}}
 /* data */
 var SEL='Uno',handSeen=null,QUEUE=[],BUSY=0,REPLAY=600000,LAST={};
 setInterval(function(){if(QUEUE.length&&Date.now()>BUSY&&!C[0].errand){BUSY=Date.now()+1500;handOff(QUEUE.shift())}},500);
@@ -256,12 +261,13 @@ function read(){DATA=data();ONLINE=online();DATA.h.slice().reverse().forEach(fun
   if(c.handoff){c.bub.innerHTML=svg('agent')+esc(tx(['new task','รับงาน']));c.tag.className='ofc-tag hand'}
   else if(m){var k=iconFor(m);c.bub.innerHTML=svg(k)+esc(m.task||'');c.tag.className='ofc-tag'+(k==='wait'?' alert':k==='err'?' err':k==='done'?' done':'')}
   else if(c.n==='Iota'&&srvDown()){c.bub.innerHTML=svg('err')+esc(tx(['server','Server']));c.tag.className='ofc-tag err'}
+  else if(c.m.classList.contains('away')&&PLACE[c.at]){c.bub.innerHTML=esc(tx(['in the ','อยู่ใน'])+tx(PLACE[c.at]));c.tag.className='ofc-tag'}
   else{c.bub.innerHTML='';c.tag.className='ofc-tag idle'}
   var g=goalOf(c);
-  if(!c.seen){c.seen=true;jump(c,g||pick());return}
+  if(!c.seen){c.seen=true;jump(c,g||pick()||c.seat);return}
   if(c.errand)return;
   if(g){if(c.goal!==g&&c.at!==g)go(c,g)}
-  else if(c.at===c.seat||c.goal===c.seat||c.at==='SRV'||c.goal==='SRV')go(c,pick())});
+  else if(c.at===c.seat||c.goal===c.seat||c.at==='SRV'||c.goal==='SRV')wander(c)});
  var keys=DATA.h.map(function(h){return h.time+'|'+h.who});
  if(handSeen===null){handSeen=keys;DATA.h.filter(function(h){return Date.now()-Date.parse(h.time)<=REPLAY}).slice(0,3).reverse().forEach(function(h){QUEUE.push(h)})}
  else{keys.forEach(function(k,i){if(handSeen.indexOf(k)<0)QUEUE.push(DATA.h[i])});handSeen=keys}
@@ -319,6 +325,7 @@ function panels(){var P=proj(),inP=function(x){return P==='all'||x===P},w=0,a=0,
  var ps=DATA.p,many=ps.length>10,vis=ps.filter(function(p){return !many||MORE||cnt[p.name]||p.name===P||Date.now()-Date.parse(p.last)<=86400000}),hid=ps.length-vis.length;
  document.getElementById('ofc-chips').innerHTML=chip('all',tx(['All projects','ทุกโปรเจกต์']),items.length,0,P==='all')+vis.map(function(p){return chip(p.id,p.name,cnt[p.name]||0,errp[p.name],p.name===P)}).join('')+
   (hid?'<button type="button" class="ofc-chip quiet" data-more="1">'+esc(tx(['Others','อื่นๆ']))+' <b>'+hid+'</b></button>':'')+(many&&MORE?'<button type="button" class="ofc-chip quiet" data-more="0">'+esc(tx(['Fewer','ย่อ']))+'</button>':'');
+ if(P!=='all'&&C.some(function(c){return c.m.classList.contains('dim')}))document.getElementById('ofc-chips').insertAdjacentHTML('beforeend','<span class="ofc-dimnote">'+esc(tx(['Faded: working for another project','จาง = ทำงานให้โปรเจกต์อื่น']))+'</span>');
  document.getElementById('ofc-stats').innerHTML=[[w,['Working','กำลังทำงาน'],['Including Uno','รวม Uno']],[items.filter(function(i){return inP(i.p)}).length,['Needs you','ต้องดู'],['Replies, approvals, reviews, errors','รอคุณตอบ อนุมัติ รีวิว หรือ error']],
   ONLINE?[a,['Free','ว่าง'],['No task now, taking a break','ยังไม่มีงาน กำลังพัก']]:[a,['Offline','ออฟไลน์'],['No Claude Code session open','ไม่มี session ของ Claude Code เปิดอยู่']]].map(function(x){return '<div class="ofc-stat"><b class="n">'+x[0]+'</b><b>'+esc(tx(x[1]))+'</b><span>'+esc(tx(x[2]))+'</span></div>'}).join('');
  var c=C.find(function(x){return x.n===SEL}),s=stateOf(c),where=c.at===c.seat?(c.uno?tx(["Uno's office",'ห้อง Uno']):tx(['at the desk','ที่โต๊ะ'])):c.errand&&c.at===c.errand.node?tx(["at "+c.errand.b.n+"'s desk",'ที่โต๊ะ '+c.errand.b.n]):c.at&&PLACE[c.at]?tx(PLACE[c.at]):tx(['walking','กำลังเดิน']);
@@ -337,15 +344,24 @@ document.getElementById('ofc-legend').innerHTML=['bash','edit','read','agent','t
 var last=performance.now();
 function step(now){var dt=Math.min(.1,(now-last)/1000),ms=Date.now();last=now;
  C.forEach(function(c){var f=0,h=PH,top,z;c.t+=dt;
+  var ox=0,oy=0;
   if(c.path.length){var p=c.path[0],ex=p[0]-c.x,ey=p[1]-c.y,d=Math.hypot(ex,ey),mv=80*dt;
-   if(d<=mv){c.x=p[0];c.y=p[1];c.path.shift();if(!c.path.length)arrive(c)}else{c.x+=ex/d*mv;c.y+=ey/d*mv}
-   f=(ey>0.01?1:3)+Math.floor(c.t*6)%2;top=c.y-PH;z=Math.round(c.y)}
+   /* someone just ahead or beside: wait up to 1.5 s, then go on so nobody gets stuck. Between two walkers
+      only the later member waits, so two people never wait for each other. */
+   var ahead=d>0&&C.some(function(o){if(o===c||o.at===o.seat||o.m.classList.contains('away'))return false;
+     if(o.path.length&&!o.wait&&o.i>c.i)return false;var qx=o.x-c.x,qy=o.y-c.y;return Math.hypot(qx,qy)<16&&(qx*ex+qy*ey)>=0});
+   if(ahead&&!(c.pass>ms)&&(c.wait||0)<1.5){c.wait=(c.wait||0)+dt;f=(ey>0.01?1:3)}
+   else{if((c.wait||0)>=1.5)c.pass=ms+1500;c.wait=0;if(d<=mv){c.x=p[0];c.y=p[1];c.path.shift();if(!c.path.length)arrive(c)}else{c.x+=ex/d*mv;c.y+=ey/d*mv}
+    f=(ey>0.01?1:3)+Math.floor(c.t*6)%2}
+   /* each person keeps 4 px to one side of the line, so two on one edge do not cover each other */
+   if(d>0){var sd=c.i%2?4:-4;ox=-ey/d*sd;oy=ex/d*sd}
+   top=c.y+oy-PH;z=Math.round(c.y)}
   else if(c.at===c.seat){h=Math.round(PH*(c.uno?.72:.75));top=c.y-h;z=c.uno?L.ceo.z-10:c.dz-1}
   else{f=c.face==='back'?3:0;top=c.y-PH;z=Math.round(c.y);
-   if(c.uno&&c.errand&&c.at===c.errand.node){if(ms>c.until){var back=ONLINE?c.seat:pick();c.errand.node=null;go(c,back);if(back!==c.seat)c.errand=null}}
-   else if(ms>c.until&&!goalOf(c))go(c,pick())}
-  c.m.style.backgroundPosition=(-f*PW)+'px '+(-c.i*PH)+'px';c.m.style.height=h+'px';c.m.style.left=(c.x-PW/2)+'px';c.m.style.top=top+'px';c.m.style.zIndex=z;
-  c.tag.style.left=c.x+'px';c.tag.style.top=(top-2)+'px'});
+   if(c.uno&&c.errand&&c.at===c.errand.node){if(ms>c.until){var back=ONLINE?c.seat:pick();c.errand.node=null;if(back){go(c,back);if(back!==c.seat)c.errand=null}else{c.errand=null;c.until=ms+2000}}}
+   else if(ms>c.until&&!goalOf(c))wander(c)}
+  c.m.style.backgroundPosition=(-f*PW)+'px '+(-c.i*PH)+'px';c.m.style.height=h+'px';c.m.style.left=(c.x+ox-PW/2)+'px';c.m.style.top=top+'px';c.m.style.zIndex=z;
+  c.tag.style.left=(c.x+ox)+'px';c.tag.style.top=(top-2)+'px'});
  requestAnimationFrame(step)}
 var sc=document.getElementById('ofc-sc'),zoom=false;
 function fit(){var w=sc.clientWidth;if(!w)return;var s=w/1024;if(!zoom){st.style.transform='scale('+s+')';return}var z=s*2.6;st.style.transform='translate('+(w/2-820*z)+'px,'+(w/2-400*z)+'px) scale('+z+')'}

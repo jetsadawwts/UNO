@@ -332,6 +332,56 @@ mod tests {
         for i in 1..MEMBERS.len() { assert!(node.contains_key(&format!("a{i}")), "a{i}"); }
     }
 
+    /// A walker's whole body (28 px wide, 50 px tall, plus 4 px each side) stays clear of furniture
+    /// that is drawn in front of it: along every plain edge, sampled every 4 px, the body must not
+    /// cover a blocked area that reaches below the feet. Occluders are skipped, because they are
+    /// drawn over anyone standing behind them, and so is the CEO's desk (a separate image).
+    #[test]
+    fn walkers_bodies_do_not_overlap_furniture_in_front_of_them() {
+        let l: serde_json::Value = serde_json::from_str(LAYOUT).unwrap();
+        let (ph, half) = (l["ph"].as_f64().unwrap(), 28.0 / 2.0 + 4.0);
+        let blocked = l["blocked"].as_object().unwrap();
+        let occ: Vec<&str> = l["occluders"].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
+        for k in &occ { assert!(blocked.contains_key(*k), "occluder {k} is not a blocked area"); }
+        let mut node: std::collections::BTreeMap<String, Pt> =
+            l["walk"]["nodes"].as_object().unwrap().iter().map(|(k, v)| (k.clone(), pt(v))).collect();
+        node.insert("U0".into(), pt(&l["uno"]));
+        for (i, d) in l["desks"].as_array().unwrap().iter().enumerate() { node.insert(format!("s{}", i + 1), pt(&d["seat"])); }
+        let polys: Vec<(&String, Vec<Pt>)> = blocked.iter()
+            .filter(|(k, _)| !occ.contains(&k.as_str()) && k.as_str() != "ceo_desk")
+            .map(|(k, v)| (k, v.as_array().unwrap().iter().map(pt).collect())).collect();
+        // the vertical spans of `poly` at column x
+        let spans = |poly: &[Pt], x: f64| {
+            let mut ys: Vec<f64> = (0..poly.len()).filter_map(|i| {
+                let (a, b) = (poly[i], poly[(i + 1) % poly.len()]);
+                ((a.0 <= x && x < b.0) || (b.0 <= x && x < a.0)).then(|| a.1 + (x - a.0) * (b.1 - a.1) / (b.0 - a.0))
+            }).collect();
+            ys.sort_by(|a, b| a.partial_cmp(b).unwrap());
+            ys.chunks(2).filter(|c| c.len() == 2).map(|c| (c[0], c[1])).collect::<Vec<_>>()
+        };
+        let mut bad = std::collections::BTreeSet::new();
+        for e in l["walk"]["edges"].as_array().unwrap() {
+            if e.get(2).is_some() { continue; }
+            let (a, b) = (e[0].as_str().unwrap(), e[1].as_str().unwrap());
+            let (p, q) = (node[a], node[b]);
+            let n = ((q.0 - p.0).hypot(q.1 - p.1) / 4.0).max(1.0) as usize;
+            for k in 0..=n {
+                let t = k as f64 / n as f64;
+                let (fx, fy) = (p.0 + (q.0 - p.0) * t, p.1 + (q.1 - p.1) * t);
+                for (name, poly) in &polys {
+                    let mut x = fx - half;
+                    while x <= fx + half {
+                        if spans(poly, x).iter().any(|&(top, bot)| top < fy && bot > fy - ph && bot > fy + 1.0) {
+                            bad.insert(format!("{a}-{b} body over {name}"));
+                        }
+                        x += 2.0;
+                    }
+                }
+            }
+        }
+        assert!(bad.is_empty(), "{bad:?}");
+    }
+
     #[test]
     fn projects_are_listed_in_picker_order_for_the_chips() {
         let (mut a, b) = (project("a<b", &[]), project("beta", &[]));
