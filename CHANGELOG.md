@@ -2,6 +2,13 @@
 
 Newest first. Each entry: what changed, why, and what to do after updating.
 
+## v0.5.42 — 2026-11-30
+**New Office floor picture** (city view, glass meeting room, no desks). Plan: `docs/proposals/2026-11-30-office-new-floor-plan.md`.
+- **`assets/office/floor.webp`** is the owner's new picture (1024 × 1024, 187 KB). Its lounge wall touched the meeting room, so nobody could enter the lounge; the wall's left end, a bookshelf and a plant were painted out with floor and a small end cap added, so the lounge is open again (see `assets/office/README.md`).
+- **`layout.json`:** the meeting room is a blocked area; routes and places were redrawn around it. Gone: the long dining table (a small table with two chairs is left), the massage chair, the foosball place and the small fridge. New: a place at the lounge entrance. The lounge wall is drawn over people behind it like the other furniture. 12 places for 12 members.
+- **Tests:** 152 Rust tests (route and body tests on the new layout; the golden page regenerated for the new layout and script); `tests/e2e_office.py` 3/3, four 30 s runs.
+- **After updating:** `cargo install --path ~/UNO/uno/tools/uno-report --force --locked`, then restart `uno-report --serve` if it runs and reload the page.
+
 ## v0.5.41 — 2026-11-30
 **Office tab: nobody walks through furniture or stands on top of someone else.** Plan: `docs/proposals/2026-11-30-office-walking-fixes-plan.md` (fix 1 changed to occluders with the owner's approval).
 - **Furniture in front of people (occluders).** Furniture painted into the floor (fridge, dining table and chairs, bar, sofa, arcade, foosball, massage chair, shelf, bean bags, the kitchen bench and the left end of the lounge wall) is listed under `occluders` in `layout.json`. The page draws a clipped copy of the floor over each one at its depth, so someone standing behind it is hidden behind it instead of drawn on top.

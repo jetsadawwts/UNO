@@ -7,7 +7,7 @@ Builds the page from the fixtures and watches the Office for 20 s (default). Fai
 - two standing people stay within 10 px of each other for 2 s or more (drawn on top of each other;
   passing someone for a moment is fine);
 - a person stands inside a red area that is not furniture drawn over people (`occluders`),
-  except at a place the walk graph puts there on purpose (server room, kitchen, massage chair);
+  except at a place the walk graph puts there on purpose (server room, kitchen);
 - the page reports a script error.
 Prints "e2e office: N/N passed".
 """

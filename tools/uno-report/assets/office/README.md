@@ -2,7 +2,7 @@
 
 Pixel art for the Office tab, embedded in the binary by `crates/adapters-web/src/office.rs`.
 
-- `floor.webp`: the office floor (1024 x 1024), generated with an AI image tool from prompts written for UNO, watermarks removed.
+- `floor.webp`: the office floor (1024 x 1024), generated with an AI image tool from prompts written for UNO, watermarks removed. Since v0.5.42 it is the picture with the city around the building and the glass meeting room, without desks. In that picture the lounge's brick wall touched the meeting room, so nobody could walk into the lounge: the wall's left end, the bookshelf and the plant were painted out with floor from the open area, and the wall now ends at a small cap beside the arcade. If the picture is replaced, check that a person 28 px wide can still walk from the open floor into the lounge.
 - `desk01..12.webp` / `chair01..12.webp`: one workstation per team member (Alpha..Mu, in order), split into the chair (drawn behind the seated person) and the desk (drawn in front).
 - `ceo-desk.webp`: the front of Uno's desk in the glass office, drawn in front of Uno.
 - `people.webp`: 13 rows (Uno, Alpha..Mu) x 7 frames (stand, walk front x2, walk back x2, sit x2), 56 x 100 px each.
