@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use crate::{agent_name, clip, is_open, member, AuditRecord, Call, Event, EventKind, HostCheck, Live, Step, Task, RECENT_KEEP};
+use crate::{agent_name, clip, is_open, member, AuditRecord, Call, Deliverable, Event, EventKind, HostCheck, Live, Step, Task, RECENT_KEEP};
 
 /// Everything the dashboard shows about one project folder in `~/UNO/data`.
 #[derive(Default)]
@@ -34,6 +34,8 @@ pub struct Project {
     pub steps: Vec<Step>,
     /// uno-report's latest server checks (`server-checks.json`), one per host.
     pub checks: Vec<HostCheck>,
+    /// Ledger items of every task that has a ledger (v0.5.39).
+    pub deliverables: Vec<Deliverable>,
 }
 
 /// Who made a guarded call (`allowed` / `blocked`): the guards write `uno` for the main thread and
@@ -54,6 +56,23 @@ impl Project {
     }
     pub fn open(&self) -> usize {
         self.tasks.iter().filter(|t| is_open(t)).count()
+    }
+
+    /// Ledger items of one task, in ledger order.
+    pub fn deliverables_of(&self, task: &str) -> Vec<&Deliverable> {
+        self.deliverables.iter().filter(|d| d.task == task).collect()
+    }
+
+    /// Ledger items of tasks still open (or with no row in `tasks.md`).
+    pub fn open_task_deliverables(&self) -> Vec<&Deliverable> {
+        self.deliverables.iter()
+            .filter(|d| self.tasks.iter().find(|t| t.id == d.task).map(is_open).unwrap_or(true))
+            .collect()
+    }
+
+    /// Items needing the owner's look (conditionally-complete or incomplete) in open tasks.
+    pub fn attention(&self) -> usize {
+        self.open_task_deliverables().into_iter().filter(|d| d.needs_attention()).count()
     }
 
     /// What the team did last: the newest logged event or heartbeat. A logged event says more,
@@ -382,5 +401,20 @@ mod tests {
     fn clip_counts_chars_not_bytes() {
         assert_eq!(clip("สวัสดีครับ", 3), "สวั…");
         assert_eq!(clip("abc", 3), "abc");
+    }
+
+    #[test]
+    fn attention_counts_open_tasks_only() {
+        let task = |id: &str, status: &str| Task { id: id.into(), title: String::new(), status: status.into() };
+        let item = |task: &str, status: &str| Deliverable { task: task.into(), id: "L1".into(), rule: "gamma-ui".into(),
+                                                          status: status.into(), reason: "no-preview".into() };
+        let p = Project {
+            tasks: vec![task("T1", "in-review"), task("T2", "done")],
+            deliverables: vec![item("T1", "conditionally-complete"), item("T1", "done"), item("T2", "incomplete"),
+                               item("T9", "incomplete")],
+            ..Default::default()
+        };
+        assert_eq!(p.attention(), 2, "T1's item and T9 (no task row) count; done task T2 does not");
+        assert_eq!(p.deliverables_of("T1").len(), 2);
     }
 }

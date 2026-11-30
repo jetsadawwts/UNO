@@ -8,7 +8,7 @@ struct Store;
 impl ProjectStore for Store {
     fn projects(&self) -> Result<Vec<ProjectFiles>, String> {
         let r = AuditRecord { event: "smoke".into(), time: "2026-01-01T00:00".into(), ..Default::default() };
-        Ok(vec![ProjectFiles { name: "alpha".into(), audit: vec![r], tasks: vec![Task { id: "T1".into(), title: "x".into(), status: "open".into() }] }])
+        Ok(vec![ProjectFiles { name: "alpha".into(), audit: vec![r], tasks: vec![Task { id: "T1".into(), title: "x".into(), status: "open".into() }], ..Default::default() }])
     }
     fn stamp(&self) -> String { "s".into() }
 }
@@ -74,7 +74,7 @@ fn records_without_full_time_do_not_panic() {
         fn projects(&self) -> Result<Vec<ProjectFiles>, String> {
             let a = AuditRecord { event: "plan-approved".into(), task: "T1".into(), ..Default::default() };
             let b = AuditRecord { event: "smoke".into(), time: "2026".into(), ..Default::default() };
-            Ok(vec![ProjectFiles { name: "alpha".into(), audit: vec![a, b], tasks: vec![] }])
+            Ok(vec![ProjectFiles { name: "alpha".into(), audit: vec![a, b], tasks: vec![], ..Default::default() }])
         }
         fn stamp(&self) -> String { String::new() }
     }

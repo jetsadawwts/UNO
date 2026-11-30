@@ -1,13 +1,16 @@
 //! Ports: what the use cases need from the outside world. Adapters implement them.
 use std::collections::BTreeMap;
 
-use domain::{AuditRecord, Task};
+use domain::{AuditRecord, Deliverable, Task};
 
 /// The raw files of one project folder, already parsed.
+#[derive(Default)]
 pub struct ProjectFiles {
     pub name: String,
     pub audit: Vec<AuditRecord>,
     pub tasks: Vec<Task>,
+    /// Ledger items of the project's tasks (`tasks/<task>/ledger.json`, v0.5.39).
+    pub deliverables: Vec<Deliverable>,
 }
 
 pub trait ProjectStore {

@@ -1,0 +1,6 @@
+{"version": 1, "task": "T2", "items": [
+  {"id": "L1", "rule": "mu-code", "status": "done", "reason": null, "evidence": ["mu-step1.md"]},
+  {"id": "L2", "rule": "gamma-ui", "status": "conditionally-complete", "reason": "no-preview", "evidence": ["gamma-build.md"]},
+  {"id": "L3", "rule": "lambda-adr", "status": "dropped", "reason": "out-of-scope", "evidence": []},
+  {"id": "L4", "rule": "theta-docs", "status": "in-progress", "reason": null, "evidence": []}
+]}

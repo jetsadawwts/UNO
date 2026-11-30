@@ -20,9 +20,9 @@ it does not depend on.
 
 | Crate | Owns | Depends on |
 |---|---|---|
-| `domain` | `Project`, `Task`, `AuditRecord`, `Event`/`EventKind`, counting rules (`Project::apply`, `finish`), agent names, `open_sessions`, `parse_time` | std only |
+| `domain` | `Project`, `Task`, `Deliverable` (ledger item: task, id, rule, status, reason), `AuditRecord`, `Event`/`EventKind`, counting rules (`Project::apply`, `finish`), agent names, `open_sessions`, `parse_time` | std only |
 | `app` | ports `ProjectStore`, `ManualSource`, `SessionProbe`, `Clock`, `ChangeFeed`; use cases `build_dashboard`, `signature`, `Watch` | `domain` |
-| `adapters-fs` | `FsStore` (project folders, `audit.log`, `tasks.md`, `heartbeat/*.json`, `office.log`, `server-checks.json`), `check_targets` / `read_checks` / `write_checks` (server checks from `project-profile.md`), `FsManual`, `manual_stamp`, parsers, `FsChangeFeed` (notify), `AuditSessions` (open sessions from audit events) | `app`, `domain`, `serde_json`, `notify` |
+| `adapters-fs` | `FsStore` (project folders, `audit.log`, `tasks.md`, `tasks/<task>/ledger.json`, `heartbeat/*.json`, `office.log`, `server-checks.json`), `check_targets` / `read_checks` / `write_checks` (server checks from `project-profile.md`), `FsManual`, `manual_stamp`, parsers, `FsChangeFeed` (notify), `AuditSessions` (open sessions from audit events) | `app`, `domain`, `serde_json`, `notify` |
 | `adapters-os` | `SystemClock` | `app` |
 | `adapters-web` | `render_page`, `PageMode`, `manual_html`, `office` (Office tab: data pane and page frame; art in `assets/office/`, people and walking in `JS`), `render_panes`, `diff_message`, charts, CSS/JS, `Server` (axum: 127.0.0.1, Host check, GET only, `/ws`) | `app`, `domain`, `pulldown-cmark`, `serde_json`, `tokio`, `axum` |
 | `adapters-file` | `write_atomic` | std only |
@@ -61,8 +61,7 @@ UNO's `trace_session.py` hook writes `session-start` / `session-end` to the proj
 ## Tests
 - `cargo test --workspace` — unit tests per crate, `tests/golden.rs` (page and `--help`
   byte-identical to v0.5.12 for the fixtures in `tests/fixtures/data`), `tests/cli.rs`.
-- Fixtures use invented names only. A golden change must be deliberate: regenerate with the
-  command in `tests/golden.rs` and review the diff.
+- Fixtures use invented names only (`alpha` and `beta` also have ledgers since v0.5.39). A golden change must be deliberate: regenerate with `UNO_GOLDEN_WRITE=1 cargo test --test golden golden_file_output_matches` (noted in `tests/golden.rs`) and review the diff.
 
 ## Server checks and walking routes (v0.5.25)
 

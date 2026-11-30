@@ -26,6 +26,12 @@ fn golden_file_output_matches() {
         .replace(concat!("dashboard v", env!("CARGO_PKG_VERSION")), "dashboard v<VERSION>");
     let got = without_picture(&got);
     let _ = std::fs::remove_file(&out);
+    // Regenerate after a deliberate change, then review the diff:
+    //   UNO_GOLDEN_WRITE=1 cargo test --test golden golden_file_output_matches
+    if std::env::var("UNO_GOLDEN_WRITE").as_deref() == Ok("1") {
+        std::fs::write(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden/report.html"), &got).unwrap();
+        return;
+    }
     assert_eq!(got, include_str!("golden/report.html"));
 }
 

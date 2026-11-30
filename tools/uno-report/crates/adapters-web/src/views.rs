@@ -1,7 +1,7 @@
 //! Dashboard sections and the whole page.
 use std::collections::BTreeMap;
 
-use domain::{is_open, Event, EventKind, Live, Project, Task, DONE, DROPPED};
+use domain::{is_open, ledger_counts, Deliverable, Event, EventKind, Live, Project, Task, DONE, DROPPED};
 
 use crate::*;
 
@@ -32,16 +32,58 @@ pub(crate) fn ev_t(e: &Event) -> String {
 
 // ---------------------------------------------------------------- sections
 
-pub(crate) fn task_table(tasks: &[&Task]) -> String {
-    let mut out = format!("<table><thead><tr><th>{}</th><th>{}</th><th>{}</th></tr></thead><tbody>",
-                          t("Task ID", "รหัส"), t("Status", "สถานะ"), t("Description", "รายละเอียดงาน"));
+pub(crate) fn task_table(tasks: &[&Task], p: &Project) -> String {
+    let mut out = format!("<table><thead><tr><th>{}</th><th>{}</th><th>{}</th><th>{}</th></tr></thead><tbody>",
+                          t("Task ID", "รหัส"), t("Status", "สถานะ"), t("Description", "รายละเอียดงาน"),
+                          t("Deliverables", "งานย่อย"));
     if tasks.is_empty() {
-        out += &format!("<tr><td colspan=\"3\" class=\"muted\">{}</td></tr>", t("No items", "ไม่มีรายการ"));
+        out += &format!("<tr><td colspan=\"4\" class=\"muted\">{}</td></tr>", t("No items", "ไม่มีรายการ"));
     }
     for task in tasks {
         let (en, th) = status_names(&task.status);
-        out += &format!("<tr><td>{}</td><td><span class=\"pill s-{}\">{}</span></td><td>{}</td></tr>",
-                        esc(&task.id), esc(&task.status), t(&en, &th), esc(&short(&task.title, 160)));
+        out += &format!("<tr><td>{}</td><td><span class=\"pill s-{}\">{}</span></td><td>{}</td><td>{}</td></tr>",
+                        esc(&task.id), esc(&task.status), t(&en, &th), esc(&short(&task.title, 160)),
+                        ledger_cell(&p.deliverables_of(&task.id)));
+    }
+    out + "</tbody></table>"
+}
+
+/// `5/7 done · 1 no preview to check · 1 dropped`; empty for a task without a ledger (v0.5.39).
+pub(crate) fn ledger_cell(items: &[&Deliverable]) -> String {
+    if items.is_empty() {
+        return String::new();
+    }
+    let (done, total, rest) = ledger_counts(items);
+    let mut en = format!("{done}/{total} done");
+    let mut th = format!("เสร็จ {done}/{total}");
+    for (key, n) in rest {
+        let (ren, rth) = match key.as_str() {
+            "dropped" | "open" | "in-progress" | "conditionally-complete" | "incomplete" => {
+                let (a, b, _) = deliverable_status(&key);
+                (a.to_lowercase(), b)
+            }
+            other => reason_names(other),
+        };
+        en += &format!(" · {ren}: {n}");
+        th += &format!(" · {rth} {n}");
+    }
+    t(&en, &th)
+}
+
+/// Items not done or dropped in open tasks: what the owner should look at (v0.5.39).
+pub(crate) fn open_deliverables(p: &Project) -> String {
+    let items: Vec<&Deliverable> = p.open_task_deliverables().into_iter().filter(|d| d.is_open()).collect();
+    if items.is_empty() {
+        return String::new();
+    }
+    let mut out = format!("<h2>{}{}</h2><table><thead><tr><th>{}</th><th>{}</th><th>{}</th><th>{}</th><th>{}</th></tr></thead><tbody>",
+                          icon("list"), t("Open deliverables", "งานย่อยที่ยังไม่เสร็จ"),
+                          t("Task ID", "รหัส"), t("Member", "สมาชิก"), t("Rule", "กฎ"), t("Status", "สถานะ"), t("Reason", "เหตุผล"));
+    for d in items {
+        let (en, th, class) = deliverable_status(&d.status);
+        let (ren, rth) = reason_names(&d.reason);
+        out += &format!("<tr><td>{}</td><td>{}</td><td>{}</td><td><span class=\"pill s-{class}\">{}</span></td><td>{}</td></tr>",
+                        esc(&d.task), esc(&d.member()), esc(&d.rule), t(&en, &th), t(&ren, &rth));
     }
     out + "</tbody></table>"
 }
@@ -68,6 +110,11 @@ pub(crate) fn tiles_for(projects: &[&Project], show_count: bool) -> String {
                  ("Performed by Epsilon".into(), "ดำเนินการโดย Epsilon".into()));
     out += &tile("ban", ("Blocked actions", "การดำเนินการที่ถูกระงับ"), sum(&|p| p.blocked_total()),
                  (format!("{asked} owner confirmations requested"), format!("ขอการยืนยันจากผู้ดูแล {asked} ครั้ง")));
+    let ledgers = sum(&|p| p.open_task_deliverables().len());
+    if ledgers > 0 {
+        out += &tile("list", ("Deliverables to look at", "งานย่อยที่ต้องดู"), sum(&|p| p.attention()),
+                     ("Partly or not done, in open tasks".into(), "เสร็จบางส่วนหรือไม่เสร็จ ในงานที่ยังไม่ปิด".into()));
+    }
     out + "</section>"
 }
 
@@ -186,7 +233,8 @@ pub(crate) fn project_view(p: &Project, sessions_known: bool) -> String {
     out += &activity_panel(&[p], sessions_known);
     let open: Vec<&Task> = p.tasks.iter().filter(|t| is_open(t)).collect();
     out += &format!("<h2>{}{}</h2>", icon("list"), t("Tasks in progress", "งานที่อยู่ระหว่างดำเนินการ"));
-    out += &task_table(&open);
+    out += &task_table(&open, p);
+    out += &open_deliverables(p);
 
     let tasks: Vec<&Task> = p.tasks.iter().collect();
     let status: Vec<(String, String, usize, &'static str)> = sorted(status_map(&tasks)).into_iter()
@@ -208,7 +256,7 @@ pub(crate) fn project_view(p: &Project, sessions_known: bool) -> String {
 
     let all: Vec<&Task> = p.tasks.iter().collect();
     out += &format!("<details><summary>{}</summary>{}</details>",
-                    t(&format!("All tasks ({})", all.len()), &format!("งานทั้งหมด ({} รายการ)", all.len())), task_table(&all));
+                    t(&format!("All tasks ({})", all.len()), &format!("งานทั้งหมด ({} รายการ)", all.len())), task_table(&all, p));
     out
 }
 
@@ -322,3 +370,50 @@ pub fn render_page(d: &app::Dashboard, m: &app::ports::ManualText, data_label: &
     page
 }
 
+
+#[cfg(test)]
+mod ledger_tests {
+    use super::*;
+
+    fn d(task: &str, rule: &str, status: &str, reason: &str) -> Deliverable {
+        Deliverable { task: task.into(), id: "L1".into(), rule: rule.into(), status: status.into(), reason: reason.into() }
+    }
+
+    #[test]
+    fn rule_names_cover_the_redesign_rules() {
+        for code in ["lead-one-command", "lead-read-only", "member-scope", "preview-shell", "browser-host", "danger"] {
+            let (en, th) = rule_names(code);
+            assert_ne!(en, code, "{code} has no English name");
+            assert_ne!(th, code, "{code} has no Thai name");
+        }
+    }
+
+    #[test]
+    fn ledger_cell_counts_and_translates() {
+        let items = [d("T1", "mu-code", "done", ""), d("T1", "gamma-ui", "conditionally-complete", "no-preview"),
+                     d("T1", "lambda-adr", "dropped", "out-of-scope")];
+        let refs: Vec<&Deliverable> = items.iter().collect();
+        let cell = ledger_cell(&refs);
+        assert!(cell.contains("1/3 done · no preview to check: 1 · dropped: 1"), "{cell}");
+        assert!(cell.contains("เสร็จ 1/3 · ไม่มี preview ให้ตรวจ 1 · ตัดออก 1"), "{cell}");
+        assert_eq!(ledger_cell(&[]), "", "no ledger, empty cell");
+    }
+
+    #[test]
+    fn open_deliverables_lists_only_open_items_of_open_tasks() {
+        let p = Project {
+            tasks: vec![Task { id: "T1".into(), title: "a".into(), status: "in-review".into() },
+                        Task { id: "T2".into(), title: "b".into(), status: "done".into() }],
+            deliverables: vec![d("T1", "gamma-ui", "conditionally-complete", "no-preview"), d("T1", "mu-code", "done", ""),
+                               d("T2", "theta-docs", "incomplete", "login-needed")],
+            ..Default::default()
+        };
+        let html = open_deliverables(&p);
+        assert!(html.contains(">Gamma<") && html.contains("no preview to check") && html.contains("s-blocked"), "{html}");
+        assert!(!html.contains("mu-code") && !html.contains("theta-docs"), "done items and done tasks stay out");
+        assert_eq!(open_deliverables(&Project::default()), "", "no ledger, no section");
+        let tiles = tiles_for(&[&p], false);
+        assert!(tiles.contains("Deliverables to look at") && tiles.contains("<div class=\"num\">1</div><span class=\"badge\"><svg class='ic' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M9 6h11"));
+        assert!(!tiles_for(&[&Project::default()], false).contains("Deliverables to look at"), "no tile without ledgers");
+    }
+}

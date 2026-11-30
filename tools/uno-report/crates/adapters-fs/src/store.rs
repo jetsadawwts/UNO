@@ -41,7 +41,11 @@ impl ProjectStore for FsStore {
             records.extend(parse_audit(&read(&dir.join("office.log"))).into_iter().filter(|r| r.action == "office"));
             // Latest server checks written by `uno-report --serve`.
             records.extend(parse_audit(&read(&dir.join(crate::CHECKS_FILE))).into_iter().filter(|r| r.action == "server-check"));
-            out.push(ProjectFiles { name, audit: records, tasks: parse_tasks(&read(&tasks)) });
+            // Ledgers of UNO's tasks (v0.5.39): deliverables and their status.
+            let deliverables = crate::ledger_files(&dir).into_iter()
+                .flat_map(|(task, f)| crate::parse_ledger(&read(&f), &task))
+                .collect();
+            out.push(ProjectFiles { name, audit: records, tasks: parse_tasks(&read(&tasks)), deliverables });
         }
         Ok(out)
     }
@@ -55,6 +59,9 @@ impl ProjectStore for FsStore {
             sig += &file_stamp(&d.join(crate::CHECKS_FILE));
             for beat in beat_files(&d) {
                 sig += &file_stamp(&beat);
+            }
+            for (_, ledger) in crate::ledger_files(&d) {
+                sig += &file_stamp(&ledger);
             }
         }
         sig
@@ -117,6 +124,21 @@ mod tests {
         let actions: Vec<_> = files[0].audit.iter().map(|a| a.action.as_str()).collect();
         assert_eq!(actions, ["session-start", "heartbeat"]);
         assert_eq!(crate::sessions_at(&r, domain::parse_time("2026-01-02T04:00:00+00:00").unwrap()).get("p"), Some(&1));
+        let _ = fs::remove_dir_all(&r);
+    }
+
+    #[test]
+    fn ledgers_are_read_and_change_the_stamp() {
+        let r = root("ledger");
+        let store = FsStore { root: r.clone() };
+        let before = store.stamp();
+        fs::create_dir_all(r.join("p/tasks/T4")).unwrap();
+        fs::write(r.join("p/tasks/T4/ledger.json"),
+                  r#"{"items":[{"id":"L1","rule":"theta-docs","status":"incomplete","reason":"login-needed"}]}"#).unwrap();
+        assert_ne!(store.stamp(), before, "a new ledger changes the signature");
+        let files = store.projects().unwrap();
+        assert_eq!(files[0].deliverables.len(), 1);
+        assert_eq!((files[0].deliverables[0].task.as_str(), files[0].deliverables[0].reason.as_str()), ("T4", "login-needed"));
         let _ = fs::remove_dir_all(&r);
     }
 

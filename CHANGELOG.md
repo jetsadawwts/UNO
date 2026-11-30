@@ -2,6 +2,16 @@
 
 Newest first. Each entry: what changed, why, and what to do after updating.
 
+## v0.5.39 — 2026-11-30
+**uno-report follows the flow redesign.** Plan: `docs/proposals/2026-11-30-uno-report-flow-redesign-plan.md`.
+- **Hook rule names** in English and Thai for the rules added since v0.5.28: `lead-one-command`, `lead-read-only`, `member-scope`, `preview-shell`, `danger`, and `browser-host`. The old `browser` entry never matched what the hook writes.
+- **The ledger on the dashboard.** uno-report now reads `tasks/<task-id>/ledger.json` (id, rule, status and reason only; evidence is not read). A ledger change refreshes `--serve`.
+  - Task tables get a **Deliverables** column, e.g. `1/4 done · no preview to check: 1 · dropped: 1`.
+  - The project view lists **Open deliverables**: member, rule, status, and the reason in words.
+  - A tile **Deliverables to look at** counts partly or not done items in open tasks. It is shown only when a project has ledgers.
+- **Tests:** 151 Rust tests (+11), including ledger parsing, the signature, rule names and the views. The golden page was regenerated deliberately for the new fixture ledgers, and `tests/golden.rs` now documents how to regenerate it (`UNO_GOLDEN_WRITE=1`).
+- **After updating:** `cargo install --path ~/UNO/uno/tools/uno-report --force --locked`, then restart `uno-report --serve` if it runs.
+
 ## v0.5.38 — 2026-11-30
 **Fixes from the phase 5 runs** (every H criterion passed; owner chose to fix these before sign-off). Plan: `docs/proposals/2026-11-30-phase-5-findings-fixes-plan.md`.
 - **`route.py`:** a `BEFORE:` line no longer makes a "UI design" section count as filled, so a plan whose UI design is `none` no longer routes to Gamma.

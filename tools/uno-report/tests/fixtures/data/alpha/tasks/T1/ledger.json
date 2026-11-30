@@ -1,0 +1,4 @@
+{"version": 1, "task": "T1", "items": [
+  {"id": "L1", "rule": "mu-code", "status": "done", "reason": null, "evidence": ["mu-step1.md"]},
+  {"id": "L2", "rule": "delta-tests", "status": "conditionally-complete", "reason": "no-browser", "evidence": ["delta-verify.md"]}
+]}

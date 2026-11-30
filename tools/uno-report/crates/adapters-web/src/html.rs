@@ -102,6 +102,36 @@ pub(crate) fn status_color(code: &str) -> &'static str {
     }
 }
 
+/// Ledger item status → (English, Thai) and the pill class it uses (v0.5.39).
+pub(crate) fn deliverable_status(code: &str) -> (String, String, &'static str) {
+    let (en, th, class) = match code {
+        "done" => ("Done", "เสร็จ", "done"),
+        "dropped" => ("Dropped", "ตัดออก", "dropped"),
+        "conditionally-complete" => ("Partly done", "เสร็จบางส่วน", "blocked"),
+        "incomplete" => ("Not done", "ไม่เสร็จ", "blocked"),
+        "in-progress" => ("In progress", "กำลังทำ", "in-progress"),
+        "open" => ("Not started", "ยังไม่เริ่ม", "ready"),
+        other => (other, other, "ready"),
+    };
+    (en.to_string(), th.to_string(), class)
+}
+
+/// Ledger reason code → (English, Thai): why an item is not done (v0.5.39).
+pub(crate) fn reason_names(code: &str) -> (String, String) {
+    let (en, th) = match code {
+        "no-preview" => ("no preview to check", "ไม่มี preview ให้ตรวจ"),
+        "no-browser" => ("no browser for screenshots", "ไม่มี browser สำหรับจับภาพ"),
+        "login-needed" => ("needs the owner to sign in", "ต้องให้เจ้าของล็อกอิน"),
+        "owner-skipped" => ("the owner said no", "เจ้าของปฏิเสธ"),
+        "blocked-by-zone" => ("blocked by a hook", "ถูก hook บล็อก"),
+        "out-of-scope" => ("not needed in the plan", "แผนระบุว่าไม่ต้องทำ"),
+        "other" => ("other reason", "เหตุผลอื่น"),
+        "" => ("", ""),
+        other => (other, other),
+    };
+    (en.to_string(), th.to_string())
+}
+
 /// Task status code → (English, Thai).
 pub(crate) fn status_names(code: &str) -> (String, String) {
     let (en, th) = match code {
@@ -127,9 +157,14 @@ pub(crate) fn rule_names(code: &str) -> (String, String) {
         "self-approval" => ("Self-approval attempt", "อนุมัติแผนด้วยตนเอง"),
         "secrets" => ("Secret file access (guard_secrets)", "อ่านไฟล์ข้อมูลลับ (guard_secrets)"),
         "infra" => ("Infrastructure (guard_infra)", "ระบบโครงสร้างพื้นฐาน (guard_infra)"),
-        "browser" => ("Out-of-scope site (guard_browser)", "เว็บนอกขอบเขต (guard_browser)"),
+        "browser-host" | "browser" => ("Out-of-scope site (guard_browser)", "เว็บนอกขอบเขต (guard_browser)"),
         "forbidden" => ("Forbidden zone (guard_zones)", "เขตห้ามแก้ไข (guard_zones)"),
         "lead-delegates" => ("Uno must delegate code (guard_zones)", "Uno ต้องส่งงานโค้ดให้ทีม (guard_zones)"),
+        "lead-one-command" => ("Uno chained commands (guard_lead_bash)", "Uno ต่อหลายคำสั่งในครั้งเดียว (guard_lead_bash)"),
+        "lead-read-only" => ("Uno ran a non-read command (guard_lead_bash)", "Uno รันคำสั่งที่ไม่ใช่การอ่าน (guard_lead_bash)"),
+        "member-scope" => ("Member wrote outside its scope (guard_zones)", "สมาชิกเขียนไฟล์นอกขอบเขต (guard_zones)"),
+        "preview-shell" => ("Server started from the shell (guard_danger)", "เปิด server ด้วย shell (guard_danger)"),
+        "danger" => ("Asked the owner first (guard_danger)", "ถามเจ้าของก่อนรัน (guard_danger)"),
         other => (other, other),
     };
     (en.to_string(), th.to_string())
