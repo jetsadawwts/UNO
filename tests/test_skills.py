@@ -176,6 +176,13 @@ def case_refusal_is_final_and_preview_by_start():
     assert "Delta starts it with the profile's `Run` command" not in t
 
 
+def case_handover_report_checked():
+    """v0.5.38: the handover step names mu-handover.md; Alpha's Done log format is not restated in the brief."""
+    t = text(WORK)
+    assert "`.uno/evidence/<task-id>/mu-handover.md` must exist" in t
+    assert "do not restate the format in the brief" in t
+
+
 def case_uno_bash_read_only_named():
     t = text(WORK)
     assert "**Your Bash is read-only**" in t and "never `git -C`" in t and ".uno/member-scopes.json" in t

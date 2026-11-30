@@ -169,8 +169,14 @@ def case_run_report_on_a_synthetic_task():
                   "evidence": []}]
         (tasks / "ledger.json").write_text(json.dumps({"version": 1, "task": "T1", "items": items}))
         (ev / "pr.md").write_text("| L1 | done |\n| L2 | conditionally-complete — no-preview |\n")
-        (t / ".uno" / "audit.log").write_text(json.dumps({"session": "s", "tool": "Agent", "name": "core:ui-designer",
-                                                           "description": "SECRET-PROMPT", "action": "called"}) + "\n")
+        from datetime import datetime as _dt, timezone as _tz
+        now = _dt.now(_tz.utc).isoformat()
+        old = "2020-01-01T00:00:00+00:00"   # another task, long before this one: outside the window
+        (t / ".uno" / "audit.log").write_text(
+            json.dumps({"time": now, "session": "s", "tool": "Agent", "name": "core:ui-designer",
+                        "description": "SECRET-PROMPT", "action": "called"}) + "\n" +
+            json.dumps({"time": old, "name": "uno", "action": "blocked", "rule": "secrets"}) + "\n" +
+            json.dumps({"time": old, "tool": "Agent", "name": "core:developer", "action": "called"}) + "\n")
 
         def report():
             r = subprocess.run([sys.executable, str(ROOT / "scripts" / "acceptance_report.py"), "--project", tmp,
@@ -181,6 +187,13 @@ def case_run_report_on_a_synthetic_task():
         assert rc == 0, out
         assert "| H4 | Screens are captured | pass |" in out and "| H6 |" in out and "L2 conditionally-complete" in out
         assert "SECRET-PROMPT" not in out and tmp not in out, "report leaks text or paths"
+        assert "| total member calls | 1 |" in out and "secrets" not in out, "events outside the task window counted"
+        (t / ".uno" / "plans").mkdir(exist_ok=True)
+        (t / ".uno" / "plans" / "T1.md").write_text("# Plan\nApproved-by: owner %s via prompt sha256:x\n"
+                                                    % _dt.fromtimestamp(_dt.now(_tz.utc).timestamp() - 120, _tz.utc).strftime("%Y-%m-%dT%H:%M+00:00"))
+        rc, out = report()
+        assert "| last approval to handover (wall clock) | unknown |" not in out, "no end time without mu-handover.md"
+        assert "Window:" in out and "Reports not saved in the evidence folder: none" in out, out
         (ev / "pr.md").write_text("| L1 | done |\n| L2 | conditionally-complete |\n")   # reason not in the PR
         rc, out = report()
         assert rc == 1 and "| H6 | No browser or preview: documented fallback | fail |" in out, out
@@ -189,12 +202,14 @@ def case_run_report_on_a_synthetic_task():
         items[0]["evidence"] = ["missing.md"]
         (tasks / "ledger.json").write_text(json.dumps({"version": 1, "task": "T1", "items": items}))
         with open(t / ".uno" / "audit.log", "a") as fh:
-            fh.write(json.dumps({"name": "uno", "file": "src/app.py", "action": "allowed"}) + "\n")
+            fh.write(json.dumps({"time": now, "name": "uno", "file": "src/app.py", "action": "allowed"}) + "\n")
+            fh.write(json.dumps({"time": now, "tool": "Agent", "name": "core:security-reviewer", "action": "called"}) + "\n")
         rc, out = report()
         assert rc == 1 and "| H6 | No browser or preview: documented fallback | fail |" in out, out
         (ev / "raw" / "home-after-1280.png").write_bytes(b"edited")
         rc, out = report()
         assert "| H4 | Screens are captured | fail |" in out, out
+        assert "Reports not saved in the evidence folder: security-reviewer" in out, out
         assert "| H9 | Every deliverable has a verifiable status | fail |" in out and "| H5b | Uno only orchestrates | fail |" in out, out
 
 

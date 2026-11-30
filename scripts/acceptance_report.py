@@ -19,7 +19,7 @@ import re
 import subprocess
 import sys
 from collections import Counter
-from datetime import datetime
+from datetime import datetime, timezone
 from fnmatch import fnmatch
 from pathlib import Path
 
@@ -28,6 +28,7 @@ DOC_CHECK = ROOT / "plugins" / "core" / "scripts" / "doc_check.py"
 LEAD_FILES = (".uno/**", "CLAUDE.md", ".claude/settings.local.json", "docs/intent.md", "docs/spec.md",
               "docs/refactor/**")
 FALLBACK = {"no-preview", "no-browser", "login-needed"}
+LEAD_IN = 300  # seconds before the first file: Alpha and Mu setup run before any task file exists
 IDLE = 600  # seconds: a longer gap between audit events counts as waiting, not work
 
 
@@ -107,6 +108,38 @@ def h9(project, task, ledger, pr):
     return ("fail", "; ".join(bad)) if bad else ("pass", f"{n} items ({summary}), all verifiable and in pr.md")
 
 
+PREFIX = {"developer": "mu", "test-writer": "delta", "ui-designer": "gamma", "doc-writer": "theta",
+          "architect": "lambda", "security-reviewer": "epsilon", "release-manager": "pr", "codebase-explorer": "beta",
+          "devops-engineer": "iota", "data-engineer": "kappa", "incident-scribe": "eta"}
+
+
+def task_window(project, task):
+    """(start, end) in epoch seconds: the oldest and newest file of the task, plus 2 min for Alpha (v0.5.38)."""
+    times = []
+    for d in (project / ".uno" / "tasks" / task, project / ".uno" / "evidence" / task):
+        if d.is_dir():
+            times += [f.stat().st_mtime for f in d.rglob("*") if f.is_file()]
+    return (min(times), max(times) + 120) if times else (None, None)
+
+
+def stamp(e):
+    try:
+        return datetime.fromisoformat(str(e.get("time", "")).replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
+
+
+def reports_gap(project, task, events):
+    """Members called in the window whose report is not in the evidence folder (v0.5.38)."""
+    ev = project / ".uno" / "evidence" / task
+    names = {f.name for f in ev.glob("*")} if ev.is_dir() else set()
+    called = {e.get("name", "").split(":")[-1] for e in events if e.get("tool") in ("Agent", "Task")}
+    missing = sorted(m for m in called if m in PREFIX and not any(n.startswith(PREFIX[m]) for n in names))
+    if "pr.md" in names and "developer" in called and "mu-handover.md" not in names:
+        missing.append("developer handover (mu-handover.md)")
+    return missing
+
+
 def audit(project, sessions):
     out = []
     try:
@@ -157,10 +190,12 @@ def metrics(project, task, events, ledger):
     approved = re.findall(r"^Approved-by: \S+ (\S+)", plan, re.M)
     hand = project / ".uno" / "evidence" / task / "mu-handover.md"
     elapsed = active = "unknown"
-    if approved and hand.is_file():
+    _, w_end = task_window(project, task)
+    end = hand.stat().st_mtime if hand.is_file() else (w_end - 120 if w_end else None)
+    if approved and end:
         try:
             t0 = datetime.fromisoformat(approved[-1].replace("Z", "+00:00")).timestamp()
-            t1 = hand.stat().st_mtime
+            t1 = end
             if t1 >= t0:
                 elapsed = f"{(t1 - t0) / 60:.0f} min"
                 active = f"{active_minutes(events, t0, t1):.0f} min"
@@ -195,8 +230,9 @@ def main(argv=None):
         pr = (project / ".uno" / "evidence" / a.task / "pr.md").read_text(encoding="utf-8")
     except OSError:
         pr = ""
-    sessions = None  # the whole log: a task may span sessions
-    events = audit(project, sessions)
+    start, end = task_window(project, a.task)
+    events = [e for e in audit(project, None)
+              if start is not None and (stamp(e) or 0) >= start - LEAD_IN and (stamp(e) or 0) <= end]
     rows = [("H3", "No member calls another member", *h3(events)),
             ("H4", "Screens are captured", *h4(project, a.task)),
             ("H5", "Valid HTML user guide", *h5(project, ledger)),
@@ -204,9 +240,16 @@ def main(argv=None):
             ("H9", "Every deliverable has a verifiable status", *h9(project, a.task, ledger, pr)),
             ("H5b", "Uno only orchestrates", *h5b(events))]
     print(f"# Acceptance run report: {a.task}\n")
+    if start is not None:
+        fmt = "%Y-%m-%d %H:%M"
+        print(f"Window: {datetime.fromtimestamp(start, timezone.utc).strftime(fmt)} to "
+              f"{datetime.fromtimestamp(end, timezone.utc).strftime(fmt)} UTC (the task's own files); "
+              f"{len(events)} audit events in it.\n")
     print("| # | Criterion | Result | Evidence |\n|---|---|---|---|")
     for rid, name, res, ev in rows:
         print(f"| {rid} | {name} | {res} | {ev} |")
+    gap = reports_gap(project, a.task, events)
+    print(f"\nReports not saved in the evidence folder: {', '.join(gap) if gap else 'none'}")
     print("\n## Metrics\n\n| Measure | Value |\n|---|---|")
     for k, v in metrics(project, a.task, events, ledger):
         print(f"| {k} | {v} |")

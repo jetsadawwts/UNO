@@ -2,6 +2,18 @@
 
 Newest first. Each entry: what changed, why, and what to do after updating.
 
+## v0.5.38 — 2026-11-30
+**Fixes from the phase 5 runs** (every H criterion passed; owner chose to fix these before sign-off). Plan: `docs/proposals/2026-11-30-phase-5-findings-fixes-plan.md`.
+- **`route.py`:** a `BEFORE:` line no longer makes a "UI design" section count as filled, so a plan whose UI design is `none` no longer routes to Gamma.
+- **Preview `Run` must be in backticks:** `doc_capture.py --start` runs only a backticked command; free text or `none` → `no-preview` with "put the exact command in backticks". `guard_danger` matches only the backticked command too.
+- **`guard_lead_bash`:** Uno may run `git branch --contains/--no-contains/--merged/--no-merged/--points-at <commit>` (read-only). Creating, renaming and deleting branches stay blocked.
+- **Handover report:** `/core:work` §8 checks that `mu-handover.md` exists after Mu's handover, and saves it otherwise (`saved by Uno:`).
+- **Done log format** stated in Alpha's backlog mode: newest entry first, 7-character commit ids. Uno's brief no longer restates it.
+- **Theta dates a document** (`As of <date>`) and never types the app's version number; it says where the app shows it.
+- **`acceptance_report.py`** counts only audit events inside the task's window (its own files, 5 minutes before the first one and 2 after the last one) and prints the window. It takes the end time from the last file when `mu-handover.md` is missing, and lists members whose report is not in the evidence folder. Run 3 recounted: 10 member calls, 0 blocks, 6 minutes.
+- **Tests:** hooks 409, route 39, capture 23, agents 19, skills 20, acceptance 9.
+- **After updating:** update `core@uno` and restart sessions. In each project profile, make sure `## Preview` → `Run` is the exact command in backticks, or `none`.
+
 ## v0.5.37 — 2026-11-30
 **Preview control, and a refusal is final.** Plan: `docs/proposals/2026-11-30-preview-and-refusal-fixes-plan.md` (decision D1: A). Found in phase 5 run 2:
 - members started the preview server themselves;

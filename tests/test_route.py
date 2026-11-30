@@ -731,6 +731,21 @@ def case_route_dropped_items_are_not_raised_again():
     assert "lambda-adr" in {d["rule"] for d in out["dispatch"]}, out
 
 
+def case_route_before_line_is_not_design():
+    """v0.5.38: a UI design section with only none + BEFORE: none is empty; with design text it is filled."""
+    import tempfile as _t
+    sys.path.insert(0, str(ROOT / "plugins" / "core" / "scripts"))
+    import route
+    with _t.TemporaryDirectory() as tmp:
+        p = Path(tmp, "plan.md")
+        p.write_text("# Plan\n## UI design (Gamma)\nnone: no screen changes.\nBEFORE: none: no UI change.\n## Steps\n1. x\n")
+        filled, _ = route.read_plan(p)
+        assert not any(n.startswith("UI design") for n in filled), filled
+        p.write_text("# Plan\n## UI design (Gamma)\n- Intent: match\nBEFORE: home-before-1280.png\n## Steps\n1. x\n")
+        filled, _ = route.read_plan(p)
+        assert any(n.startswith("UI design") for n in filled), filled
+
+
 CASES = [(n[5:], f) for n, f in sorted(globals().items()) if n.startswith("case_")]
 
 

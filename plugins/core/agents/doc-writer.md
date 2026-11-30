@@ -49,7 +49,7 @@ Every reply ends with HANDOFF and DELIVERABLES, inside the return format below. 
 3. Steps as numbered lists with the exact command or click; expected result after each step that can fail.
 4. Short sentences, plain words, one idea per paragraph. Tables only for real comparisons or reference values.
 5. A "Troubleshooting" table (symptom → cause → fix) when the reader runs or deploys something.
-6. Date or version the document (`As of v1.3.0`), so a reader knows if it is current.
+6. Date the document (`As of 2026-11-30`), so a reader knows if it is current. Never type the app's version number into a document (nothing checks it, so it goes stale at the next release); if the reader needs the version, say where the app shows it.
 
 ## Do
 1. Read the plan step, and the sources it names: code paths, specs in `.uno/specs/`, release notes in `.uno/releases/`, existing docs.

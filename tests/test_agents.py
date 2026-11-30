@@ -243,6 +243,13 @@ def case_epsilon_verdict_is_defined():
     assert "never by judgement" in t
 
 
+def case_done_log_format_and_theta_dates():
+    """v0.5.38: Alpha's Done log format is stated; Theta dates documents and types no version."""
+    assert "**newest entry first**" in text("intake-triager") and "7 characters" in text("intake-triager")
+    t = text("doc-writer")
+    assert "As of v1.3.0" not in t and "Never type the app's version number" in t and "As of 2026-11-30" in t
+
+
 def case_mu_setup_no_worktree():
     """v0.5.33: Mu branches in the project folder, checks it is clean, never stashes."""
     setup = section(text("developer"), "Setup mode") or ""

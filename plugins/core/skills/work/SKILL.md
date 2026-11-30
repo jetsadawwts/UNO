@@ -84,7 +84,7 @@ Never edit `ledger.json` by hand and never mark an item `done` that the member d
 - `.uno/zones` and `.uno/tasks.md` exist. Missing → the project is not onboarded; tell the user to run `/core:onboard`.
 - Read `version` in `<plugin>/.claude-plugin/plugin.json` and write it into the plan as `UNO release:`. Run UNO's scripts only from the installed plugin, never from another folder (such as the UNO source tree). If a script, mode or rule the task needs is missing from the installed plugin, stop and ask the owner to update `core@uno` and restart.
 - Read the project's registry entry (`tier`, `autonomy`), `CLAUDE.md`, the header of `.uno/project-profile.md` (`Tier`, `Review`) and the **last 5 entries** of the Done log in `.uno/tasks.md` plus any task in `depends_on`. Do not read `.uno/audit.log` or the whole history; it is for retro and benchmarks.
-- Tasks in `in-review`: check each with `gh pr view <n> --json state,mergeCommit` (read-only; skip if `gh` does not work). Merged → Alpha (`backlog`) with the PR number, the merge commit and the plan's `Approved-by:` line, so it sets the row to `done` and writes the Done log entry.
+- Tasks in `in-review`: check each with `gh pr view <n> --json state,mergeCommit` (read-only; skip if `gh` does not work). Merged → Alpha (`backlog`) with the PR number, the merge commit and the plan's `Approved-by:` line, so it sets the row to `done` and writes the Done log entry in its own format (Alpha's backlog mode; do not restate the format in the brief).
 - The task is in `.uno/tasks.md` with status `ready` or `in-progress`. A request that is not in the backlog: Alpha (`intake-triager`) adds it as a `proposed` row; stop until a human marks it `ready`.
 - The task's level is allowed: L1 → only a plan and a PR the human reviews; never merge. `sensitive` tier caps at L2 and never auto-merges; `internal` and `open` may reach L3.
 
@@ -194,7 +194,7 @@ Run `route.py c4 --base <base sha> --task <task-id>`. Exit `1`: brief the member
 ## 8. Hand over
 
 1. Zeta (`mode: pr`) with the plan, branch and base, `ledger.py show --task <task-id>` output, the C4 result, Delta's verify report, Lambda's and Epsilon's verdicts, Gamma's BEFORE/AFTER names, Theta's documents and any NEEDS HUMAN DECISION items. Zeta writes `.uno/evidence/<task-id>/pr-title.txt` and `pr.md` and picks the review label (the 10 conditions are in Zeta's instructions).
-2. Mu (`mode: handover`) pushes the branch and opens the **draft** PR with Zeta's files, or returns the compare link when `gh` does not work. Never `gh pr ready`, `gh pr merge` or approve; settings deny them.
+2. Mu (`mode: handover`) pushes the branch and opens the **draft** PR with Zeta's files, or returns the compare link when `gh` does not work. Never `gh pr ready`, `gh pr merge` or approve; settings deny them. When Mu returns, run the evidence check: `.uno/evidence/<task-id>/mu-handover.md` must exist (save Mu's returned report under that name if it does not, with the `saved by Uno:` line).
 3. Alpha (`mode: backlog`): status `in-review`, branch, PR link (or compare link).
 4. Your final report: PR link, label and which conditions apply, what the owner should read first, the ledger summary (items done, and any not done with the reason).
 

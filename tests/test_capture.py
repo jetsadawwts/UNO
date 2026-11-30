@@ -367,6 +367,20 @@ def case_start_refused_without_a_run_command():
         assert rc == 1 and "REASON: no-preview" in out and "Run: none" in out, out
 
 
+def case_start_refuses_free_text_run():
+    """v0.5.38: a Run line without backticks is never run as a command."""
+    try:
+        import playwright  # noqa: F401
+    except Exception:
+        raise Skip()
+    with tempfile.TemporaryDirectory() as tmp:
+        port = free_port()
+        site_project(tmp, port, "touch ran-it")   # free text: must not run
+        rc, out = run(tmp, "--task", "T1", "--shot", "a=/", "--start")
+        assert rc == 1 and "in backticks" in out, out
+        assert not Path(tmp, "ran-it").exists(), "free text was run as a command"
+
+
 def case_start_gives_up_when_run_never_answers():
     try:
         import playwright  # noqa: F401
@@ -384,7 +398,8 @@ def case_run_command_parsing():
         project(tmp)
         prof = Path(tmp, ".uno", "project-profile.md")
         for line, want in (("`npm run dev:uat` (local app against UAT)", "npm run dev:uat"), ("none (CLI app)", None),
-                           ("npm start", "npm start"), ("<e.g. npm run dev>", None)):
+                           ("npm start", None), ("<e.g. npm run dev>", None),          # v0.5.38: backticks only
+                           ("Xcode / iOS Simulator only. [unknown]", None), ("`none`", None)):
             prof.write_text(re.sub(r"^- Run:.*$", f"- Run: {line}", PROFILE.format(port=1, hosts="x", data="fake"),
                                    count=1, flags=re.M))
             assert dc.run_command(tmp) == want, (line, dc.run_command(tmp))

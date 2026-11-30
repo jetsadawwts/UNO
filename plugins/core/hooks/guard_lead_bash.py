@@ -55,6 +55,7 @@ GIT_READ = {"status", "log", "diff", "show", "rev-parse", "ls-files", "ls-tree",
 GH_PR_READ = {"view", "list", "checks", "diff"}
 SHELL_READ = {"ls", "cat", "head", "tail", "wc", "grep", "pwd", "date", "find"}
 FIND_ACTIONS = {"-delete", "-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fprint0", "-fprintf", "-fls"}
+BRANCH_QUERY = {"--contains", "--no-contains", "--merged", "--no-merged", "--points-at"}
 BRANCH_FLAGS = {"--list", "-l", "--show-current", "-a", "-r", "-v", "-vv", "--all", "--remotes"}
 
 
@@ -78,6 +79,9 @@ def read_only(cmd):
                         return "`git diff --output` outside .uno/tasks/"
             return None
         if sub == "branch":
+            rest = parts[2:]
+            if len(rest) == 2 and rest[0] in BRANCH_QUERY and not rest[1].startswith("-"):
+                return None  # e.g. git branch --contains <sha> (v0.5.38)
             flags = [a for a in parts[2:] if a.startswith("-")]
             names = [a for a in parts[2:] if not a.startswith("-")]
             if all(f in BRANCH_FLAGS for f in flags) and (not names or "--list" in flags or "-l" in flags):

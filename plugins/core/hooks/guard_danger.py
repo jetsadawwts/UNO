@@ -248,7 +248,7 @@ def profile_run(root):
         return None
     value = run.group(1)
     tick = re.search(r"`([^`]+)`", value)
-    cmd = " ".join((tick.group(1) if tick else re.sub(r"<!--.*", "", value)).split())
+    cmd = " ".join(tick.group(1).split()) if tick else ""  # only a backticked command (v0.5.38)
     return None if not cmd or cmd.startswith("<") or re.match(r"(?i)none\b", cmd) else cmd
 
 

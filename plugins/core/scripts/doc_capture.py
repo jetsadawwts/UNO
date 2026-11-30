@@ -117,7 +117,7 @@ def settings(root):
 
 
 def run_command(root):
-    """The profile's `Run` command: the first `backticked` part, else the whole value; None for none."""
+    """The profile's `Run` command: the first `backticked` part only; None for none or free text."""
     try:
         text = open(os.path.join(root, ".uno", "project-profile.md"), encoding="utf-8").read()
     except OSError:
@@ -128,7 +128,7 @@ def run_command(root):
         return None
     value = re.sub(r"<!--.*", "", line.group(1))
     m = re.search(r"`([^`]+)`", value)
-    cmd = (m.group(1) if m else value).strip()
+    cmd = m.group(1).strip() if m else ""  # only a command in backticks is run (v0.5.38)
     return None if not cmd or cmd.startswith("<") or re.match(r"(?i)none\b", cmd) else cmd
 
 
@@ -152,7 +152,8 @@ def ensure_preview(root, base, start):
         raise Refused("no-preview", "the preview is not running; add --start to run the profile's Run command")
     cmd = run_command(root)
     if not cmd:
-        raise Refused("no-preview", "the profile's ## Preview has no Run command (Run: none)")
+        raise Refused("no-preview", "the profile's ## Preview has no Run command in backticks (Run: none, or free "
+                                    "text): put the exact command in backticks in the profile")
     proc = subprocess.Popen(cmd, shell=True, cwd=root, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                             stderr=subprocess.DEVNULL, start_new_session=True)
     deadline = time.time() + START_TIMEOUT

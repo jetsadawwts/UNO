@@ -266,6 +266,10 @@ def main():
                       ("grep vite package.json", 0), ("cat docs/serve.md", 0), ("python3 -m pytest -q", 0),
                       ("pkill -f http.server", 0)]:
         check(f"preview-shell: {cmd}", hook("guard_danger.py", {**bash(cmd), **as_member}, repo)[0], want)
+    open(profile, "w").write("# P\n## Preview\n- Run: npm run dev:uat on a Mac\n- URL: none\n## Other\n")
+    check("preview-shell: free-text Run is not matched (v0.5.38)",
+          hook("guard_danger.py", {**bash("echo npm run dev:uat on a Mac"), **as_member}, repo)[0], 0)
+    open(profile, "w").write("# P\n## Preview\n- Run: `npm run dev:uat`\n- URL: http://localhost:5173\n- Data: fake\n## Other\n")
     check("preview-shell: Uno blocked too", hook("guard_danger.py", bash("python3 -m http.server"), repo)[0], 2)
     check("preview-shell: logged by rule", json.loads(open(os.path.join(data, "audit.log")).read().splitlines()[-1]).get("rule"),
           "preview-shell")
@@ -639,6 +643,10 @@ def main():
     log = open(os.path.join(repo, ".uno", "audit.log"), encoding="utf-8").read()
     check("lead read-only: logged by rule", "lead-read-only" in log, True)
     check("lead read-only: subagent not affected", lead("npm test", agent=True), 0)
+    for cmd, want in [("git branch --contains 0e2605a", 0), ("git branch --merged master", 0), ("git branch --no-merged", 2),
+                      ("git branch --points-at HEAD", 0), ("git branch --contains", 2), ("git branch new-one", 2),
+                      ("git branch -d old", 2), ("git branch -m a b", 2), ("git branch --contains x --delete y", 2)]:
+        check(f"lead read-only (v0.5.38): {cmd}", lead(cmd), want)
     cap = os.path.join(ROOT, "plugins", "core", "scripts", "doc_capture.py")
     check("lead read-only: Uno may not run doc_capture (v0.5.32)", lead(f'python3 "{cap}" --task T1 --smoke'), 2)
     check("lead read-only: Uno may not run doc_check (v0.5.32)",

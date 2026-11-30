@@ -128,7 +128,8 @@ def read_plan(path):
     filled = set()
     for name, lines in sections.items():
         body = re.sub(r"<!--.*?-->|<[^>]*>", "", "\n".join(lines), flags=re.S)
-        real = [l.strip() for l in body.splitlines() if l.strip()]
+        real = [l.strip() for l in body.splitlines()
+                if l.strip() and not re.match(r"(?i)before:", l.strip())]  # Gamma's BEFORE line is not design (v0.5.38)
         if real and not all(re.match(r"(?i)none\b", l) for l in real):  # "none", "none (CLI)", "None — …"
             filled.add(name)
     return filled, files
