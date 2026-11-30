@@ -195,8 +195,8 @@ var ICON={bash:'<path d="M4 6l5 5-5 5M11 17h9"/>',edit:'<path d="M14 4l6 6L9 21H
 var TXT={bash:['running a command','รันคำสั่ง'],edit:['editing files','แก้ไฟล์'],read:['reading code','อ่าน / ค้นโค้ด'],agent:['handing off work','ส่งงานต่อ'],
  think:['working','กำลังทำงาน'],wait:['waiting for you','รอคุณตอบ'],err:['stopped by an error','หยุดเพราะ error'],done:['turn finished','ตอบรอบนั้นเสร็จ']};
 var PLACE={WC:['restroom','ห้องน้ำ'],SRV:['server room','ห้อง Server'],BAR:['coffee bar','เคาน์เตอร์กาแฟ'],KIT:['kitchen','ห้องครัว'],DIN1:['dining table','โต๊ะกินข้าว'],
- DIN2:['dining table','โต๊ะกินข้าว'],ARC:['arcade','ตู้เกม'],BEAN:['bean bag','บีนแบ็ก'],SOFA:['sofa','โซฟา'],DOOR:["Uno's door",'หน้าห้อง Uno'],
- BAR2:['coffee bar','เคาน์เตอร์กาแฟ'],LNG:['lounge','ห้องพัก'],SOFA2:['sofa','โซฟา'],BEAN2:['bean bag','บีนแบ็ก']};
+ DIN2:['dining table','โต๊ะกินข้าว'],ARC:['arcade','ตู้เกม'],BEAN:['bean bag','บีนแบ็ก'],SOFA:['sofa','โซฟา'],MAS:['massage chair','เก้าอี้นวด'],FOOS:['foosball','โต๊ะฟุตบอล'],DOOR:["Uno's door",'หน้าห้อง Uno'],
+ BAR2:['coffee bar','เคาน์เตอร์กาแฟ'],DIN3:['dining table','โต๊ะกินข้าว'],SOFA2:['sofa','โซฟา'],BEAN2:['bean bag','บีนแบ็ก']};
 function th(){return D.dataset.lang==='th'}
 function tx(p){return th()?p[1]:p[0]}
 function svg(k){return '<svg viewBox="0 0 24 24" aria-hidden="true">'+ICON[k]+'</svg>'}

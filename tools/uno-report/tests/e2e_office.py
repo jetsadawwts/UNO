@@ -7,7 +7,8 @@ Builds the page from the fixtures and watches the Office for 20 s (default). Fai
 - two standing people stay within 10 px of each other for 2 s or more (drawn on top of each other;
   passing someone for a moment is fine);
 - a person stands inside a red area that is not furniture drawn over people (`occluders`),
-  except at a place the walk graph puts there on purpose (server room, kitchen);
+  except at a place the walk graph puts there on purpose (server room, kitchen, massage chair);
+- fewer than 3 people walk during the run (everyone frozen, e.g. no free place left to walk to);
 - the page reports a script error.
 Prints "e2e office: N/N passed".
 """
@@ -43,7 +44,7 @@ def main():
     out = Path(tempfile.mkdtemp()) / "office.html"
     subprocess.run([BIN, "--data", str(HERE / "fixtures" / "data"), "--out", str(out)], check=True,
                    capture_output=True)
-    results, errors, stacked, in_walls, close = [], [], set(), set(), {}
+    results, errors, stacked, in_walls, close, moved = [], [], set(), set(), {}, set()
     with sync_playwright() as p:
         b = p.chromium.launch()
         page = b.new_page(viewport={"width": 1400, "height": 1000})
@@ -72,10 +73,13 @@ def main():
                 pt = (a["x"], a["feet"])
                 if any(inside(pt, poly) for poly in walls.values()) and min(math.dist(pt, n) for n in on_purpose) > 6:
                     in_walls.add((round(pt[0]), round(pt[1])))
+            if prev:
+                moved |= {i for i, q in enumerate(people) if abs(prev[i]["x"] - q["x"]) + abs(prev[i]["feet"] - q["feet"]) > 0.5}
             prev = people
         b.close()
     results.append(("no script errors", not errors, errors[:3]))
     results.append(("nobody stands on top of someone else", not stacked, sorted(stacked)[:5]))
+    results.append(("people keep moving (at least 3 walked during the run)", len(moved) >= 3, f"only {len(moved)} moved"))
     results.append(("nobody stands inside a wall or room", not in_walls, sorted(in_walls)[:5]))
     for name, ok, detail in results:
         print(("PASS " if ok else "FAIL ") + name + ("" if ok else f": {detail}"))

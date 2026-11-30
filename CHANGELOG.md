@@ -2,11 +2,17 @@
 
 Newest first. Each entry: what changed, why, and what to do after updating.
 
+## v0.5.43 — 2026-11-30
+**Back to the grey-background Office floor.** The owner chose the original picture again (the one with the long dining table, massage chair and foosball place, grey around the building).
+- `assets/office/floor.webp`, `layout.json` and the places in the page script are as in v0.5.41; the v0.5.42 picture (city view, glass meeting room) is no longer used. Its notes stay below for the record.
+- Kept from v0.5.42: `tests/e2e_office.py` also fails when fewer than 3 people walk during the run (a frozen page: with exactly as many places as members nobody could move).
+- **After updating:** `cargo install --path ~/UNO/uno/tools/uno-report --force --locked`, then restart `uno-report --serve` if it runs and reload the page.
+
 ## v0.5.42 — 2026-11-30
 **New Office floor picture** (city view, glass meeting room, no desks). Plan: `docs/proposals/2026-11-30-office-new-floor-plan.md`.
 - **`assets/office/floor.webp`** is the owner's new picture (1024 × 1024, 187 KB). Its lounge wall touched the meeting room, so nobody could enter the lounge; the wall's left end, a bookshelf and a plant were painted out with floor and a small end cap added, so the lounge is open again (see `assets/office/README.md`).
-- **`layout.json`:** the meeting room is a blocked area; routes and places were redrawn around it. Gone: the long dining table (a small table with two chairs is left), the massage chair, the foosball place and the small fridge. New: a place at the lounge entrance. The lounge wall is drawn over people behind it like the other furniture. 12 places for 12 members.
-- **Tests:** 152 Rust tests (route and body tests on the new layout; the golden page regenerated for the new layout and script); `tests/e2e_office.py` 3/3, four 30 s runs.
+- **`layout.json`:** the meeting room is a blocked area; routes and places were redrawn around it. Gone: the long dining table (a small table with two chairs is left), the massage chair, the foosball place and the small fridge. New: two places at the lounge entrance and two on the open floor, 15 places for 12 members (with exactly 12 places everyone was taken and nobody could walk anywhere). The lounge wall is drawn over people behind it like the other furniture. 15 places for 12 members.
+- **Tests:** 152 Rust tests (route and body tests on the new layout; the golden page regenerated for the new layout and script); `tests/e2e_office.py` 4/4 on three 30 s runs; it now also fails when fewer than 3 people walk during the run (it would have caught the frozen page).
 - **After updating:** `cargo install --path ~/UNO/uno/tools/uno-report --force --locked`, then restart `uno-report --serve` if it runs and reload the page.
 
 ## v0.5.41 — 2026-11-30
