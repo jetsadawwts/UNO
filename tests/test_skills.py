@@ -168,6 +168,14 @@ def case_read_only_members_checked_by_git_status():
     assert "git status --porcelain" in t and "Stop with a PLAN CHANGE that names the member" in t
 
 
+def case_refusal_is_final_and_preview_by_start():
+    """v0.5.37: Uno never re-briefs a refused action; the preview starts only with doc_capture --start."""
+    t = text(WORK)
+    assert "**A refusal is final.**" in t and "never re-brief anyone to retry it" in t
+    assert "the member adds `--start`" in t and "Nobody starts a server from the shell" in t
+    assert "Delta starts it with the profile's `Run` command" not in t
+
+
 def case_uno_bash_read_only_named():
     t = text(WORK)
     assert "**Your Bash is read-only**" in t and "never `git -C`" in t and ".uno/member-scopes.json" in t

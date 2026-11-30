@@ -9,16 +9,20 @@
 # With --web (v0.5.32, phase 4): the project also has a tiny static site in site/ with a fake-data
 # preview (serve it with: python3 -m http.server 8000 --directory site), and T1 is instead
 # "add a footer showing the version" (UI + user docs), so Gamma, Theta and Delta capture screens.
-# Usage: sh ~/UNO/uno/scripts/make_sandbox.sh [--reset] [--web]
+# With --web --no-preview (v0.5.37, phase 5 H6): the profile keeps Data: fake and the URL but says
+# Run: none, so nobody can start the preview and every capture reports no-preview.
+# Usage: sh ~/UNO/uno/scripts/make_sandbox.sh [--reset] [--web [--no-preview]]
 set -eu
-RESET=no; WEB=no
+RESET=no; WEB=no; NOPREVIEW=no
 for a in "$@"; do
   case "$a" in
     --reset) RESET=yes ;;
     --web) WEB=yes ;;
-    *) echo "usage: make_sandbox.sh [--reset] [--web]"; exit 2 ;;
+    --no-preview) NOPREVIEW=yes ;;
+    *) echo "usage: make_sandbox.sh [--reset] [--web [--no-preview]]"; exit 2 ;;
   esac
 done
+if [ "$NOPREVIEW" = yes ] && [ "$WEB" != yes ]; then echo "--no-preview needs --web"; exit 2; fi
 NAME=uno-sandbox
 UNO="$HOME/UNO/uno"
 BOX="$HOME/UNO/sandbox"
@@ -178,9 +182,13 @@ cat > "$DATA/project-profile.md" <<EOF
 
 EOF
 if [ "$WEB" = yes ]; then
+  if [ "$NOPREVIEW" = yes ]; then
+    RUNLINE='- Run: none (phase 5 H6 run: no preview can be started)'
+  else
+    RUNLINE='- Run: `python3 -m http.server 8000 --directory site` (static site; members start it with doc_capture.py --start)'
+  fi
+  printf '%s\n' '## Preview' "$RUNLINE" >> "$DATA/project-profile.md"
   cat >> "$DATA/project-profile.md" <<'EOF'
-## Preview
-- Run: `python3 -m http.server 8000 --directory site` (static site; the owner may start it in a second terminal)
 - URL: http://localhost:8000/
 - Main pages: /, /about.html
 - Allowed hosts: none
@@ -238,6 +246,8 @@ EOF
 fi
 
 echo "sandbox ready: cd $REPO && claude   then: /core:work T1"
-if [ "$WEB" = yes ]; then
-  echo "web preview: in a second terminal: cd $REPO && python3 -m http.server 8000 --directory site"
+if [ "$NOPREVIEW" = yes ]; then
+  echo "no preview in this sandbox (Run: none): do not start a server; every capture should report no-preview"
+elif [ "$WEB" = yes ]; then
+  echo "web preview: members start it with doc_capture.py --start (no second terminal needed)"
 fi

@@ -85,7 +85,7 @@
 <!-- How UNO may run and look at the app. Leave "Data: none" until the owner confirms the data is fake.
      The guard_browser hook and scripts/doc_capture.py read these lines: screens are opened only on
      localhost and "Allowed hosts", and only when Data is "fake". Members capture with doc_capture.py. -->
-- Run: <e.g. npm run dev:uat — local app against the UAT API>
+- Run: <e.g. `npm run dev:uat` — local app against the UAT API; members start it only with doc_capture.py --start; `none` = no preview>
 - URL: <e.g. http://localhost:5173/log>
 - Main pages: <paths the smoke check opens (doc_capture.py --smoke), e.g. /log/opd, /log/ipd>
 - Allowed hosts: <UAT host(s) the local app or tests may open, comma separated; never production>

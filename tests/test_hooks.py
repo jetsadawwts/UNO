@@ -249,6 +249,32 @@ def main():
     check("danger: reset --hard recorded HEAD", "git reset --hard " in rec, True)
     os.remove(os.path.join(repo, "u.txt"))
 
+    # --- v0.5.37: no preview or dev server from the shell; doc_capture.py --start is the only way ---
+    saved_profile = open(profile).read()
+    open(profile, "w").write("# P\n## Preview\n- Run: `npm run dev:uat` (local app against UAT)\n"
+                             "- URL: http://localhost:5173\n- Data: fake\n## Other\n")
+    cap = os.path.join(ROOT, "plugins", "core", "scripts", "doc_capture.py")
+    as_member = {"agent_id": "s1", "agent_type": "core:ui-designer"}
+    for cmd, want in [("python3 -m http.server 8000 --directory site", 2),
+                      ("python3 -m http.server 8000 --directory site >/dev/null 2>&1 & echo $! > pid", 2),
+                      ("(python3 -m http.server 8000 &); sleep 1", 2), ("nohup python3 -m http.server &", 2),
+                      ("npm run dev:uat", 2), ("cd web && npm run dev", 2), ("npm start", 2), ("yarn dev", 2),
+                      ("pnpm run preview", 2), ("npx vite --port 3000", 2), ("next dev", 2), ("flask run", 2),
+                      ("uvicorn app:main --reload", 2), ("python manage.py runserver", 2), ("rails s", 2),
+                      ("PORT=3000 npm run dev", 2), ("echo x; npm   run   dev:uat", 2),
+                      (f'python3 "{cap}" --task T1 --smoke --start', 0), ("npm test", 0), ("npm run build", 0),
+                      ("grep vite package.json", 0), ("cat docs/serve.md", 0), ("python3 -m pytest -q", 0),
+                      ("pkill -f http.server", 0)]:
+        check(f"preview-shell: {cmd}", hook("guard_danger.py", {**bash(cmd), **as_member}, repo)[0], want)
+    check("preview-shell: Uno blocked too", hook("guard_danger.py", bash("python3 -m http.server"), repo)[0], 2)
+    check("preview-shell: logged by rule", json.loads(open(os.path.join(data, "audit.log")).read().splitlines()[-1]).get("rule"),
+          "preview-shell")
+    rc, msg = hook("guard_danger.py", {**bash("npm run dev:uat"), **as_member}, repo)
+    check("preview-shell: message names doc_capture --start and no-preview", "--start" in msg and "no-preview" in msg, True)
+    check("preview-shell: UNO_PREVIEW_SHELL=allow",
+          hook("guard_danger.py", bash("npm run dev:uat"), repo, {"UNO_PREVIEW_SHELL": "allow"})[0], 0)
+    open(profile, "w").write(saved_profile)
+
     # --- no task branch ---
     sh("git", "switch", "-qc", "chore/no-task", "origin/master", cwd=repo)
     check("plan: edit on branch without task id", hook("guard_plan.py", edit("src/a.ts"), repo)[0], 2)

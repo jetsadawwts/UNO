@@ -11,6 +11,9 @@ migration reset) always ask the owner. Files outside the project are copied to t
 when they fit, so the prompt can say how to restore them. If a snapshot cannot be made, the
 command asks instead of running. Shared and production systems stay blocked by guard_infra and
 the deny list. Trash folders older than 30 days are removed. Active only in onboarded projects. Never blocks on its own bug.
+Since v0.5.37 it also blocks starting a preview or dev server from the shell (the profile's `Run`
+command, `http.server`, `npm run dev`, `vite`, `uvicorn` …), for Uno and every member: the only way is
+`doc_capture.py --start`, which stops what it starts. UNO_PREVIEW_SHELL=allow turns this off.
 """
 import json
 import os
@@ -221,6 +224,49 @@ def who(event):
     return {"name": "uno"}
 
 
+SERVER_HEADS = [
+    r"python[0-9.]*\s+(-\S+\s+)*-m\s+http\.server\b",
+    r"python[0-9.]*\s+\S*manage\.py\s+runserver\b",
+    r"(npm|yarn|pnpm|bun)\s+(run\s+)?(dev|start|serve|preview)(:\S+)?\b",
+    r"(npx\s+|bunx\s+)?(vite|serve|http-server|live-server)(\s|$)",
+    r"(npx\s+)?next\s+(dev|start)\b",
+    r"flask\s+run\b", r"(uvicorn|gunicorn|hypercorn|daphne)\b",
+    r"(bundle\s+exec\s+)?rails\s+(s|server)\b", r"php\s+-S\b",
+    r"(hugo\s+server|jekyll\s+serve)\b", r"dotnet\s+(run|watch)\b",
+]
+LEAD_IN = re.compile(r"^((\w+=\S*|nohup|exec|env|setsid|sudo|time)\s+)*")
+
+
+def profile_run(root):
+    try:
+        text = open(os.path.join(root, ".uno", "project-profile.md"), encoding="utf-8").read()
+    except OSError:
+        return None
+    m = re.search(r"^## Preview\s*$(.*?)(?=^## |\Z)", text, re.M | re.S)
+    run = re.search(r"^- Run:\s*(.+)$", m.group(1), re.M) if m else None
+    if not run:
+        return None
+    value = run.group(1)
+    tick = re.search(r"`([^`]+)`", value)
+    cmd = " ".join((tick.group(1) if tick else re.sub(r"<!--.*", "", value)).split())
+    return None if not cmd or cmd.startswith("<") or re.match(r"(?i)none\b", cmd) else cmd
+
+
+def server_start(root, command):
+    """A reason when the shell command starts a preview or dev server, else None (v0.5.37)."""
+    if os.environ.get("UNO_PREVIEW_SHELL", "") == "allow":
+        return None
+    flat = " ".join(command.split())
+    run = profile_run(root)
+    if run and run in flat:
+        return "the profile's Run command"
+    for part in re.split(r"&&|\|\||;|\||&|\n|\(|\)", command):
+        part = LEAD_IN.sub("", part.strip())
+        if any(re.match(p, part) for p in SERVER_HEADS):
+            return "a dev or preview server"
+    return None
+
+
 def main():
     try:
         event = json.load(sys.stdin)
@@ -232,6 +278,23 @@ def main():
     if not os.path.exists(os.path.join(root, ".uno", "zones")):
         return 0
     command = (event.get("tool_input") or {}).get("command", "")
+    try:
+        server = server_start(root, command)
+    except Exception:
+        server = None
+    if server:
+        try:
+            with open(os.path.join(root, ".uno", "audit.log"), "a", encoding="utf-8") as fh:
+                fh.write(json.dumps({"time": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                                     "session": event.get("session_id"), **who(event), "tool": "Bash",
+                                     "action": "blocked", "rule": "preview-shell"}, ensure_ascii=False) + "\n")
+        except OSError:
+            pass
+        print(f"UNO: this command starts {server}. Start the preview only with "
+              "`python3 <plugin>/scripts/doc_capture.py --task <task-id> --start …` (Delta, Gamma, Theta): "
+              "it runs the profile's Run command and stops it after the capture. If that is refused, report "
+              "the screens item conditionally-complete — no-preview; do not start it another way.", file=sys.stderr)
+        return 2
     try:
         why, snap = plan(root, command)
     except Exception:

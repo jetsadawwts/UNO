@@ -11,6 +11,7 @@ import functools
 import http.server
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -234,7 +235,8 @@ def case_browser_capture_and_manifest(tmp):
     assert len(m["images"]) == 4, m
     img = next(i for i in m["images"] if i["file"] == "raw/smoke-about-html-1280.png")
     assert set(img) == {"file", "path", "viewport", "status", "console_errors", "errors", "blocked_requests",
-                        "sha256", "time"}, img
+                        "sha256", "time", "preview"}, img
+    assert img["preview"] == "already running", img
     assert img["path"] == "/about.html" and img["viewport"] == 1280 and img["status"] == 200
     assert img["console_errors"] >= 1 and img["blocked_requests"] == 1, img
     assert "realcorp" not in (ev / "manifest.json").read_text() and "localhost" not in (ev / "manifest.json").read_text()
@@ -307,7 +309,85 @@ def case_browser_not_running(tmp):
     import re
     prof.write_text(re.sub(r"localhost:\d+", f"localhost:{free}", text))
     rc, out = run(tmp, "--task", "T1", "--shot", "a=/")
-    assert rc == 1 and "did not load" in out and "no-preview" in out, out
+    assert rc == 1 and "add --start" in out and "no-preview" in out, out
+
+
+def free_port():
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    return port
+
+
+def site_project(tmp, port, run_line=None):
+    site = os.path.join(tmp, "site")
+    os.makedirs(site, exist_ok=True)
+    for name, html in PAGES.items():
+        Path(site, name).write_text(html)
+    project(tmp, port=port)
+    if run_line is not None:
+        prof = Path(tmp, ".uno", "project-profile.md")
+        prof.write_text(re.sub(r"^- Run:.*$", f"- Run: {run_line}", prof.read_text(), count=1, flags=re.M))
+
+
+def case_start_runs_the_profile_command_and_stops_it():
+    if not BROWSER:
+        raise Skip()
+    with tempfile.TemporaryDirectory() as tmp:
+        port = free_port()
+        site_project(tmp, port, f"`{sys.executable} -m http.server {port} --bind 127.0.0.1 --directory site` (static)")
+        rc, out = run(tmp, "--task", "T1", "--shot", "home=/", "--start")
+        assert rc == 0, out
+        m = json.loads(Path(tmp, ".uno", "evidence", "T1", "manifest.json").read_text())
+        assert m["images"][0]["preview"] == "started by doc_capture", m
+        assert not dc.answers(f"http://127.0.0.1:{port}/"), "the preview it started is still running"
+
+
+def case_start_stops_the_preview_after_a_refusal():
+    if not BROWSER:
+        raise Skip()
+    with tempfile.TemporaryDirectory() as tmp:
+        port = free_port()
+        site_project(tmp, port, f"`{sys.executable} -m http.server {port} --bind 127.0.0.1 --directory site`")
+        rc, out = run(tmp, "--task", "T1", "--shot", "login=/login.html", "--start")
+        assert rc == 1 and "login-needed" in out, out
+        assert not dc.answers(f"http://127.0.0.1:{port}/"), "the preview must be stopped after a refusal"
+
+
+def case_start_refused_without_a_run_command():
+    try:
+        import playwright  # noqa: F401
+    except Exception:
+        raise Skip()
+    with tempfile.TemporaryDirectory() as tmp:
+        port = free_port()
+        site_project(tmp, port, "none (static files)")
+        rc, out = run(tmp, "--task", "T1", "--shot", "a=/", "--start")
+        assert rc == 1 and "REASON: no-preview" in out and "Run: none" in out, out
+
+
+def case_start_gives_up_when_run_never_answers():
+    try:
+        import playwright  # noqa: F401
+    except Exception:
+        raise Skip()
+    with tempfile.TemporaryDirectory() as tmp:
+        port = free_port()
+        site_project(tmp, port, f"`{sys.executable} -c \"import time; time.sleep(2)\"`")
+        rc, out = run(tmp, "--task", "T1", "--shot", "a=/", "--start")
+        assert rc == 1 and "did not answer" in out, out
+
+
+def case_run_command_parsing():
+    with tempfile.TemporaryDirectory() as tmp:
+        project(tmp)
+        prof = Path(tmp, ".uno", "project-profile.md")
+        for line, want in (("`npm run dev:uat` (local app against UAT)", "npm run dev:uat"), ("none (CLI app)", None),
+                           ("npm start", "npm start"), ("<e.g. npm run dev>", None)):
+            prof.write_text(re.sub(r"^- Run:.*$", f"- Run: {line}", PROFILE.format(port=1, hosts="x", data="fake"),
+                                   count=1, flags=re.M))
+            assert dc.run_command(tmp) == want, (line, dc.run_command(tmp))
 
 
 BROWSER = browser_ready()

@@ -198,6 +198,16 @@ def case_run_report_on_a_synthetic_task():
         assert "| H9 | Every deliverable has a verifiable status | fail |" in out and "| H5b | Uno only orchestrates | fail |" in out, out
 
 
+def case_report_active_time_skips_idle_gaps():
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import acceptance_report as ar
+    t0 = 1_000_000.0
+    ev = [{"time": __import__("datetime").datetime.fromtimestamp(t0 + x, __import__("datetime").timezone.utc).isoformat()}
+          for x in (60, 120, 120 + 3 * 3600, 120 + 3 * 3600 + 300)]
+    # 0→60→120 (2 min) + idle 3 h (not counted) + 300 s + 60 s to t1 = 8 min
+    assert round(ar.active_minutes(ev, t0, t0 + 120 + 3 * 3600 + 360)) == 8
+
+
 CASES = [(n[5:], f) for n, f in sorted(globals().items()) if n.startswith("case_")]
 
 

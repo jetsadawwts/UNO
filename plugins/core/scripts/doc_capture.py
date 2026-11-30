@@ -14,10 +14,15 @@ What it does
   status and console errors; saves `<name>-<viewport>.png` (full page) in
   .uno/evidence/<task>/raw/ and adds one entry per image to .uno/evidence/<task>/manifest.json
   (file, URL path, viewport, status, console errors, sha256, time). No host or full URL is stored;
-- with --assets <doc>, also copies the images to <User docs>/assets/<doc>/ for Theta.
+- with --assets <doc>, also copies the images to <User docs>/assets/<doc>/ for Theta;
+- with --start (v0.5.37), when nothing answers on the URL: runs the profile's `Run` command, waits up
+  to 60 s for the URL, captures, then stops everything it started (the process group), even on error.
+  This is the only way UNO starts a preview: guard_danger blocks starting a server from the shell.
+  Each manifest entry says `"preview": "already running"` or `"started by doc_capture"`.
 
 What it refuses
 - no `- Data: fake` in the profile, or a base URL that is not localhost / an Allowed host;
+- no preview running and no --start, or `Run: none`, or a Run command that never answers (`no-preview`);
 - requests from the page to any other host are aborted (only their count goes in the manifest);
 - a page that redirects to another host;
 - a page with a password field: stops at once, saves nothing for it (`login-needed`);
@@ -32,7 +37,12 @@ import json
 import os
 import re
 import shutil
+import signal
+import subprocess
 import sys
+import time
+import urllib.error
+import urllib.request
 from datetime import datetime, timezone
 from urllib.parse import urljoin, urlparse
 
@@ -44,6 +54,7 @@ VIEWPORTS = (320, 3840)
 HEIGHT = 800
 TIMEOUT_MS = 20000
 MAX_ERRORS = 5
+START_TIMEOUT = 60
 
 
 class Refused(Exception):
@@ -105,6 +116,72 @@ def settings(root):
     return base, allowed, pages, pv.get("user docs")
 
 
+def run_command(root):
+    """The profile's `Run` command: the first `backticked` part, else the whole value; None for none."""
+    try:
+        text = open(os.path.join(root, ".uno", "project-profile.md"), encoding="utf-8").read()
+    except OSError:
+        return None
+    sec = re.search(r"^## Preview\s*$(.*?)(?=^## |\Z)", text, re.M | re.S)
+    line = re.search(r"^- Run:\s*(.+)$", sec.group(1), re.M) if sec else None
+    if not line:
+        return None
+    value = re.sub(r"<!--.*", "", line.group(1))
+    m = re.search(r"`([^`]+)`", value)
+    cmd = (m.group(1) if m else value).strip()
+    return None if not cmd or cmd.startswith("<") or re.match(r"(?i)none\b", cmd) else cmd
+
+
+def answers(url, timeout=2):
+    """True when something answers HTTP on url (any status). No proxy: the preview is local or allowed."""
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    try:
+        opener.open(url, timeout=timeout).close()
+        return True
+    except urllib.error.HTTPError:
+        return True
+    except Exception:
+        return False
+
+
+def ensure_preview(root, base, start):
+    """Returns (source, process). Uses a running preview; with start, runs the profile's Run command."""
+    if answers(base):
+        return "already running", None
+    if not start:
+        raise Refused("no-preview", "the preview is not running; add --start to run the profile's Run command")
+    cmd = run_command(root)
+    if not cmd:
+        raise Refused("no-preview", "the profile's ## Preview has no Run command (Run: none)")
+    proc = subprocess.Popen(cmd, shell=True, cwd=root, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL, start_new_session=True)
+    deadline = time.time() + START_TIMEOUT
+    while time.time() < deadline:
+        if proc.poll() is not None:
+            break
+        if answers(base, timeout=1):
+            return "started by doc_capture", proc
+        time.sleep(0.5)
+    stop_preview(proc)
+    raise Refused("no-preview", "the profile's Run command did not answer on the preview URL")
+
+
+def stop_preview(proc):
+    """Stop what --start started: the whole process group, politely first."""
+    if proc is None:
+        return
+    for sig, wait in ((signal.SIGTERM, 5), (signal.SIGKILL, 2)):
+        try:
+            os.killpg(proc.pid, sig)
+        except (ProcessLookupError, PermissionError):
+            return
+        try:
+            proc.wait(timeout=wait)
+            return
+        except subprocess.TimeoutExpired:
+            continue
+
+
 def parse_shots(args, pages):
     shots = []
     for s in args.shot or []:
@@ -153,7 +230,7 @@ def load_manifest(path):
     return {"version": 1, "images": []}
 
 
-def capture(root, task, shots, viewports, assets=None):
+def capture(root, task, shots, viewports, assets=None, start=False):
     try:
         from playwright.sync_api import sync_playwright
     except Exception:
@@ -172,26 +249,30 @@ def capture(root, task, shots, viewports, assets=None):
     manifest_path = os.path.join(ev, "manifest.json")
     manifest = load_manifest(manifest_path)
     done, stopped = [], None
-    try:
-        pw = sync_playwright().start()
-    except Exception:
-        raise Refused("no-browser", "Playwright could not start")
+    source, proc = ensure_preview(root, base, start)
     try:
         try:
-            browser = pw.chromium.launch()
+            pw = sync_playwright().start()
         except Exception:
-            raise Refused("no-browser", "Chromium is not installed (owner: python3 -m playwright install chromium)")
+            raise Refused("no-browser", "Playwright could not start")
         try:
-            for name, path in shots:
-                url = urljoin(base, path)
-                for vp in viewports:
-                    done.append(one_shot(browser, url, path, name, vp, allowed, raw))
-        except Refused as e:
-            stopped = e  # keep what was captured before the stop in the manifest
+            try:
+                browser = pw.chromium.launch()
+            except Exception:
+                raise Refused("no-browser", "Chromium is not installed (owner: python3 -m playwright install chromium)")
+            try:
+                for name, path in shots:
+                    url = urljoin(base, path)
+                    for vp in viewports:
+                        done.append({**one_shot(browser, url, path, name, vp, allowed, raw), "preview": source})
+            except Refused as e:
+                stopped = e  # keep what was captured before the stop in the manifest
+            finally:
+                browser.close()
         finally:
-            browser.close()
+            pw.stop()
     finally:
-        pw.stop()
+        stop_preview(proc)
     if stopped and not done:
         raise stopped
     files = {d["file"] for d in done}
@@ -282,6 +363,8 @@ def main(argv=None):
     ap.add_argument("--smoke", action="store_true", help="one shot per `Main pages` entry")
     ap.add_argument("--viewport", default="1280", help="widths, e.g. 375,768,1280")
     ap.add_argument("--assets", help="also copy the images to <User docs>/assets/<doc>/")
+    ap.add_argument("--start", action="store_true",
+                    help="if the preview is not running, run the profile's Run command and stop it afterwards")
     try:
         args = ap.parse_args(argv)
     except SystemExit as e:
@@ -297,7 +380,7 @@ def main(argv=None):
         _, _, pages, _ = settings(root)
         shots = parse_shots(args, pages)
         viewports = parse_viewports(args.viewport)
-        done, copy_to = capture(root, args.task, shots, viewports, args.assets)
+        done, copy_to = capture(root, args.task, shots, viewports, args.assets, args.start)
     except BadInput as e:
         print(f"CAPTURE: bad input — {e}")
         return 3

@@ -28,6 +28,21 @@ DOC_CHECK = ROOT / "plugins" / "core" / "scripts" / "doc_check.py"
 LEAD_FILES = (".uno/**", "CLAUDE.md", ".claude/settings.local.json", "docs/intent.md", "docs/spec.md",
               "docs/refactor/**")
 FALLBACK = {"no-preview", "no-browser", "login-needed"}
+IDLE = 600  # seconds: a longer gap between audit events counts as waiting, not work
+
+
+def active_minutes(events, t0, t1):
+    """Minutes between t0 and t1 covered by audit events less than IDLE apart (v0.5.37)."""
+    times = []
+    for e in events:
+        try:
+            t = datetime.fromisoformat(str(e.get("time", "")).replace("Z", "+00:00")).timestamp()
+        except ValueError:
+            continue
+        if t0 <= t <= t1:
+            times.append(t)
+    times = sorted([t0] + times + [t1])
+    return sum(b - a for a, b in zip(times, times[1:]) if b - a < IDLE) / 60
 
 
 def load_json(p):
@@ -141,12 +156,14 @@ def metrics(project, task, events, ledger):
         notes = 0
     approved = re.findall(r"^Approved-by: \S+ (\S+)", plan, re.M)
     hand = project / ".uno" / "evidence" / task / "mu-handover.md"
-    elapsed = "unknown"
+    elapsed = active = "unknown"
     if approved and hand.is_file():
         try:
-            t0 = datetime.fromisoformat(approved[-1].replace("Z", "+00:00"))
-            mins = (hand.stat().st_mtime - t0.timestamp()) / 60
-            elapsed = f"{mins:.0f} min" if mins >= 0 else "unknown"
+            t0 = datetime.fromisoformat(approved[-1].replace("Z", "+00:00")).timestamp()
+            t1 = hand.stat().st_mtime
+            if t1 >= t0:
+                elapsed = f"{(t1 - t0) / 60:.0f} min"
+                active = f"{active_minutes(events, t0, t1):.0f} min"
         except ValueError:
             pass
     return [
@@ -155,7 +172,8 @@ def metrics(project, task, events, ledger):
         ("plan changes written into the plan", str(plan_changes)),
         ("notes in decisions.md", str(notes)),
         ("hook blocks (who/rule)", ", ".join(f"{k} {v}" for k, v in sorted(blocks.items())) or "none"),
-        ("last approval to handover", elapsed),
+        ("last approval to handover (wall clock)", elapsed),
+        (f"active time (gaps under {IDLE // 60} min between events)", active),
         ("ledger items", str(len(ledger["items"]))),
     ]
 

@@ -2,6 +2,22 @@
 
 Newest first. Each entry: what changed, why, and what to do after updating.
 
+## v0.5.37 — 2026-11-30
+**Preview control, and a refusal is final.** Plan: `docs/proposals/2026-11-30-preview-and-refusal-fixes-plan.md` (decision D1: A). Found in phase 5 run 2:
+- members started the preview server themselves;
+- after the owner answered No, a later command without `curl` reached the same result without a prompt;
+- two of the three reports did not say so.
+Changes:
+- **A refusal is final** (all 12 agents and `/core:work`). If the owner says No or a hook blocks a command, nobody reaches the same result another way. The member reports it with `REFUSED: …` and reason `owner-skipped` or `blocked-by-zone`. Uno never re-briefs a retry.
+- **`doc_capture.py --start`** is the one way to start a preview. It runs the profile's `Run` command, waits up to 60 s for the URL, captures, and stops what it started even on error. The manifest says `"preview": "already running"` or `"started by doc_capture"`. Without `--start`, a preview that is not running is `no-preview`. Delta, Gamma and Theta use it.
+- **`guard_danger.py` blocks starting a server from the shell,** for Uno and every member: the profile's `Run` text, `http.server`, `runserver`, `npm`/`yarn`/`pnpm` `dev`/`start`/`serve`/`preview`, `vite`, `next dev`, `flask run`, `uvicorn`, `gunicorn`, `rails s` and similar. Logged as `preview-shell`. `UNO_PREVIEW_SHELL=allow` turns it off for a session.
+- **Epsilon's verdict is defined by the findings table:** `PASS` only with no findings, `PASS WITH NOTES` with any finding, `BLOCK` for a must-fix. (Run 1b gave `PASS` with a note, so the label flipped.)
+- **Members with Bash** run UNO's plugin scripts as one plain command per call, never start a server, and never check a page with `curl`.
+- **`acceptance_report.py`** prints active time (gaps under 10 min) beside wall-clock time.
+- **`make_sandbox.sh --web --no-preview`:** `Run: none`, for the H6 run. With `--web` alone the profile's `Run` is the static server, and members start it with `--start`: no second terminal.
+- **Tests:** hooks 399, capture 22, agents 18, skills 19, acceptance 9.
+- **After updating:** update `core@uno` and restart sessions. In existing projects, check that the profile's `## Preview` → `Run` is the exact command (in backticks) or `none`.
+
 ## v0.5.36 — 2026-11-30
 **Phase 5, validation and acceptance (part 1: tools).** Plan: `docs/proposals/2026-11-30-phase-5-validation-plan.md`.
 - **`tests/test_acceptance.py`** (new) checks the acceptance criteria code can check alone:

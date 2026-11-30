@@ -222,6 +222,27 @@ def case_theta_regenerates_html():
     assert "regenerate the HTML whenever the Markdown changes" in text("doc-writer")
 
 
+def case_refusal_is_final_and_bash_rules():
+    """v0.5.37: every agent keeps a refusal; members with Bash run UNO scripts alone and start no server."""
+    for name in sorted(p.stem for p in AGENTS.glob("*.md")):
+        t = text(name)
+        assert "**A refusal is final.**" in t and "REFUSED: <what was refused> — by <owner | hook>" in t, name
+        assert "owner-skipped" in t and "blocked-by-zone" in t, name
+        has_bash = "Bash" in re.search(r"^tools:\s*(.+)$", t, re.M).group(1)
+        assert ("**Bash:** run UNO's plugin scripts" in t) == has_bash, name
+        if has_bash:
+            assert "never check a page with `curl`" in t and "Never start a server from the shell" in t, name
+    for name in ("test-writer", "ui-designer", "doc-writer"):
+        assert "--start" in text(name), f"{name}: no --start"
+    assert "in the background" not in text("test-writer"), "Delta must not start the app itself"
+
+
+def case_epsilon_verdict_is_defined():
+    t = text("security-reviewer")
+    assert "**`PASS`** only when the table is empty" in t and "**`PASS WITH NOTES`** when it has any finding" in t
+    assert "never by judgement" in t
+
+
 def case_mu_setup_no_worktree():
     """v0.5.33: Mu branches in the project folder, checks it is clean, never stashes."""
     setup = section(text("developer"), "Setup mode") or ""
