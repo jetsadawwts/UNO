@@ -155,7 +155,7 @@ Add to `~/.zshrc`:
 uno() { claude "$@"; }
 uno-local() {
   local m="${UNO_LOCAL_MODEL:-qwen3-coder:30b}"
-  local p="$(ls -td ~/.claude/plugins/cache/uno/core/*/ | head -1)"   # newest installed core@uno
+  local p="$(python3 -c 'import json,os; e=json.load(open(os.path.expanduser("~/.claude/plugins/installed_plugins.json")))["plugins"]["core@uno"]; print(e[0]["installPath"])')"
   CLAUDE_CONFIG_DIR=~/.claude-local ANTHROPIC_AUTH_TOKEN=ollama ANTHROPIC_API_KEY="" \
   ANTHROPIC_BASE_URL="$UNO_LOCAL_URL" ANTHROPIC_MODEL="$m" \
   ANTHROPIC_DEFAULT_OPUS_MODEL="$m" ANTHROPIC_DEFAULT_SONNET_MODEL="$m" ANTHROPIC_DEFAULT_HAIKU_MODEL="$m" \

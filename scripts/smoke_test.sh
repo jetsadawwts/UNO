@@ -9,8 +9,13 @@
 set -u
 PROJ="${1:?give the path of an onboarded project}"
 UNO="$HOME/UNO/uno"; ok=0; bad=0
-# Newest installed copy of core@uno (Claude Code keeps one folder per version).
-INSTALLED="$(ls -td "$HOME"/.claude/plugins/cache/uno/core/*/ 2>/dev/null | head -1)"
+# The installed core@uno, as Claude Code records it (~/.claude/plugins/installed_plugins.json).
+# Not the newest cache folder: older version folders are touched when sessions still use them.
+INSTALLED="$(python3 -c 'import json,os
+d = json.load(open(os.path.expanduser("~/.claude/plugins/installed_plugins.json")))
+e = d.get("plugins", {}).get("core@uno", [])
+e = [x for x in e if x.get("scope") == "user"] or e
+print(e[0]["installPath"] if e else "")' 2>/dev/null)"
 version_of() { python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['version'])" "$1/.claude-plugin/plugin.json" 2>/dev/null; }
 pass() { echo "PASS  $1"; ok=$((ok+1)); }
 fail() { echo "FAIL  $1"; bad=$((bad+1)); }

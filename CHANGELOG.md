@@ -8,6 +8,7 @@ Newest first. Each entry: what changed, why, and what to do after updating.
   - Checks that the installed `core@uno` has the repo's version (the newest folder in `~/.claude/plugins/cache/uno/core/`), instead of `uno-stable` being on a tag.
   - The real-session check runs `claude` with the installed plugin (no `--plugin-dir`).
   - The Ollama check loads the installed plugin by path, as `uno-local` does.
+  - The installed plugin is read from `~/.claude/plugins/installed_plugins.json`, not guessed from the newest cache folder: an older version's folder can be touched later while sessions still use it (found on the first run).
 - **Manuals:** setup, the `uno` command, data locations, releasing, updating and rollback now describe the single source. New shell functions: `uno() { claude "$@"; }`, and `uno-local` with `--plugin-dir` set to the newest installed plugin.
 - **After updating:**
   1. Replace `uno`/`uno-local` in `~/.zshrc` (see the manual, First-time setup step 2), then run `source ~/.zshrc`.
