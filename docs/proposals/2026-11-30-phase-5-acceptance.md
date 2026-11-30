@@ -59,4 +59,4 @@ All findings above are fixed: the first four in v0.5.37, the rest in v0.5.38 (`2
 
 ## Owner sign-off
 
-<written by the owner only: "Signed off: <name>, <date>" or "Not signed: <what blocks it">
+Signed off: JWT, 2026-11-30
