@@ -22,6 +22,8 @@ pub struct AuditRecord {
     pub version: String,
     /// `office.log` only: Claude Code agent id of a subagent.
     pub agent: String,
+    /// `tokens.log` only: input, output, cache read and cache write token counts of one stop.
+    pub tokens: [u64; 4],
 }
 
 /// Result of uno-report's server check for one host of a project (`server-checks.json`).

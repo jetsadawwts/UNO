@@ -1,7 +1,7 @@
 //! Dashboard sections and the whole page.
 use std::collections::BTreeMap;
 
-use domain::{is_open, ledger_counts, Deliverable, Event, EventKind, Live, Project, Task, DONE, DROPPED};
+use domain::{is_open, ledger_counts, Deliverable, Event, EventKind, Live, Project, Task, TokenUse, DONE, DROPPED};
 
 use crate::*;
 
@@ -115,7 +115,53 @@ pub(crate) fn tiles_for(projects: &[&Project], show_count: bool) -> String {
         out += &tile("list", ("Deliverables to look at", "งานย่อยที่ต้องดู"), sum(&|p| p.attention()),
                      ("Partly or not done, in open tasks".into(), "เสร็จบางส่วนหรือไม่เสร็จ ในงานที่ยังไม่ปิด".into()));
     }
+    let tok = tokens_of(projects);
+    if !tok.is_empty() {
+        out += &tile_text("bars", ("Tokens used", "โทเคนที่ใช้"), &compact(tok.fresh()),
+                          (format!("Cache served {}% of the input · sessions on this machine only", tok.cache_share()),
+                           format!("แคชช่วยอ่าน {}% ของอินพุต · เฉพาะเซสชันบนเครื่องนี้", tok.cache_share())));
+    }
     out + "</section>"
+}
+
+/// All token counts of the given projects added together.
+fn tokens_of(projects: &[&Project]) -> TokenUse {
+    let mut all = TokenUse::default();
+    for p in projects { all.merge(&p.tokens); }
+    all
+}
+
+/// `1234567` → `1.2M`, `45300` → `45K`: short enough for a tile.
+pub(crate) fn compact(n: u64) -> String {
+    match n {
+        0..=999 => n.to_string(),
+        1_000..=9_999 => format!("{:.1}K", n as f64 / 1e3),
+        10_000..=999_999 => format!("{}K", n / 1_000),
+        1_000_000..=9_999_999 => format!("{:.1}M", n as f64 / 1e6),
+        10_000_000..=999_999_999 => format!("{}M", n / 1_000_000),
+        _ => format!("{:.1}B", n as f64 / 1e9),
+    }
+}
+
+/// Two charts when `tokens.log` has data: tokens per member and per day (in thousands).
+fn token_charts(projects: &[&Project]) -> String {
+    if tokens_of(projects).is_empty() { return String::new(); }
+    let mut by_member: BTreeMap<String, u64> = BTreeMap::new();
+    let mut by_day: BTreeMap<String, u64> = BTreeMap::new();
+    for p in projects {
+        for (k, v) in &p.tokens_by_member { *by_member.entry(k.clone()).or_default() += v.fresh(); }
+        for (k, v) in &p.tokens_by_day { *by_day.entry(k.clone()).or_default() += v.fresh(); }
+    }
+    let k = |n: u64| (n / 1000) as usize;
+    let mut m: Vec<(String, u64)> = by_member.into_iter().collect();
+    m.sort_by_key(|x| std::cmp::Reverse(x.1));
+    let members: Vec<Bar> = m.into_iter().map(|(n, v)| Bar { en: n.clone(), th: n, value: k(v) }).collect();
+    // Newest 14 days, oldest first.
+    let mut d: Vec<(String, u64)> = by_day.into_iter().rev().take(14).collect();
+    d.reverse();
+    let days: Vec<Bar> = d.into_iter().map(|(n, v)| Bar { en: n.clone(), th: n, value: k(v) }).collect();
+    hbars("users", ("Tokens by member (thousands)", "โทเคนแยกตามสมาชิก (พัน)"), &members, "var(--c2)")
+        + &hbars("bars", ("Tokens by day (thousands)", "โทเคนแยกตามวัน (พัน)"), &days, "var(--c1)")
 }
 
 /// One line per session: `T38 · Uno: running Bash · 20 s`. The page hides lines that went quiet.
@@ -218,6 +264,7 @@ pub(crate) fn overview(projects: &[Project], sessions_known: bool) -> String {
     out += &approvals_line(&all);
     out += &hbars("users", ("AI team usage", "การเรียกใช้ทีม AI"), &ag, "var(--c2)");
     out += &heatmap(&all);
+    out += &token_charts(&all);
     out += "</section>";
 
     let mut events: Vec<(&str, &Event)> = projects.iter().flat_map(|p| p.recent.iter().map(move |e| (p.name.as_str(), e))).collect();
@@ -248,6 +295,7 @@ pub(crate) fn project_view(p: &Project, sessions_known: bool) -> String {
     out += &hbars("users", ("AI team usage", "การเรียกใช้ทีม AI"), &ag, "var(--c2)");
     out += &approvals_line(&[p]);
     out += &daily_by_project(&[p]);
+    out += &token_charts(&[p]);
     out += "</section>";
 
     let events: Vec<(&str, &Event)> = p.recent.iter().take(20).map(|e| (p.name.as_str(), e)).collect();
@@ -415,5 +463,22 @@ mod ledger_tests {
         let tiles = tiles_for(&[&p], false);
         assert!(tiles.contains("Deliverables to look at") && tiles.contains("<div class=\"num\">1</div><span class=\"badge\"><svg class='ic' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M9 6h11"));
         assert!(!tiles_for(&[&Project::default()], false).contains("Deliverables to look at"), "no tile without ledgers");
+    }
+
+    #[test]
+    fn token_tile_and_charts_appear_only_with_data() {
+        use domain::AuditRecord;
+        assert_eq!(compact(999), "999");
+        assert_eq!(compact(12_345), "12K");
+        assert_eq!(compact(1_234_567), "1.2M");
+        assert!(!tiles_for(&[&Project::default()], false).contains("Tokens used"));
+        assert_eq!(token_charts(&[&Project::default()]), "");
+        let mut p = Project::default();
+        p.apply(&AuditRecord { action: "tokens".into(), time: "2026-01-02T03:04:05+00:00".into(), name: "uno".into(), tokens: [1000, 2000, 7000, 0], ..Default::default() });
+        p.finish();
+        let tiles = tiles_for(&[&p], false);
+        assert!(tiles.contains("Tokens used") && tiles.contains(">3.0K<") && tiles.contains("87%"), "{tiles}");
+        let ch = token_charts(&[&p]);
+        assert!(ch.contains("Tokens by member") && ch.contains("Tokens by day") && ch.contains("2026-01-02"), "{ch}");
     }
 }

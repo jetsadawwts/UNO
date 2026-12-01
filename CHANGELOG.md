@@ -2,6 +2,15 @@
 
 Newest first. Each entry: what changed, why, and what to do after updating.
 
+## v0.5.44 — 2026-12-01
+**The dashboard counts tokens.** Plan: `docs/proposals/2026-12-01-token-usage-dashboard-plan.md`. Numbers only, no money.
+- **New hook `trace_tokens.py`** (Stop and SubagentStop): reads the new part of the session transcript and appends one line of numbers to `.uno/tokens.log`: time, session, member (`uno` or the agent type), model, input, output, cache read, cache write. A message written twice in the transcript is counted once. It never stores a prompt, answer, command or path, prints nothing, exits 0, and records nothing when the transcript has no usage numbers.
+- **Dashboard:** a "Tokens used" tile (input + cache write + output; the note shows how much of the input the cache served) and charts "Tokens by member" and "Tokens by day" (thousands) on the overview and each project. Without data there is no tile and no chart.
+- **Limits:** only sessions run on this machine; a session started before the hook was installed counts from its next stop (its whole transcript); `tokens.log` keeps the newest 5,000 lines.
+- **Not verified:** the transcript field names (`usage.input_tokens`, `output_tokens`, `cache_read_input_tokens`, `cache_creation_input_tokens`) come from documentation, not from a real transcript; the owner's step-0 check is still pending. If they differ the hook records nothing and the tile stays away.
+- **Tests:** `tests/test_trace_tokens.py` 16/16; Rust tests (domain, parser, views, store; golden page regenerated with a `tokens.log` fixture).
+- **After updating:** update the `core` plugin so the hook is active, then `cargo install --path ~/UNO/uno/tools/uno-report --force --locked`, restart `uno-report --serve` and reload the page.
+
 ## v0.5.43 — 2026-11-30
 **Back to the grey-background Office floor.** The owner chose the original picture again (the one with the long dining table, massage chair and foosball place, grey around the building).
 - `assets/office/floor.webp`, `layout.json` and the places in the page script are as in v0.5.41; the v0.5.42 picture (city view, glass meeting room) is no longer used. Its notes stay below for the record.

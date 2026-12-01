@@ -47,7 +47,7 @@ fn store_lists_fixture_projects() {
     let p = FsStore { root: fixture() }.projects().unwrap();
     let names: Vec<_> = p.iter().map(|p| p.name.as_str()).collect();
     assert_eq!(names, ["alpha", "beta"]);
-    assert_eq!(p[0].audit.len(), 11);
+    assert_eq!(p[0].audit.len(), 13);
     assert_eq!(p[0].tasks.len(), 4);
     assert!(p[1].audit.is_empty());
     assert_eq!(p[1].tasks.len(), 1);

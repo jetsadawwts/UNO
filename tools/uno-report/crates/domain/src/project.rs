@@ -2,6 +2,39 @@ use std::collections::BTreeMap;
 
 use crate::{agent_name, clip, is_open, member, AuditRecord, Call, Deliverable, Event, EventKind, HostCheck, Live, Step, Task, RECENT_KEEP};
 
+/// Token counts (numbers only; never any content) from `tokens.log`.
+#[derive(Default, Clone, Copy, Debug, PartialEq)]
+pub struct TokenUse {
+    pub input: u64,
+    pub output: u64,
+    pub cache_read: u64,
+    pub cache_write: u64,
+}
+
+impl TokenUse {
+    pub fn add(&mut self, t: [u64; 4]) {
+        self.input = self.input.saturating_add(t[0]);
+        self.output = self.output.saturating_add(t[1]);
+        self.cache_read = self.cache_read.saturating_add(t[2]);
+        self.cache_write = self.cache_write.saturating_add(t[3]);
+    }
+    pub fn merge(&mut self, o: &TokenUse) {
+        self.add([o.input, o.output, o.cache_read, o.cache_write]);
+    }
+    /// Tokens the model read fresh or wrote: input + cache write + output.
+    pub fn fresh(&self) -> u64 {
+        self.input.saturating_add(self.cache_write).saturating_add(self.output)
+    }
+    pub fn is_empty(&self) -> bool {
+        *self == TokenUse::default()
+    }
+    /// Share of the input that came from the cache, in whole percent (0 when there was no input).
+    pub fn cache_share(&self) -> u64 {
+        let all = self.cache_read.saturating_add(self.input).saturating_add(self.cache_write);
+        if all == 0 { 0 } else { (self.cache_read as u128 * 100 / all as u128) as u64 }
+    }
+}
+
 /// Everything the dashboard shows about one project folder in `~/UNO/data`.
 #[derive(Default)]
 pub struct Project {
@@ -36,6 +69,10 @@ pub struct Project {
     pub checks: Vec<HostCheck>,
     /// Ledger items of every task that has a ledger (v0.5.39).
     pub deliverables: Vec<Deliverable>,
+    /// `tokens.log` (v0.5.44): all tokens, by member and by day. Changes no count.
+    pub tokens: TokenUse,
+    pub tokens_by_member: BTreeMap<String, TokenUse>,
+    pub tokens_by_day: BTreeMap<String, TokenUse>,
 }
 
 /// Who made a guarded call (`allowed` / `blocked`): the guards write `uno` for the main thread and
@@ -92,6 +129,16 @@ impl Project {
             if !r.file.is_empty() {
                 self.checks.retain(|c| c.target != r.file);
                 self.checks.push(HostCheck { target: clip(&r.file, 120), up: r.state == "up", since: r.since.clone(), time: r.time.clone() });
+            }
+            return;
+        }
+        if r.action == "tokens" {
+            // Token counts only: no event, no count, nothing in the feed.
+            if r.tokens != [0; 4] && !r.time.is_empty() {
+                let who = if r.name.is_empty() || r.name.eq_ignore_ascii_case("uno") { "Uno".to_string() } else { agent_name(&r.name) };
+                self.tokens.add(r.tokens);
+                self.tokens_by_member.entry(who).or_default().add(r.tokens);
+                self.tokens_by_day.entry(r.time.chars().take(10).collect()).or_default().add(r.tokens);
             }
             return;
         }
@@ -416,5 +463,24 @@ mod tests {
         };
         assert_eq!(p.attention(), 2, "T1's item and T9 (no task row) count; done task T2 does not");
         assert_eq!(p.deliverables_of("T1").len(), 2);
+    }
+
+    #[test]
+    fn tokens_add_up_by_member_and_day_without_changing_any_count() {
+        let tk = |time: &str, name: &str, t: [u64; 4]| rec(|r| { r.action = "tokens".into(); r.time = time.into(); r.name = name.into(); r.tokens = t; });
+        let p = built(&[
+            tk("2026-01-02T03:05:49+00:00", "uno", [10, 20, 300, 40]),
+            tk("2026-01-02T04:00:00+00:00", "core:doc-writer", [1, 2, 3, 4]),
+            tk("2026-01-03T04:00:00+00:00", "uno", [5, 5, 0, 0]),
+            tk("2026-01-03T05:00:00+00:00", "uno", [0, 0, 0, 0]),
+        ]);
+        assert_eq!((p.tokens.input, p.tokens.output, p.tokens.cache_read, p.tokens.cache_write), (16, 27, 303, 44));
+        assert_eq!(p.tokens.fresh(), 16 + 27 + 44);
+        assert_eq!(p.tokens_by_day.len(), 2, "an all-zero line adds nothing");
+        assert_eq!(p.tokens_by_member["Uno"].input, 15);
+        assert!(p.tokens_by_member.len() == 2);
+        assert!(p.recent.is_empty() && p.tasks.is_empty(), "token lines are not events");
+        assert_eq!(p.tokens.cache_share(), 303 * 100 / (303 + 16 + 44));
+        assert_eq!(Project::default().tokens.cache_share(), 0);
     }
 }

@@ -39,6 +39,8 @@ impl ProjectStore for FsStore {
             }
             // Work trail of subagents from trace_heartbeat.py, for the Office tab.
             records.extend(parse_audit(&read(&dir.join("office.log"))).into_iter().filter(|r| r.action == "office"));
+            // Token counts per stop from trace_tokens.py (numbers only).
+            records.extend(parse_audit(&read(&dir.join("tokens.log"))).into_iter().filter(|r| r.action == "tokens"));
             // Latest server checks written by `uno-report --serve`.
             records.extend(parse_audit(&read(&dir.join(crate::CHECKS_FILE))).into_iter().filter(|r| r.action == "server-check"));
             // Ledgers of UNO's tasks (v0.5.39): deliverables and their status.
@@ -56,6 +58,7 @@ impl ProjectStore for FsStore {
             sig += &file_stamp(&d.join("audit.log"));
             sig += &file_stamp(&d.join("tasks.md"));
             sig += &file_stamp(&d.join("office.log"));
+            sig += &file_stamp(&d.join("tokens.log"));
             sig += &file_stamp(&d.join(crate::CHECKS_FILE));
             for beat in beat_files(&d) {
                 sig += &file_stamp(&beat);
