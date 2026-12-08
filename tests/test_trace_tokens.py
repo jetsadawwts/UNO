@@ -19,8 +19,9 @@ def check(label, got, want):
     results.append((label, got == want, got, want))
 
 
-def run(proj, event, raw=None, hook=HOOK):
-    env = dict(os.environ, CLAUDE_PROJECT_DIR=proj)
+def run(proj, event, raw=None, hook=HOOK, env_extra=None):
+    env = {k: v for k, v in os.environ.items() if k != "CLAUDE_CODE_SUBAGENT_MODEL" and not k.startswith("ANTHROPIC_DEFAULT_")}
+    env.update(CLAUDE_PROJECT_DIR=proj, **(env_extra or {}))
     r = subprocess.run([sys.executable, hook], input=raw if raw is not None else json.dumps(event),
                        capture_output=True, text=True, env=env)
     return r.returncode, r.stdout + r.stderr
@@ -108,12 +109,12 @@ def main():
         p2 = os.path.join(tmp, "p2")
         os.makedirs(os.path.join(p2, ".uno"))
 
-        def exp(agent_type, n=[0]):
+        def exp(agent_type, n=[0], env_extra=None):
             n[0] += 1
             f = os.path.join(tmp, "e%d.jsonl" % n[0])
             open(f, "w").write(msg("e%d" % n[0], 1, 1, 1, 1))
             run(p2, {"session_id": "s9", "hook_event_name": "SubagentStop", "agent_id": "x%d" % n[0], "agent_type": agent_type,
-                     "agent_transcript_path": f, "cwd": p2}, hook=hook)
+                     "agent_transcript_path": f, "cwd": p2}, hook=hook, env_extra=env_extra)
             row = log_rows(p2)[-1]
             return row.get("expected", "<missing>") if row["name"] == agent_type else "<no line>"
 
@@ -124,6 +125,14 @@ def main():
         check("agent from another plugin", exp("superpowers:code-reviewer"), "")
         check("no agent file", exp("core:missing"), "")
         check("path traversal is refused", exp("core:..x"), "")
+        check("CLAUDE_CODE_SUBAGENT_MODEL is the expectation of an unpinned member",
+              exp("core:doc-writer", env_extra={"CLAUDE_CODE_SUBAGENT_MODEL": "claude-haiku-5-5"}), "claude-haiku-5-5")
+        check("a pin wins over CLAUDE_CODE_SUBAGENT_MODEL",
+              exp("core:developer", env_extra={"CLAUDE_CODE_SUBAGENT_MODEL": "claude-haiku-5-5"}), "qwen3-coder:30b")
+        check("an alias pin resolves through ANTHROPIC_DEFAULT_<ALIAS>_MODEL",
+              exp("core:architect", env_extra={"ANTHROPIC_DEFAULT_OPUS_MODEL": "qwen3-coder:30b"}), "qwen3-coder:30b")
+        check("other plugins stay empty even with CLAUDE_CODE_SUBAGENT_MODEL",
+              exp("superpowers:x", env_extra={"CLAUDE_CODE_SUBAGENT_MODEL": "claude-haiku-5-5"}), "")
         ut = os.path.join(tmp, "u9.jsonl")
         open(ut, "w").write(msg("u9", 1, 1, 1, 1))
         run(p2, {"session_id": "s9", "hook_event_name": "Stop", "transcript_path": ut, "cwd": p2}, hook=hook)

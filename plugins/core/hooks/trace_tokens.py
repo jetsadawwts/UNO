@@ -75,26 +75,46 @@ AGENT_ID = re.compile(r"[a-z0-9-]{1,64}")
 AGENTS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "agents")
 
 
+def safe_env(name):
+    v = os.environ.get(name, "").strip()
+    return v if SAFE_NAME.fullmatch(v) else ""
+
+
+def pinned_model(ident):
+    """The `model:` in the frontmatter of this plugin's agents/<ident>.md ("" = none or inherit)."""
+    with open(os.path.join(AGENTS_DIR, ident + ".md"), encoding="utf-8") as f:
+        lines = f.read().splitlines()
+    if not lines or lines[0].strip() != "---":
+        return ""
+    for line in lines[1:]:
+        if line.strip() == "---":
+            break
+        key, sep, value = line.partition(":")
+        if sep and key.strip() == "model":
+            value = value.strip().strip("\"'")
+            return value if value != "inherit" and SAFE_NAME.fullmatch(value) else ""
+    return ""
+
+
 def expected_model(agent_type):
-    """The `model:` in the frontmatter of this plugin's agents/<id>.md for `core:<id>`, else ""."""
+    """What a `core:<id>` member should run on, as Claude Code would resolve it, else "".
+
+    A pin wins; an alias pin (opus, sonnet, haiku) goes through ANTHROPIC_DEFAULT_<ALIAS>_MODEL when
+    that is set (uno-local maps them). No pin: CLAUDE_CODE_SUBAGENT_MODEL when set, else "" (= Uno's model).
+    """
     try:
         prefix, _, ident = agent_type.partition(":")
         if prefix != "core" or not AGENT_ID.fullmatch(ident):
             return ""
-        with open(os.path.join(AGENTS_DIR, ident + ".md"), encoding="utf-8") as f:
-            lines = f.read().splitlines()
-        if not lines or lines[0].strip() != "---":
-            return ""
-        for line in lines[1:]:
-            if line.strip() == "---":
-                break
-            key, sep, value = line.partition(":")
-            if sep and key.strip() == "model":
-                value = value.strip().strip("\"'")
-                return value if value != "inherit" and SAFE_NAME.fullmatch(value) else ""
+        try:
+            pin = pinned_model(ident)
+        except OSError:
+            pin = ""
+        if pin.lower() in ("opus", "sonnet", "haiku"):
+            return safe_env("ANTHROPIC_DEFAULT_%s_MODEL" % pin.upper()) or pin
+        return pin or safe_env("CLAUDE_CODE_SUBAGENT_MODEL")
     except (OSError, ValueError):
-        pass
-    return ""
+        return ""
 
 
 def atomic_write(path, text):

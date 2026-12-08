@@ -85,6 +85,8 @@ pub struct Project {
 #[derive(Default)]
 pub struct TokenStop {
     session: String,
+    /// The name as logged (`uno`, `core:developer`, `superpowers:x`, `Explore`).
+    raw: String,
     who: String,
     model: String,
     expected: String,
@@ -155,7 +157,7 @@ impl Project {
                 self.tokens.add(r.tokens);
                 self.tokens_by_member.entry(who.clone()).or_default().add(r.tokens);
                 self.tokens_by_day.entry(r.time.chars().take(10).collect()).or_default().add(r.tokens);
-                self.token_stops.push(TokenStop { session: r.session.clone(), who, model: clip(&r.model, 64),
+                self.token_stops.push(TokenStop { session: r.session.clone(), raw: clip(&r.name, 64), who, model: clip(&r.model, 64),
                                                   expected: clip(&r.expected, 64), tokens: r.tokens });
             }
             return;
@@ -267,7 +269,14 @@ impl Project {
                 member: s.who.clone(), model: s.model.clone(), ..Default::default() });
             row.tokens.add(s.tokens);
             row.stops += 1;
-            let f = if s.who == "Uno" { Fit::Lead } else { fit(&s.model, &s.expected, lead.get(s.session.as_str()).unwrap_or(&none)) };
+            // Only UNO's own members (`core:`) are judged: other agents' pins are not known here.
+            let f = if s.who == "Uno" {
+                Fit::Lead
+            } else if !s.raw.starts_with("core:") {
+                Fit::Unknown
+            } else {
+                fit(&s.model, &s.expected, lead.get(s.session.as_str()).unwrap_or(&none))
+            };
             match f {
                 Fit::Lead => row.lead = true,
                 Fit::Mismatch => row.mismatches += 1,
@@ -544,15 +553,18 @@ mod tests {
             tk("s1", "core:doc-writer", "claude-opus-5-5", ""),
             tk("s1", "uno", "claude-opus-5-5", ""),
             tk("s2", "core:test-writer", "claude-opus-5-5", ""),
+            tk("s1", "superpowers:code-reviewer", "claude-sonnet-5-5", ""),
+            tk("s1", "Explore", "claude-haiku-5-5", ""),
         ]);
         let row = |m: &str| p.models.iter().find(|r| r.member == m).unwrap();
         assert_eq!((row("Mu").model.as_str(), row("Mu").mismatches, row("Mu").stops), ("qwen3.8:27b", 1, 1));
         assert_eq!((row("Theta").mismatches, row("Theta").unknown), (0, 0));
         assert_eq!(row("Delta").unknown, 1);
         assert!(row("Uno").lead && row("Uno").mismatches == 0);
-        assert_eq!(p.model_mismatches(), 1);
-        assert_eq!(p.models.len(), 4);
-        assert_eq!(p.tokens.input, 4000, "totals unchanged");
+        assert_eq!(p.model_mismatches(), 1, "agents UNO does not own are not judged");
+        assert_eq!(p.models.len(), 6);
+        assert_eq!(p.models.iter().filter(|r| r.model.contains("sonnet") || r.model.contains("haiku")).map(|r| r.unknown).sum::<usize>(), 2);
+        assert_eq!(p.tokens.input, 6000, "totals unchanged");
         assert!(p.recent.is_empty());
     }
 }
