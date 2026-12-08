@@ -1,6 +1,6 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
-use crate::{agent_name, clip, is_open, member, AuditRecord, Call, Deliverable, Event, EventKind, HostCheck, Live, Step, Task, RECENT_KEEP};
+use crate::{agent_name, fit, Fit, ModelRow, clip, is_open, member, AuditRecord, Call, Deliverable, Event, EventKind, HostCheck, Live, Step, Task, RECENT_KEEP};
 
 /// Token counts (numbers only; never any content) from `tokens.log`.
 #[derive(Default, Clone, Copy, Debug, PartialEq)]
@@ -73,6 +73,22 @@ pub struct Project {
     pub tokens: TokenUse,
     pub tokens_by_member: BTreeMap<String, TokenUse>,
     pub tokens_by_day: BTreeMap<String, TokenUse>,
+    /// v0.5.47: token use by member and model, judged in `finish` (largest first).
+    pub models: Vec<ModelRow>,
+    /// Token stops waiting for `finish`: Uno's line of a session often comes after its members'.
+    /// Internal; public only so other crates can build a `Project { .., ..Default::default() }`.
+    #[doc(hidden)]
+    pub token_stops: Vec<TokenStop>,
+}
+
+#[doc(hidden)]
+#[derive(Default)]
+pub struct TokenStop {
+    session: String,
+    who: String,
+    model: String,
+    expected: String,
+    tokens: [u64; 4],
 }
 
 /// Who made a guarded call (`allowed` / `blocked`): the guards write `uno` for the main thread and
@@ -137,8 +153,10 @@ impl Project {
             if r.tokens != [0; 4] && !r.time.is_empty() {
                 let who = if r.name.is_empty() || r.name.eq_ignore_ascii_case("uno") { "Uno".to_string() } else { agent_name(&r.name) };
                 self.tokens.add(r.tokens);
-                self.tokens_by_member.entry(who).or_default().add(r.tokens);
+                self.tokens_by_member.entry(who.clone()).or_default().add(r.tokens);
                 self.tokens_by_day.entry(r.time.chars().take(10).collect()).or_default().add(r.tokens);
+                self.token_stops.push(TokenStop { session: r.session.clone(), who, model: clip(&r.model, 64),
+                                                  expected: clip(&r.expected, 64), tokens: r.tokens });
             }
             return;
         }
@@ -229,6 +247,37 @@ impl Project {
         self.live.sort_by(|a, b| b.time.cmp(&a.time));
         self.recent.sort_by(|a, b| b.time.cmp(&a.time));
         self.recent.truncate(RECENT_KEEP);
+        self.judge_models();
+    }
+
+    /// Ones that did not use the model they should have (see [`fit`]).
+    pub fn model_mismatches(&self) -> usize {
+        self.models.iter().map(|m| m.mismatches).sum()
+    }
+
+    fn judge_models(&mut self) {
+        let mut lead: BTreeMap<&str, BTreeSet<String>> = BTreeMap::new();
+        for s in self.token_stops.iter().filter(|s| s.who == "Uno" && !s.model.is_empty()) {
+            lead.entry(&s.session).or_default().insert(s.model.clone());
+        }
+        let none = BTreeSet::new();
+        let mut rows: BTreeMap<(String, String), ModelRow> = BTreeMap::new();
+        for s in &self.token_stops {
+            let row = rows.entry((s.who.clone(), s.model.clone())).or_insert_with(|| ModelRow {
+                member: s.who.clone(), model: s.model.clone(), ..Default::default() });
+            row.tokens.add(s.tokens);
+            row.stops += 1;
+            let f = if s.who == "Uno" { Fit::Lead } else { fit(&s.model, &s.expected, lead.get(s.session.as_str()).unwrap_or(&none)) };
+            match f {
+                Fit::Lead => row.lead = true,
+                Fit::Mismatch => row.mismatches += 1,
+                Fit::Unknown => row.unknown += 1,
+                Fit::Match => {}
+            }
+        }
+        let mut models: Vec<ModelRow> = rows.into_values().collect();
+        models.sort_by_key(|m| std::cmp::Reverse(m.tokens.fresh()));
+        self.models = models;
     }
 }
 
@@ -482,5 +531,28 @@ mod tests {
         assert!(p.recent.is_empty() && p.tasks.is_empty(), "token lines are not events");
         assert_eq!(p.tokens.cache_share(), 303 * 100 / (303 + 16 + 44));
         assert_eq!(Project::default().tokens.cache_share(), 0);
+    }
+
+    #[test]
+    fn models_group_by_member_and_model_and_flag_mismatches() {
+        let tk = |s: &str, name: &str, model: &str, exp: &str| rec(|r| {
+            r.action = "tokens".into(); r.time = "2026-01-02T03:00:00+00:00".into(); r.session = s.into();
+            r.name = name.into(); r.model = model.into(); r.expected = exp.into(); r.tokens = [1000, 1000, 0, 0];
+        });
+        let p = built(&[
+            tk("s1", "core:developer", "qwen3.8:27b", ""),
+            tk("s1", "core:doc-writer", "claude-opus-5-5", ""),
+            tk("s1", "uno", "claude-opus-5-5", ""),
+            tk("s2", "core:test-writer", "claude-opus-5-5", ""),
+        ]);
+        let row = |m: &str| p.models.iter().find(|r| r.member == m).unwrap();
+        assert_eq!((row("Mu").model.as_str(), row("Mu").mismatches, row("Mu").stops), ("qwen3.8:27b", 1, 1));
+        assert_eq!((row("Theta").mismatches, row("Theta").unknown), (0, 0));
+        assert_eq!(row("Delta").unknown, 1);
+        assert!(row("Uno").lead && row("Uno").mismatches == 0);
+        assert_eq!(p.model_mismatches(), 1);
+        assert_eq!(p.models.len(), 4);
+        assert_eq!(p.tokens.input, 4000, "totals unchanged");
+        assert!(p.recent.is_empty());
     }
 }

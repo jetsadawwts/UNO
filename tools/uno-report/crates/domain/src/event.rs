@@ -24,6 +24,9 @@ pub struct AuditRecord {
     pub agent: String,
     /// `tokens.log` only: input, output, cache read and cache write token counts of one stop.
     pub tokens: [u64; 4],
+    /// `tokens.log` only (v0.5.47): the model used, and the `model:` pinned for the member ("" = none).
+    pub model: String,
+    pub expected: String,
 }
 
 /// Result of uno-report's server check for one host of a project (`server-checks.json`).

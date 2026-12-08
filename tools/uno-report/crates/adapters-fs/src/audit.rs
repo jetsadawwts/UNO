@@ -28,6 +28,8 @@ pub fn parse_audit(text: &str) -> Vec<AuditRecord> {
                 version: s("version"),
                 agent: s("agent"),
                 tokens: [n("input"), n("output"), n("cache_read"), n("cache_write")],
+                model: s("model"),
+                expected: s("expected"),
             }
         })
         .collect()
@@ -45,5 +47,12 @@ mod token_tests {
         assert_eq!(r[0].tokens, [5, 7, 0, 0]);
         let big = parse_audit("{\"action\":\"tokens\",\"input\":99999999999999999}");
         assert_eq!(big[0].tokens[0], 1_000_000_000_000);
+    }
+
+    #[test]
+    fn model_and_expected_are_read_and_default_to_empty() {
+        let r = parse_audit("{\"action\":\"tokens\",\"model\":\"m1\",\"expected\":\"opus\"}\n{\"action\":\"tokens\",\"model\":\"m2\"}");
+        assert_eq!((r[0].model.as_str(), r[0].expected.as_str()), ("m1", "opus"));
+        assert_eq!((r[1].model.as_str(), r[1].expected.as_str()), ("m2", ""));
     }
 }
