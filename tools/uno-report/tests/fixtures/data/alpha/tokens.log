@@ -1,2 +1,4 @@
 {"time": "2026-01-02T03:10:00+00:00", "action": "tokens", "session": "s1", "name": "uno", "model": "m", "input": 1200, "output": 3400, "cache_read": 90000, "cache_write": 5000}
 {"time": "2026-01-02T03:20:00+00:00", "action": "tokens", "session": "s1", "name": "core:doc-writer", "model": "m", "input": 300, "output": 900, "cache_read": 20000, "cache_write": 1000}
+{"time": "2026-01-02T03:25:00+00:00", "action": "tokens", "session": "s1", "name": "core:developer", "model": "qwen3.8:27b", "expected": "qwen3.8:27b", "input": 2000, "output": 4000, "cache_read": 0, "cache_write": 0}
+{"time": "2026-01-02T03:30:00+00:00", "action": "tokens", "session": "s1", "name": "core:doc-writer", "model": "other", "expected": "", "input": 100, "output": 200, "cache_read": 0, "cache_write": 0}

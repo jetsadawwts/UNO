@@ -115,6 +115,12 @@ pub(crate) fn tiles_for(projects: &[&Project], show_count: bool) -> String {
         out += &tile("list", ("Deliverables to look at", "งานย่อยที่ต้องดู"), sum(&|p| p.attention()),
                      ("Partly or not done, in open tasks".into(), "เสร็จบางส่วนหรือไม่เสร็จ ในงานที่ยังไม่ปิด".into()));
     }
+    let wrong = sum(&|p| p.model_mismatches());
+    if wrong > 0 {
+        out += &tile("gear", ("Model mismatches", "ใช้โมเดลไม่ตรง"), wrong,
+                     ("A member did not use the model it should (see Models by member)".into(),
+                      "สมาชิกใช้โมเดลไม่ตรงกับที่ควรใช้ (ดูตารางโมเดลแยกตามสมาชิก)".into()));
+    }
     let tok = tokens_of(projects);
     if !tok.is_empty() {
         out += &tile_text("bars", ("Tokens used", "โทเคนที่ใช้"), &compact(tok.fresh()),
@@ -160,8 +166,59 @@ fn token_charts(projects: &[&Project]) -> String {
     let mut d: Vec<(String, u64)> = by_day.into_iter().rev().take(14).collect();
     d.reverse();
     let days: Vec<Bar> = d.into_iter().map(|(n, v)| Bar { en: n.clone(), th: n, value: k(v) }).collect();
+    let mut by_model: BTreeMap<String, u64> = BTreeMap::new();
+    for r in model_rows(projects) { *by_model.entry(if r.model.is_empty() { "?".into() } else { r.model }).or_default() += r.tokens.fresh(); }
+    let mut bm: Vec<(String, u64)> = by_model.into_iter().collect();
+    bm.sort_by_key(|x| std::cmp::Reverse(x.1));
+    let models: Vec<Bar> = bm.into_iter().map(|(n, v)| Bar { en: n.clone(), th: n, value: k(v) }).collect();
     hbars("users", ("Tokens by member (thousands)", "โทเคนแยกตามสมาชิก (พัน)"), &members, "var(--c2)")
         + &hbars("bars", ("Tokens by day (thousands)", "โทเคนแยกตามวัน (พัน)"), &days, "var(--c1)")
+        + &hbars("gear", ("Tokens by model (thousands)", "โทเคนแยกตามโมเดล (พัน)"), &models, "var(--c4)")
+}
+
+/// Member × model rows of all `projects`, merged, largest first (v0.5.47).
+fn model_rows(projects: &[&Project]) -> Vec<domain::ModelRow> {
+    let mut rows: BTreeMap<(String, String), domain::ModelRow> = BTreeMap::new();
+    for p in projects {
+        for m in &p.models {
+            let r = rows.entry((m.member.clone(), m.model.clone()))
+                .or_insert_with(|| domain::ModelRow { member: m.member.clone(), model: m.model.clone(), ..Default::default() });
+            r.tokens.add([m.tokens.input, m.tokens.output, m.tokens.cache_read, m.tokens.cache_write]);
+            r.stops += m.stops;
+            r.mismatches += m.mismatches;
+            r.unknown += m.unknown;
+            r.lead |= m.lead;
+        }
+    }
+    let mut v: Vec<domain::ModelRow> = rows.into_values().collect();
+    v.sort_by_key(|r| std::cmp::Reverse(r.tokens.fresh()));
+    v
+}
+
+/// "Models by member": which model each member used, its tokens, and whether it fit (v0.5.47).
+pub(crate) fn model_table(projects: &[&Project]) -> String {
+    let rows = model_rows(projects);
+    if rows.is_empty() {
+        return String::new();
+    }
+    let mut out = format!("<h2>{}{}</h2><table><thead><tr><th>{}</th><th>{}</th><th>{}</th><th>{}</th></tr></thead><tbody>",
+                          icon("gear"), t("Models by member", "โมเดลแยกตามสมาชิก"),
+                          t("Member", "สมาชิก"), t("Model", "โมเดล"), t("Tokens (thousands)", "โทเคน (พัน)"), t("Status", "สถานะ"));
+    for r in rows {
+        let (en, th, class) = if r.lead {
+            ("Sets the session", "ตั้งค่าของ session", "deferred")
+        } else if r.mismatches > 0 {
+            ("Mismatch", "ไม่ตรง", "blocked")
+        } else if r.unknown == r.stops {
+            ("Unknown", "ไม่ทราบ", "proposed")
+        } else {
+            ("Match", "ตรง", "done")
+        };
+        let model = if r.model.is_empty() { "?".to_string() } else { r.model.clone() };
+        out += &format!("<tr><td>{}</td><td>{}</td><td>{}</td><td><span class=\"pill s-{class}\">{}</span></td></tr>",
+                        esc(&r.member), esc(&model), r.tokens.fresh() / 1000, t(en, th));
+    }
+    out + "</tbody></table>"
 }
 
 /// One line per session: `T38 · Uno: running Bash · 20 s`. The page hides lines that went quiet.
@@ -266,6 +323,7 @@ pub(crate) fn overview(projects: &[Project], sessions_known: bool) -> String {
     out += &heatmap(&all);
     out += &token_charts(&all);
     out += "</section>";
+    out += &model_table(&all);
 
     let mut events: Vec<(&str, &Event)> = projects.iter().flat_map(|p| p.recent.iter().map(move |e| (p.name.as_str(), e))).collect();
     events.sort_by(|a, b| b.1.time.cmp(&a.1.time));
@@ -297,6 +355,7 @@ pub(crate) fn project_view(p: &Project, sessions_known: bool) -> String {
     out += &daily_by_project(&[p]);
     out += &token_charts(&[p]);
     out += "</section>";
+    out += &model_table(&[p]);
 
     let events: Vec<(&str, &Event)> = p.recent.iter().take(20).map(|e| (p.name.as_str(), e)).collect();
     out += &format!("<h2>{}{}</h2>", icon("activity"), t("Recent activity", "กิจกรรมล่าสุด"));
@@ -480,5 +539,33 @@ mod ledger_tests {
         assert!(tiles.contains("Tokens used") && tiles.contains(">3.0K<") && tiles.contains("87%"), "{tiles}");
         let ch = token_charts(&[&p]);
         assert!(ch.contains("Tokens by member") && ch.contains("Tokens by day") && ch.contains("2026-01-02"), "{ch}");
+    }
+
+    fn model_project(name: &str, member_model: &str) -> Project {
+        use domain::AuditRecord;
+        let mut p = Project { name: name.into(), ..Default::default() };
+        let tk = |n: &str, m: &str| AuditRecord { action: "tokens".into(), time: "2026-01-02T03:04:05+00:00".into(), session: "s1".into(),
+                                                  name: n.into(), model: m.into(), tokens: [3000, 0, 0, 0], ..Default::default() };
+        p.apply(&tk("core:developer", member_model));
+        p.apply(&tk("uno", "claude-opus-5-5"));
+        p.finish();
+        p
+    }
+
+    #[test]
+    fn model_table_tile_and_chart_show_mismatches_only_with_data() {
+        assert_eq!(model_table(&[&Project::default()]), "");
+        assert!(!tiles_for(&[&Project::default()], false).contains("Model mismatches"));
+        let ok = model_project("a", "claude-opus-5-5");
+        assert!(!tiles_for(&[&ok], false).contains("Model mismatches"), "no tile when every model fits");
+        let bad = model_project("b", "qwen3.8:27b");
+        assert!(tiles_for(&[&bad], false).contains("Model mismatches"));
+        let tb = model_table(&[&bad]);
+        assert!(tb.contains("qwen3.8:27b") && tb.contains("Mismatch") && tb.contains("ไม่ตรง") && tb.contains(">Mu<"), "{tb}");
+        assert!(tb.contains("Sets the session"), "Uno's row is not judged: {tb}");
+        assert!(token_charts(&[&bad]).contains("Tokens by model"));
+        let both = model_table(&[&bad, &model_project("c", "qwen3.8:27b")]);
+        assert_eq!(both.matches(">qwen3.8:27b<").count(), 1, "same member and model across projects is one row: {both}");
+        assert!(both.contains(">6<"), "tokens add up (thousands): {both}");
     }
 }

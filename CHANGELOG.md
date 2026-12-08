@@ -2,6 +2,15 @@
 
 Newest first. Each entry: what changed, why, and what to do after updating.
 
+## v0.5.47 — 2026-12-08
+**The dashboard shows which model each member used, and flags a wrong one.** Spec: `docs/superpowers/specs/2026-12-08-model-usage-design.md`, plan: `docs/superpowers/plans/2026-12-08-model-usage.md`.
+- **`trace_tokens.py`** adds `expected` to each `tokens.log` line: the `model:` in the frontmatter of the member's agent file in this plugin (`agents/<id>.md`). Empty for Uno, for `inherit`, for agents of other plugins and for unsafe names; only names matching `[a-z0-9-]` are read, so no file outside `agents/` is opened.
+- **Rule:** a member with a pinned `model:` must use it (`opus`, `sonnet`, `haiku`, `fable` match any model name containing them; anything else must be equal). A member without one must use a model Uno used in the same session (several if Uno switched with `/model`). Not enough to judge (no model name, or no pin and no Uno line in that session) → "Unknown", never a warning. Uno is not judged.
+- **Dashboard:** a "Model mismatches" tile (only when there is one), a "Models by member" table (member · model · tokens · Match / Mismatch / Unknown / Sets the session) and a "Tokens by model" chart, on the overview and each project.
+- **Limits:** lines written before this version have no `expected`, so only members without a pinned model can be flagged there. A member that fails before using any token (for example a model name the backend does not know) leaves no line and is not shown.
+- **Tests:** `tests/test_trace_tokens.py` 24/24; Rust workspace (model rule, grouping, parser, views; golden page regenerated with two new fixture lines).
+- **After updating:** update the `core` plugin, then `cargo install --path ~/UNO/uno/tools/uno-report --force --locked`, restart `uno-report --serve` and reload the page.
+
 ## v0.5.46 — 2026-12-08
 **Onboarding checks what Git keeps out, for any stack.** Spec: `docs/superpowers/specs/2026-12-08-ignore-check-design.md`, plan: `docs/superpowers/plans/2026-12-08-ignore-check.md`.
 - **`/core:onboard` Phase 1** checks ignore rules against every row of `## Stack`, with no fixed list per language: files tracked although ignored (`git ls-files -ci --exclude-per-directory=.gitignore`, so this machine's personal ignores do not hide or add anything), tracked files that should not be in Git, and patterns missing from the repo's own `.gitignore` files. A possible secret file is named by path only, never opened; the owner is told to rotate its secret, and it goes into Phase 2's top risks. A `git rm --cached` task warns that teammates lose the file on their next pull. Lock files stay in Git; folders some projects commit on purpose (`vendor/`, `dist/`) are asked about, not flagged.
