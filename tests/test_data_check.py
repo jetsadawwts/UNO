@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Tests for scripts/check_no_company_data.py, each in a throwaway git repo."""
+import os
 import shutil
 import subprocess
 import sys
@@ -12,21 +13,23 @@ DIGITS13 = "1234567" + "890123"
 # shaped like a real Cargo.lock sha256 (64 lower-case hex) holding 13 digits in a row
 HEX_WITH_ID = "52ce7f38b242319f7cabaacd" + DIGITS13 + "ecdc9d355bbb4ce0c68908cd813"
 assert len(HEX_WITH_ID) == 64
+# Inside a git hook, GIT_DIR / GIT_INDEX_FILE point at the UNO repo; the throwaway repos must not inherit them.
+CLEAN_ENV = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
 
 
 def check(files, forbidden=()):
     """Stage `files` ({path: text}) in a new repo and run the data check. Returns its exit code."""
     d = Path(tempfile.mkdtemp(prefix="uno-dc-"))
     try:
-        subprocess.run(["git", "init", "-q", str(d)], check=True)
+        subprocess.run(["git", "init", "-q", str(d)], check=True, env=CLEAN_ENV)
         if forbidden:
             (d / ".forbidden-terms").write_text("\n".join(forbidden) + "\n", encoding="utf-8")
         for path, text in files.items():
             p = d / path
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_text(text, encoding="utf-8")
-            subprocess.run(["git", "add", path], cwd=d, check=True)
-        return subprocess.run([sys.executable, str(SCRIPT)], cwd=d, capture_output=True, text=True).returncode
+            subprocess.run(["git", "add", path], cwd=d, check=True, env=CLEAN_ENV)
+        return subprocess.run([sys.executable, str(SCRIPT)], cwd=d, capture_output=True, text=True, env=CLEAN_ENV).returncode
     finally:
         shutil.rmtree(d)
 
