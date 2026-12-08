@@ -2,6 +2,11 @@
 
 Newest first. Each entry: what changed, why, and what to do after updating.
 
+## v0.5.45 — 2026-12-02
+**Mu runs on the local model.** Mu's agent definition (`plugins/core/agents/developer.md`) now pins `model: qwen3.8:27b`, so every dispatch of `core:developer` — Superpowers' implementer or the built-in loop — runs on that model while Uno, Delta, Lambda and the other members keep the session model.
+- **Not changed:** the Superpowers skills themselves (brainstorming, writing-plans, reviews) still run on the session model, as before.
+- **After updating:** update the `core` plugin so Mu's new model line is active, and make sure the session's backend accepts the model id `qwen3.8:27b`.
+
 ## v0.5.44 — 2026-12-01
 **The dashboard counts tokens.** Plan: `docs/proposals/2026-12-01-token-usage-dashboard-plan.md`. Numbers only, no money.
 - **New hook `trace_tokens.py`** (Stop and SubagentStop): reads the new part of the session transcript and appends one line of numbers to `.uno/tokens.log`: time, session, member (`uno` or the agent type), model, input, output, cache read, cache write. A message written twice in the transcript is counted once. It never stores a prompt, answer, command or path, prints nothing, exits 0, and records nothing when the transcript has no usage numbers.
