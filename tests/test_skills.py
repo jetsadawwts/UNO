@@ -204,6 +204,12 @@ def case_onboard_checks_ignore_by_stack():
         assert must in prof, f"profile: missing {must!r}"
 
 
+def case_new_project_writes_gitignore_first():
+    s4 = section(text(SKILLS / "new-project" / "SKILL.md"), "Step 4 — Scaffold")
+    for must in ("`.gitignore` for the chosen stack", "before the first commit", "lock file"):
+        assert must in s4, f"new-project step 4: missing {must!r}"
+
+
 CASES = [(n[5:], f) for n, f in sorted(globals().items()) if n.startswith("case_")]
 
 

@@ -29,7 +29,7 @@ Write `docs/adr/0001-architecture.md` from `templates/adr.md`. Compare at most 3
 ## Step 4 — Scaffold
 
 Only after Steps 1–3 are approved. Uno does not write code here either: Mu (`developer`) writes items 1–2, Iota (`devops-engineer`) item 3, Delta (`test-writer`, `mode: review`) and Lambda (`architect`, `mode: review`) review the scaffold; the UNO files of items 4–7 (`CLAUDE.md`, `.uno/`, settings) are Uno's, outside the PR. Create, in this order:
-1. Project skeleton for the chosen stack, with a single passing smoke test.
+1. Project skeleton for the chosen stack, with a single passing smoke test, and a `.gitignore` for the chosen stack before the first commit: build output, downloaded dependencies, caches, machine and IDE files, and secret files such as `.env` (keep a `.env.example`). The application's lock file stays in Git.
 2. Lint, format and type check configured and passing.
 3. CI that runs lint + tests on every PR and blocks merge on failure.
 4. `CLAUDE.md` from `templates/CLAUDE.md`.
