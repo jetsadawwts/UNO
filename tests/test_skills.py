@@ -191,6 +191,19 @@ def case_uno_bash_read_only_named():
         assert '"Bash(git ls-files:*)"' in s and '"Bash(git symbolic-ref:*)"' in s, t2
 
 
+def case_onboard_checks_ignore_by_stack():
+    t = text(SKILLS / "onboard" / "SKILL.md")
+    p1 = section(t, "Phase 1 — Discovery (read-only)")
+    for must in ("git ls-files -ci --exclude-standard", "every row of `## Stack`", "every `.gitignore`",
+                 "repository's own `.gitignore` files", "never open", "rotate",
+                 "`.claude/settings.local.json`", "lock files", "[inferred]"):
+        assert must in p1, f"onboard phase 1: missing {must!r}"
+    assert "## Ignore check" in section(t, "Phase 5 — First tasks at L1")
+    prof = text(SKILLS / "onboard" / "templates" / "project-profile.md")
+    for must in ("## Ignore check", "Tracked but ignored:", "Tracked, should be ignored:", "Missing patterns:"):
+        assert must in prof, f"profile: missing {must!r}"
+
+
 CASES = [(n[5:], f) for n, f in sorted(globals().items()) if n.startswith("case_")]
 
 

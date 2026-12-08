@@ -30,6 +30,12 @@
 | e.g. web | `/` | TypeScript, React (Vite) | `npm ci` | `npm run build` | `npm test` | `npm run lint` | `npm run dev` |
 | e.g. api | `api/` | Rust (axum) | `cargo fetch` | `cargo build` | `cargo test` | `cargo clippy && cargo fmt --check` | `cargo run` |
 
+## Ignore check
+<!-- From onboard Phase 1. Paths only; never the content of a secret file. -->
+- Tracked but ignored: <`git ls-files -ci --exclude-standard`, or "none">
+- Tracked, should be ignored: <path — why, [seen] or [inferred]>
+- Missing patterns: <pattern — which Stack row needs it>
+
 ## Infra
 <!-- Read by the guard_infra hook. Agents may build, lint, render (helm template, kustomize build),
      validate and dry-run anything, but may CHANGE only these local targets. -->
