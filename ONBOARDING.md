@@ -126,6 +126,7 @@ Project files (`.uno/`) are not touched by a rollback.
 - Patient-data detection is keyword based; treat it as a hint.
 - `guard_zones` covers Claude's file edit tools. A shell command can still write files, so also deny risky shell commands in `.claude/settings.local.json` permissions for every project.
 - The scanner reads source only up to 512 KB per file and skips vendored folders and top-level folders listed in `.gitignore`.
+- The onboard ignore check (v0.5.46) reports; it does not block commits and does not scan file contents for secrets. Use a secret scanner for that.
 - `guard_git` reads simple command shapes. Aliases, scripts or `sh -c "..."` can get around it; branch protection on the remote is the real control.
 - `ui-designer` preloads Anthropic's `frontend-design` skill via `skills:` and reports `loaded` / `not loaded`. Plugin agents preloading skills has had bugs in some Claude Code versions; check the report line. The skill is used only if it is installed (`/plugin install frontend-design@claude-plugins-official`). Enable it per project.
 - Superpowers is a third-party project; its skill names may change. `/core:work` falls back to the built-in loop if a skill is missing.

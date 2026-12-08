@@ -2,6 +2,15 @@
 
 Newest first. Each entry: what changed, why, and what to do after updating.
 
+## v0.5.46 — 2026-12-08
+**Onboarding checks what Git keeps out, for any stack.** Spec: `docs/superpowers/specs/2026-12-08-ignore-check-design.md`, plan: `docs/superpowers/plans/2026-12-08-ignore-check.md`.
+- **`/core:onboard` Phase 1** checks ignore rules against every row of `## Stack`, with no fixed list per language: files tracked although ignored (`git ls-files -ci --exclude-standard`), tracked files that should not be in Git, and patterns missing from the repo's own `.gitignore` files. A possible secret file is named by path only, never opened; the owner is told to rotate its secret. Lock files stay in Git; folders some projects commit on purpose (`vendor/`, `dist/`) are asked about, not flagged.
+- **Profile template** gets `## Ignore check`. Phase 5 turns each finding into a `proposed` task; the team's `.gitignore` changes only through the owner.
+- **`/core:new-project`** writes a `.gitignore` for the chosen stack before the first commit.
+- **Not included:** no hook blocks a commit, and file contents are not scanned for secrets.
+- **Tests:** `tests/test_skills.py` 22/22.
+- **After updating:** update the `core` plugin. In each project onboarded before this version, ask once: "run the onboard ignore check".
+
 ## v0.5.45 — 2026-12-02
 **Mu runs on the local model.** Mu's agent definition (`plugins/core/agents/developer.md`) now pins `model: qwen3.8:27b`, so every dispatch of `core:developer` — Superpowers' implementer or the built-in loop — runs on that model while Uno, Delta, Lambda and the other members keep the session model.
 - **Not changed:** the Superpowers skills themselves (brainstorming, writing-plans, reviews) still run on the session model, as before.
