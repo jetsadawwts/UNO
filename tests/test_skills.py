@@ -194,11 +194,13 @@ def case_uno_bash_read_only_named():
 def case_onboard_checks_ignore_by_stack():
     t = text(SKILLS / "onboard" / "SKILL.md")
     p1 = section(t, "Phase 1 — Discovery (read-only)")
-    for must in ("git ls-files -ci --exclude-standard", "every row of `## Stack`", "every `.gitignore`",
+    for must in ("git ls-files -ci --exclude-per-directory=.gitignore", "Phase 2's top 5 risks", "every row of `## Stack`", "every `.gitignore`",
                  "repository's own `.gitignore` files", "never open", "rotate",
                  "`.claude/settings.local.json`", "lock files", "[inferred]"):
         assert must in p1, f"onboard phase 1: missing {must!r}"
-    assert "## Ignore check" in section(t, "Phase 5 — First tasks at L1")
+    p5 = section(t, "Phase 5 — First tasks at L1")
+    assert "## Ignore check" in p5 and "next pull" in p5, "phase 5: ignore tasks or teammate warning missing"
+    assert "-ci --exclude-standard" not in t, "personal excludes must not decide the check"
     prof = text(SKILLS / "onboard" / "templates" / "project-profile.md")
     for must in ("## Ignore check", "Tracked but ignored:", "Tracked, should be ignored:", "Missing patterns:"):
         assert must in prof, f"profile: missing {must!r}"

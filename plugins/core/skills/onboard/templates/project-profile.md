@@ -32,7 +32,7 @@
 
 ## Ignore check
 <!-- From onboard Phase 1. Paths only; never the content of a secret file. -->
-- Tracked but ignored: <`git ls-files -ci --exclude-standard`, or "none">
+- Tracked but ignored: <`git ls-files -ci --exclude-per-directory=.gitignore`, or "none">
 - Tracked, should be ignored: <path — why, [seen] or [inferred]>
 - Missing patterns: <pattern — which Stack row needs it>
 

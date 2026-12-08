@@ -42,13 +42,13 @@ Every claim in the profile carries a confidence tag: `[seen]` (read in code), `[
 User docs: fill `## Preview` → `- User docs:` with the folder where the project already keeps user-facing guides (for example `docs/manual/`) `[seen]`; if there is none, write `docs/user-guide/ [inferred]` so the owner confirms it at the review gate. Theta writes user documents there.
 
 Ignore check: after the `## Stack` table is filled, check what Git keeps out for every row of `## Stack`, whatever the language or tool. No fixed list: work from the stack you found. Run each command on its own (one per Bash call):
-- `git ls-files -ci --exclude-standard`: files Git tracks although an ignore rule matches them.
+- `git ls-files -ci --exclude-per-directory=.gitignore`: files Git tracks although a rule in the repo's `.gitignore` files matches them. Do not use `--exclude-standard`: it also reads this machine's global ignore and `.git/info/exclude`.
 - `git ls-files`: read the list for files that should not be in Git for this stack: build output, downloaded dependencies, caches, machine or IDE files, logs, files that hold secrets.
 - Read every `.gitignore` in the repo (monorepos have more than one) and list the patterns this stack needs that none of them has. Judge by the repository's own `.gitignore` files only: a global ignore or `.git/info/exclude` on this machine does not protect the team.
 - Do not count UNO's own files (`.uno`, `CLAUDE.md`, `.claude/settings.local.json`).
 - Lock files of an application stay in Git: never propose ignoring lock files.
 - A tracked folder that some projects commit on purpose (for example `vendor/`, `dist/`) is `[inferred]`: ask the owner instead of calling it a mistake.
-- A tracked file that may hold secrets (`.env`, keys, certificates): give its path only and never open or print it. Tell the owner that removing it from Git does not remove it from history, so any secret in it must be rotated.
+- A tracked file that may hold secrets (`.env`, keys, certificates): give its path only and never open or print it. Tell the owner that removing it from Git does not remove it from history, so any secret in it must be rotated, and list it among Phase 2's top 5 risks.
 Write the results under `## Ignore check` in the profile, each line tagged `[seen]` or `[inferred]`.
 
 Output: `.uno/project-profile.md` from `templates/project-profile.md`, and a draft `.uno/zones.draft` from `templates/zones`.
@@ -87,7 +87,7 @@ Write 3 to 5 starter tasks into `.uno/tasks.md` with status `proposed`, all low 
 3. small, isolated bug fixes
 4. dependency or lint cleanup with no behaviour change
 
-Each finding under `## Ignore check` in the profile becomes a `proposed` task too: add the missing patterns to `.gitignore`, or stop tracking a file with `git rm --cached` (the file stays on disk). Changing the team's `.gitignore` goes through the owner like any other task.
+Each finding under `## Ignore check` in the profile becomes a `proposed` task too: add the missing patterns to `.gitignore`, or stop tracking a file with `git rm --cached` (the file stays on this machine, but every teammate loses it on their next pull, so warn them to back it up first and keep a `.env.example`). Changing the team's `.gitignore` goes through the owner like any other task.
 
 The owner marks the ones they want as `ready`. Each is then done with `/core:work <task-id>`: one branch per task, each cut from the default branch (not stacked on another task branch), one PR each.
 
