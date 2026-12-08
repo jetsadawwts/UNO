@@ -3,6 +3,8 @@
 
 Reads the new part of the session transcript that Claude Code already keeps and appends ONE line of
 numbers to .uno/tokens.log: time, session, member (`uno` or the agent type), model and four counts.
+Since v0.5.47 a line also has `expected`: the `model:` of the member's agent file in this plugin
+(empty for Uno, for `inherit`, and for agents of other plugins), so the dashboard can flag a wrong model.
 It never copies a prompt, an answer, a command or a path. The place it has read up to is kept as a
 byte position only (.uno/tokens_pos.json), never as a path.
 
@@ -69,6 +71,32 @@ def usage_of(lines, skip_ids):
     return best, model
 
 
+AGENT_ID = re.compile(r"[a-z0-9-]{1,64}")
+AGENTS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "agents")
+
+
+def expected_model(agent_type):
+    """The `model:` in the frontmatter of this plugin's agents/<id>.md for `core:<id>`, else ""."""
+    try:
+        prefix, _, ident = agent_type.partition(":")
+        if prefix != "core" or not AGENT_ID.fullmatch(ident):
+            return ""
+        with open(os.path.join(AGENTS_DIR, ident + ".md"), encoding="utf-8") as f:
+            lines = f.read().splitlines()
+        if not lines or lines[0].strip() != "---":
+            return ""
+        for line in lines[1:]:
+            if line.strip() == "---":
+                break
+            key, sep, value = line.partition(":")
+            if sep and key.strip() == "model":
+                value = value.strip().strip("\"'")
+                return value if value != "inherit" and SAFE_NAME.fullmatch(value) else ""
+    except (OSError, ValueError):
+        pass
+    return ""
+
+
 def atomic_write(path, text):
     tmp = path + ".tmp%d" % os.getpid()
     with open(tmp, "w", encoding="utf-8") as f:
@@ -120,7 +148,8 @@ def record(event):
     total = [sum(v[i] for v in best.values()) for i in range(4)]
     if any(total):
         row = {"time": datetime.datetime.now(datetime.timezone.utc).astimezone().isoformat(timespec="seconds"),
-               "action": "tokens", "session": session, "name": who, "model": model}
+               "action": "tokens", "session": session, "name": who, "model": model,
+               "expected": expected_model(who) if who != "uno" else ""}
         row.update({name: total[i] for i, (name, _) in enumerate(FIELDS)})
         append_log(os.path.join(uno, "tokens.log"), json.dumps(row))
     state.pop(key, None)

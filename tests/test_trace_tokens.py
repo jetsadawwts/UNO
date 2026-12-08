@@ -5,6 +5,7 @@ Uses a throwaway project folder and made-up transcripts; nothing outside the tem
 """
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -18,9 +19,9 @@ def check(label, got, want):
     results.append((label, got == want, got, want))
 
 
-def run(proj, event, raw=None):
+def run(proj, event, raw=None, hook=HOOK):
     env = dict(os.environ, CLAUDE_PROJECT_DIR=proj)
-    r = subprocess.run([sys.executable, HOOK], input=raw if raw is not None else json.dumps(event),
+    r = subprocess.run([sys.executable, hook], input=raw if raw is not None else json.dumps(event),
                        capture_output=True, text=True, env=env)
     return r.returncode, r.stdout + r.stderr
 
@@ -29,6 +30,17 @@ def msg(mid, i, o, cr, cw, model="claude-x", text="SECRET PROMPT"):
     return json.dumps({"type": "assistant", "message": {"id": mid, "model": model, "content": [{"type": "text", "text": text}],
                        "usage": {"input_tokens": i, "output_tokens": o, "cache_read_input_tokens": cr,
                                  "cache_creation_input_tokens": cw}}}) + "\n"
+
+
+def plugin_copy(tmp, agents):
+    """A throwaway plugin: the hook in hooks/ and the given agents/<name>.md files. Returns the hook path."""
+    hooks, ag = os.path.join(tmp, "plug", "hooks"), os.path.join(tmp, "plug", "agents")
+    os.makedirs(hooks)
+    os.makedirs(ag)
+    shutil.copy(HOOK, hooks)
+    for name, text in agents.items():
+        open(os.path.join(ag, name + ".md"), "w").write(text)
+    return os.path.join(hooks, "trace_tokens.py")
 
 
 def log_rows(proj):
@@ -87,6 +99,35 @@ def main():
         plain = os.path.join(tmp, "plain")
         os.makedirs(plain)
         check("not onboarded: nothing written", (run(plain, dict(ev, cwd=plain)), os.listdir(plain)), ((0, ""), []))
+
+        # v0.5.47: each line also records the model the member should use ("expected")
+        hook = plugin_copy(tmp, {"developer": "---\nname: developer\nmodel: qwen3-coder:30b\n---\nbody\n",
+                                 "doc-writer": "---\nname: doc-writer\n---\nmodel: opus in body only\n",
+                                 "test-writer": "---\nname: test-writer\nmodel: \"inherit\"\n---\n",
+                                 "architect": "---\nname: architect\nmodel: 'opus'\n---\n"})
+        p2 = os.path.join(tmp, "p2")
+        os.makedirs(os.path.join(p2, ".uno"))
+
+        def exp(agent_type, n=[0]):
+            n[0] += 1
+            f = os.path.join(tmp, "e%d.jsonl" % n[0])
+            open(f, "w").write(msg("e%d" % n[0], 1, 1, 1, 1))
+            run(p2, {"session_id": "s9", "hook_event_name": "SubagentStop", "agent_id": "x%d" % n[0], "agent_type": agent_type,
+                     "agent_transcript_path": f, "cwd": p2}, hook=hook)
+            row = log_rows(p2)[-1]
+            return row.get("expected", "<missing>") if row["name"] == agent_type else "<no line>"
+
+        check("expected from frontmatter", exp("core:developer"), "qwen3-coder:30b")
+        check("model: outside frontmatter is ignored", exp("core:doc-writer"), "")
+        check("inherit counts as none", exp("core:test-writer"), "")
+        check("quotes are stripped", exp("core:architect"), "opus")
+        check("agent from another plugin", exp("superpowers:code-reviewer"), "")
+        check("no agent file", exp("core:missing"), "")
+        check("path traversal is refused", exp("core:..x"), "")
+        ut = os.path.join(tmp, "u9.jsonl")
+        open(ut, "w").write(msg("u9", 1, 1, 1, 1))
+        run(p2, {"session_id": "s9", "hook_event_name": "Stop", "transcript_path": ut, "cwd": p2}, hook=hook)
+        check("uno line has expected empty", log_rows(p2)[-1].get("expected", "<missing>"), "")
 
     bad = [x for x in results if not x[1]]
     for label, ok, got, want in results:
