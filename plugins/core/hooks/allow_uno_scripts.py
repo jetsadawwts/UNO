@@ -3,7 +3,7 @@
 
 Allows a command only when it is exactly
     python3 "<this plugin>/scripts/route.py" <plain arguments>
-or the same with ledger.py, where <this plugin> resolves to the plugin this hook belongs to and
+or the same with ledger.py or task_queue.py (v0.5.48, read-only), where <this plugin> resolves to the plugin this hook belongs to and
 the arguments hold no shell syntax (no ; & | ` $ < > or newlines, no quotes inside arguments).
 Everything else gets no answer from this hook, so the other guards and the normal permission
 rules decide. A deny from any other hook still wins. Never blocks on its own bug.
@@ -18,7 +18,7 @@ import re
 import shlex
 import sys
 
-SCRIPTS = ("route.py", "ledger.py")
+SCRIPTS = ("route.py", "ledger.py", "task_queue.py")
 CAPTURE_SCRIPTS = ("doc_capture.py", "doc_check.py")
 CAPTURE_MEMBERS = {"test-writer", "ui-designer", "doc-writer"}
 SHELL_SYNTAX = re.compile(r"[;&|`$<>\n\r\\]")
@@ -55,7 +55,7 @@ def main():
             print(json.dumps({"hookSpecificOutput": {
                 "hookEventName": "PreToolUse",
                 "permissionDecision": "allow",
-                "permissionDecisionReason": "UNO: script from this plugin (route.py, ledger.py; capture for Delta, Gamma, Theta)",
+                "permissionDecisionReason": "UNO: script from this plugin (route.py, ledger.py, task_queue.py; capture for Delta, Gamma, Theta)",
             }}))
     except Exception:
         pass

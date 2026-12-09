@@ -1,0 +1,250 @@
+[
+ {
+  "name": "basic order",
+  "tasks_md": "# UNO tasks\n\n| ID | Task | Priority | depends_on | Status |\n|---|---|---|---|---|\n| T1 | a | P3 | — | ready |\n| T2 | b | P1 | — | ready |\n| T3 | c | P2 | — | proposed |\n",
+  "queue": [
+   {
+    "id": "T2",
+    "group": "ready",
+    "own": 1,
+    "effective": 1,
+    "raised_by": null,
+    "waits": []
+   },
+   {
+    "id": "T1",
+    "group": "ready",
+    "own": 3,
+    "effective": 3,
+    "raised_by": null,
+    "waits": []
+   },
+   {
+    "id": "T3",
+    "group": "proposed",
+    "own": 2,
+    "effective": 2,
+    "raised_by": null,
+    "waits": []
+   }
+  ]
+ },
+ {
+  "name": "raise through chain",
+  "tasks_md": "| ID | Task | Priority | depends_on | Status |\n|---|---|---|---|---|\n| T4 | base | P3 | — | ready |\n| T5 | mid | P3 | T4 | ready |\n| T9 | top | P1 | T5 | ready |\n",
+  "queue": [
+   {
+    "id": "T4",
+    "group": "ready",
+    "own": 3,
+    "effective": 1,
+    "raised_by": "T9",
+    "waits": []
+   },
+   {
+    "id": "T9",
+    "group": "waiting",
+    "own": 1,
+    "effective": 1,
+    "raised_by": null,
+    "waits": [
+     {
+      "id": "T5",
+      "why": "open"
+     }
+    ]
+   },
+   {
+    "id": "T5",
+    "group": "waiting",
+    "own": 3,
+    "effective": 1,
+    "raised_by": "T9",
+    "waits": [
+     {
+      "id": "T4",
+      "why": "open"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "raise via in-progress",
+  "tasks_md": "| ID | Task | Priority | depends_on | Status |\n|---|---|---|---|---|\n| T4 | base | P3 | — | ready |\n| T7 | busy | P1 | T4 | in-progress |\n",
+  "queue": [
+   {
+    "id": "T4",
+    "group": "ready",
+    "own": 3,
+    "effective": 1,
+    "raised_by": "T7",
+    "waits": []
+   }
+  ]
+ },
+ {
+  "name": "dropped and missing deps",
+  "tasks_md": "| ID | Task | Priority | depends_on | Status |\n|---|---|---|---|---|\n| T1 | old | P2 | — | dropped |\n| T2 | b | P2 | T1 | ready |\n| T3 | c | P2 | T8 | proposed |\n",
+  "queue": [
+   {
+    "id": "T2",
+    "group": "waiting",
+    "own": 2,
+    "effective": 2,
+    "raised_by": null,
+    "waits": [
+     {
+      "id": "T1",
+      "why": "dropped"
+     }
+    ]
+   },
+   {
+    "id": "T3",
+    "group": "waiting",
+    "own": 2,
+    "effective": 2,
+    "raised_by": null,
+    "waits": [
+     {
+      "id": "T8",
+      "why": "missing"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "cycle and self",
+  "tasks_md": "| ID | Task | Priority | depends_on | Status |\n|---|---|---|---|---|\n| T1 | a | P2 | T2 | ready |\n| T2 | b | P2 | T1 | ready |\n| T3 | c | P2 | T3 | ready |\n",
+  "queue": [
+   {
+    "id": "T1",
+    "group": "waiting",
+    "own": 2,
+    "effective": 2,
+    "raised_by": null,
+    "waits": [
+     {
+      "id": "T2",
+      "why": "cycle"
+     }
+    ]
+   },
+   {
+    "id": "T2",
+    "group": "waiting",
+    "own": 2,
+    "effective": 2,
+    "raised_by": null,
+    "waits": [
+     {
+      "id": "T1",
+      "why": "cycle"
+     }
+    ]
+   },
+   {
+    "id": "T3",
+    "group": "waiting",
+    "own": 2,
+    "effective": 2,
+    "raised_by": null,
+    "waits": [
+     {
+      "id": "T3",
+      "why": "cycle"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "no priority column",
+  "tasks_md": "| ID | Task | Status |\n|---|---|---|\n| T2 | b | ready |\n| T1 | a | ready |\n",
+  "queue": [
+   {
+    "id": "T1",
+    "group": "ready",
+    "own": null,
+    "effective": 2,
+    "raised_by": null,
+    "waits": []
+   },
+   {
+    "id": "T2",
+    "group": "ready",
+    "own": null,
+    "effective": 2,
+    "raised_by": null,
+    "waits": []
+   }
+  ]
+ },
+ {
+  "name": "markdown cells",
+  "tasks_md": "| ID | Task | Priority | depends_on | Status |\n|---|---|---|---|---|\n| T1 | x | **P1** | — | `ready` |\n| T2 | y | p1 | — | ready |\n| T3 | z | high | — | ready |\n| T4 | w | P2 | T3 (api), T5 | ready |\n| T5 | v | P3 | — | done |\n",
+  "queue": [
+   {
+    "id": "T1",
+    "group": "ready",
+    "own": 1,
+    "effective": 1,
+    "raised_by": null,
+    "waits": []
+   },
+   {
+    "id": "T2",
+    "group": "ready",
+    "own": 1,
+    "effective": 1,
+    "raised_by": null,
+    "waits": []
+   },
+   {
+    "id": "T3",
+    "group": "ready",
+    "own": null,
+    "effective": 2,
+    "raised_by": null,
+    "waits": []
+   },
+   {
+    "id": "T4",
+    "group": "waiting",
+    "own": 2,
+    "effective": 2,
+    "raised_by": null,
+    "waits": [
+     {
+      "id": "T3",
+      "why": "open"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "done deps and duplicates",
+  "tasks_md": "| ID | Task | Priority | depends_on | Status |\n|---|---|---|---|---|\n| T1 | shipped | P2 | — | merged |\n| T2 | first | P1 | T1 | ready |\n| T2 | dup | P3 | — | proposed |\n| T3 | c | P2 | T1 | proposed |\n",
+  "queue": [
+   {
+    "id": "T2",
+    "group": "ready",
+    "own": 1,
+    "effective": 1,
+    "raised_by": null,
+    "waits": []
+   },
+   {
+    "id": "T3",
+    "group": "proposed",
+    "own": 2,
+    "effective": 2,
+    "raised_by": null,
+    "waits": []
+   }
+  ]
+ }
+]

@@ -1,0 +1,175 @@
+#!/usr/bin/env python3
+"""UNO task queue: which task to do first, from `.uno/tasks.md` (v0.5.48). Read-only.
+
+Usage: task_queue.py [--tasks PATH] [--json]
+
+Rules (the Rust dashboard follows the same ones; both pass tests/fixtures/task_queue_cases.json):
+- Only `ready` and `proposed` tasks are in the queue. `done`/`merged` count as finished.
+- Priority P1 (first) · P2 · P3. Empty or unknown counts as 2 for ordering and shows as "—".
+- Effective priority: the best of the task's own and that of every open task waiting on it,
+  directly or through others. `raised_by` names the waiting task that raised it.
+- Groups, in order: ready (ready, nothing to wait for) · proposed (needs the owner) ·
+  waiting (a dependency is open, dropped, missing, or leads back to the task: cycle).
+- Within a group: effective priority, own priority, task number.
+"""
+import argparse
+import json
+import os
+import re
+import sys
+
+DONE = {"done", "merged"}
+DROPPED = {"dropped", "won't", "wont"}
+TASK_ID = re.compile(r"T\d+")
+DEP_ID = re.compile(r"\bT\d+\b")
+GROUPS = ("ready", "proposed", "waiting")
+
+
+def cells(line):
+    parts = line.strip().strip("|").split("|")
+    return [p.strip() for p in parts]
+
+
+def word(cell):
+    return cell.lower().strip("*`").split()[0] if cell.strip("*` ") else ""
+
+
+def parse(text):
+    """Rows of the task tables, first row per id, as dicts: id, title, status, priority, deps."""
+    tasks, seen, cols = [], set(), None
+    for line in text.splitlines():
+        if not line.strip().startswith("|"):
+            continue
+        c = cells(line)
+        if c and c[0] == "ID":
+            cols = {name: i for i, name in enumerate(c)}
+            continue
+        if not cols or "Status" not in cols:
+            continue
+        tid = c[0] if c else ""
+        if not TASK_ID.fullmatch(tid) or tid in seen:
+            continue
+        seen.add(tid)
+        get = lambda name: c[cols[name]] if name in cols and cols[name] < len(c) else ""
+        status = get("Status").strip().strip("*`").strip().lower()
+        status = status.split()[0] if status else ""
+        prio = word(get("Priority")).upper()
+        deps = []
+        for d in DEP_ID.findall(get("depends_on")):
+            if d not in deps:
+                deps.append(d)
+        tasks.append({"id": tid, "title": get("Task"), "status": status,
+                      "priority": int(prio[1]) if prio in ("P1", "P2", "P3") else None, "deps": deps})
+    return tasks
+
+
+def num(tid):
+    return int(tid[1:])
+
+
+def rank(t):
+    return t["priority"] if t["priority"] is not None else 2
+
+
+def queue(tasks):
+    by_id = {t["id"]: t for t in tasks}
+    open_ids = {t["id"] for t in tasks if t["status"] not in DONE and t["status"] not in DROPPED}
+    waiters = {}
+    for t in tasks:
+        if t["id"] in open_ids:
+            for d in t["deps"]:
+                waiters.setdefault(d, []).append(t["id"])
+
+    def reaches(start, target):
+        stack, seen = [start], set()
+        while stack:
+            cur = stack.pop()
+            if cur == target:
+                return True
+            if cur in seen or cur not in by_id:
+                continue
+            seen.add(cur)
+            stack.extend(by_id[cur]["deps"])
+        return False
+
+    def all_waiters(tid):
+        out, stack = set(), list(waiters.get(tid, []))
+        while stack:
+            w = stack.pop()
+            if w in out or w == tid:
+                continue
+            out.add(w)
+            stack.extend(waiters.get(w, []))
+        return out
+
+    items = []
+    for t in tasks:
+        if t["status"] not in ("ready", "proposed"):
+            continue
+        own = rank(t)
+        best = None
+        for w in all_waiters(t["id"]):
+            r = rank(by_id[w])
+            if r < own and (best is None or (r, num(w)) < (rank(by_id[best]), num(best))):
+                best = w
+        waits = []
+        for d in t["deps"]:
+            if d == t["id"] or reaches(d, t["id"]):
+                waits.append({"id": d, "why": "cycle"})
+            elif d not in by_id:
+                waits.append({"id": d, "why": "missing"})
+            elif by_id[d]["status"] in DROPPED:
+                waits.append({"id": d, "why": "dropped"})
+            elif by_id[d]["status"] not in DONE:
+                waits.append({"id": d, "why": "open"})
+        items.append({"id": t["id"], "title": t["title"],
+                      "group": "waiting" if waits else t["status"],
+                      "own": t["priority"], "effective": rank(by_id[best]) if best else own,
+                      "raised_by": best, "waits": waits})
+    items.sort(key=lambda i: (GROUPS.index(i["group"]), i["effective"],
+                              i["own"] if i["own"] is not None else 2, num(i["id"])))
+    return items
+
+
+def text_view(items):
+    names = {"ready": "Ready to start", "proposed": "Waiting for owner approval", "waiting": "Blocked"}
+    lines, n = [], 0
+    for g in GROUPS:
+        group = [i for i in items if i["group"] == g]
+        if not group:
+            continue
+        lines.append(f"{names[g]}:")
+        for i in group:
+            n += 1
+            own = f"P{i['own']}" if i["own"] else "—"
+            extra = []
+            if i["raised_by"]:
+                extra.append(f"raised to P{i['effective']} because {i['raised_by']} waits on it")
+            if i["waits"]:
+                extra.append("waits for " + ", ".join(f"{w['id']} ({w['why']})" for w in i["waits"]))
+            lines.append(f"  {n}. {i['id']} [{own}] {i['title']}" + (f" — {'; '.join(extra)}" if extra else ""))
+    return "\n".join(lines) if lines else "Queue is empty: no ready or proposed tasks."
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--tasks", default=os.path.join(".uno", "tasks.md"))
+    ap.add_argument("--json", action="store_true")
+    a = ap.parse_args(argv)
+    try:
+        with open(a.tasks, encoding="utf-8") as f:
+            text = f.read()
+    except OSError:
+        print("no .uno/tasks.md")
+        return 0
+    items = queue(parse(text))
+    if a.json:
+        print(json.dumps([{k: i[k] for k in ("id", "group", "own", "effective", "raised_by", "waits")} for i in items],
+                         ensure_ascii=False))
+    else:
+        print(text_view(items))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
