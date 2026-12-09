@@ -21,7 +21,8 @@ import sys
 DONE = {"done", "merged"}
 DROPPED = {"dropped", "won't", "wont"}
 TASK_ID = re.compile(r"T\d+")
-DEP_ID = re.compile(r"\bT\d+\b")
+# Same as the dashboard: an id ends at any character that is not an ASCII letter or digit (Thai text, `_`, `(`).
+DEP_ID = re.compile(r"(?<![A-Za-z0-9])T[0-9]+(?![A-Za-z0-9])")
 GROUPS = ("ready", "proposed", "waiting")
 
 
@@ -161,6 +162,9 @@ def main(argv=None):
             text = f.read()
     except OSError:
         print("no .uno/tasks.md")
+        return 0
+    except UnicodeDecodeError:
+        print(f"cannot read {a.tasks}: not UTF-8 (save it as UTF-8)")
         return 0
     items = queue(parse(text))
     if a.json:

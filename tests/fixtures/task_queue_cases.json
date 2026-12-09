@@ -246,5 +246,44 @@
     "waits": []
    }
   ]
+ },
+ {
+  "name": "ids glued to Thai text or underscore",
+  "tasks_md": "| ID | Task | Priority | depends_on | Status |\n|---|---|---|---|---|\n| T1 | top | P1 | T2ก่อน, T3_x | ready |\n| T2 | a | P3 | — | ready |\n| T3 | b | P3 | — | ready |\n",
+  "queue": [
+   {
+    "id": "T2",
+    "group": "ready",
+    "own": 3,
+    "effective": 1,
+    "raised_by": "T1",
+    "waits": []
+   },
+   {
+    "id": "T3",
+    "group": "ready",
+    "own": 3,
+    "effective": 1,
+    "raised_by": "T1",
+    "waits": []
+   },
+   {
+    "id": "T1",
+    "group": "waiting",
+    "own": 1,
+    "effective": 1,
+    "raised_by": null,
+    "waits": [
+     {
+      "id": "T2",
+      "why": "open"
+     },
+     {
+      "id": "T3",
+      "why": "open"
+     }
+    ]
+   }
+  ]
  }
 ]

@@ -10,7 +10,7 @@ Newest first. Each entry: what changed, why, and what to do after updating.
 - **New read-only script `task_queue.py`** prints the queue (`--json` for machines). Uno may run it like `route.py` and `ledger.py`. `/core:work` without a task id now proposes the first ready task from it; the owner confirms before anything starts.
 - **Dashboard:** an "Up next" section on each project page (numbered, with the reason), a Priority column in the task table, and a "Ready to start" tile when there is at least one.
 - **One set of rules, two places:** the script and the dashboard both pass `tests/fixtures/task_queue_cases.json`, so they cannot drift apart unnoticed.
-- **Tests:** `tests/test_task_queue.py` 11/11, skills 25/25, agents 20/20, Rust workspace 162.
+- **Tests:** `tests/test_task_queue.py` 13/13, skills 25/25, agents 20/20, Rust workspace 162.
 - **After updating:** update the `core` plugin, reinstall the dashboard (`cargo install --path ~/UNO/uno/tools/uno-report --force --locked`) and restart `uno-report --serve`. Existing projects keep working without changes (every task counts as P2, ordered by `depends_on` and number). To set priorities, add `Priority` to the header of `.uno/tasks.md` right after `Task`, add one `---|` to the separator row, and put `P1`, `P2`, `P3` or nothing in each row — or ask Alpha to do it.
 
 ## v0.5.47 — 2026-12-08
