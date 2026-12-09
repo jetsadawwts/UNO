@@ -103,3 +103,15 @@ fn stats_tab_filter_chips_and_hidden_picker_are_wired() {
     assert!(page.contains("put('filter',f)") && page.contains("S('filter','*')") && page.contains("function filter("), "filter chips remember their choice");
     assert!(page.contains("['dash','stats','ofc-data','manual']"), "a full refresh also refills the Stats tab");
 }
+
+#[test]
+fn page_script_keeps_choices_and_old_css_is_gone() {
+    let d = app::build_dashboard(&Store, &Sess(None), &Clk).unwrap();
+    let page = render_page(&d, &Man.manual(), "/d", &PageMode::Live);
+    assert!(page.contains("function filter(f,save)") && page.contains("if(save)put('filter',f)"), "a fallback never overwrites the saved choice");
+    assert!(page.contains("details[data-k]"), "open <details> are remembered by key, not position");
+    assert!(page.contains("aria-selected") && page.contains("aria-pressed") && page.contains("ArrowRight"), "tab and toggle state for screen readers and keys");
+    assert!(page.contains("function fillStats("), "project Stats tab borrows the charts from #stats");
+    assert!(page.contains("'.livecard,.pcard'"), "live lines on cards age like the team panel's");
+    assert!(!page.contains(".pbar") && !page.contains("tr.go"), "old back bar and summary-table rules are gone");
+}

@@ -13,7 +13,7 @@ nav button{background:none;border:0;border-bottom:2px solid transparent;color:va
 nav button.on{color:var(--fg);border-color:var(--c1);font-weight:600}
 main{max-width:1120px;margin:0 auto;padding:24px 28px 60px}.view{display:none}.view.on{display:block}
 .ic{width:17px;height:17px;flex:none}
-nav button,.pbar .back,#theme>span,.iconbtn,.pill-btn{display:inline-flex;align-items:center;gap:7px}
+nav button,.back,#theme>span,.iconbtn,.pill-btn{display:inline-flex;align-items:center;gap:7px}
 .pill-btn,#theme{background:var(--card);border:1px solid var(--line);border-radius:99px;padding:4px 12px;font:inherit;font-size:13px;color:var(--fg);cursor:pointer}
 #theme>span{display:none}html[data-mode=auto] #theme .m-auto,html[data-mode=light] #theme .m-light,html[data-mode=dark] #theme .m-dark,html:not([data-mode]) #theme .m-auto{display:inline-flex}
 #lang{display:inline-flex;border:1px solid var(--line);border-radius:99px;overflow:hidden}
@@ -40,8 +40,6 @@ table.heat td,table.heat th{text-align:center}table.heat td:first-child,table.he
 .pill{background:var(--line);border-radius:99px;padding:1px 9px;font-size:12.5px;white-space:nowrap}
 .s-done,.s-merged{background:color-mix(in srgb,var(--c2) 18%,var(--card))}.s-in-progress,.s-in-review,.s-ready{background:color-mix(in srgb,var(--c1) 18%,var(--card))}.s-blocked{background:color-mix(in srgb,var(--c3) 20%,var(--card))}
 .muted{color:var(--muted)}.small{font-size:12.5px;margin:6px 0 0}.hint{font-size:13px;font-weight:400}
-.pbar{display:flex;gap:10px;align-items:center;margin-bottom:22px}.pbar select,.pbar .back{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:6px 12px;font:inherit;color:var(--fg)}.pbar select{min-width:300px}.pbar .back{cursor:pointer;display:none}.pbar.inp .back{display:inline-flex}
-tr.go{cursor:pointer}tr.go:hover td{background:color-mix(in srgb,var(--c1) 7%,var(--card))}tr.go a{color:var(--c1);text-decoration:none}
 .pview{display:none}.pview.on{display:block}.ptitle{font-size:20px;margin-top:0}details{margin-top:22px}summary{cursor:pointer;font-weight:600;margin-bottom:10px}
 .live{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
 .livecard{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
@@ -170,21 +168,27 @@ function showP(id,keep){if(!document.getElementById(id))id='all';
  if(!keep)window.scrollTo(0,0);put('proj',id);document.dispatchEvent(new Event('uno-proj'))}
 // v0.5.49: filter chips (overview and Stats share the choice), project page tabs, task filter
 var UI={tab:{},tf:{}};
-function filter(f){if(![...document.querySelectorAll('.fblock')].some(b=>b.dataset.proj===f))f='*';
+// a chip click saves the choice; falling back to "*" (a project gone) only shows it, so the saved choice survives
+function filter(f,save){if(save)put('filter',f);if(![...document.querySelectorAll('.fblock')].some(b=>b.dataset.proj===f))f='*';
  document.querySelectorAll('.fblock').forEach(b=>b.hidden=b.dataset.proj!==f);
- document.querySelectorAll('.chip[data-f]').forEach(c=>c.classList.toggle('on',c.dataset.f===f));put('filter',f)}
+ document.querySelectorAll('.chip[data-f]').forEach(c=>{var on=c.dataset.f===f;c.classList.toggle('on',on);c.setAttribute('aria-pressed',on)})}
+// the project page's Stats tab shows the charts already rendered once in #stats
+function fillStats(pv){if(!pv)return;pv.querySelectorAll('[data-src]').forEach(x=>{
+ var b=document.querySelector('#stats .fblock[data-proj="'+x.dataset.src+'"]');x.innerHTML=b?b.innerHTML:''})}
 function ptab(pv,t){if(!pv)return;UI.tab[pv.id]=t;
- pv.querySelectorAll('.ptab').forEach(b=>b.classList.toggle('on',b.dataset.t===t));
- pv.querySelectorAll('.tp').forEach(x=>x.classList.toggle('on',x.dataset.tp===t))}
+ pv.querySelectorAll('.ptab').forEach(b=>{var on=b.dataset.t===t;b.classList.toggle('on',on);b.setAttribute('aria-selected',on);b.tabIndex=on?0:-1});
+ pv.querySelectorAll('.tp').forEach(x=>x.classList.toggle('on',x.dataset.tp===t));if(t==='stats')fillStats(pv)}
 function tfilter(pv,f){if(!pv)return;UI.tf[pv.id]=f;
- pv.querySelectorAll('.tf').forEach(b=>b.classList.toggle('on',b.dataset.tf===f));
+ pv.querySelectorAll('.tf').forEach(b=>{var on=b.dataset.tf===f;b.classList.toggle('on',on);b.setAttribute('aria-pressed',on)});
  pv.querySelectorAll('tr[data-g]').forEach(r=>r.hidden=!(f==='all'||r.dataset.g===f||(f==='open'&&r.dataset.g==='queue')))}
 function bindDyn(){
  document.getElementById('psel').onchange=e=>showP(e.target.value);
  document.querySelectorAll('.back').forEach(b=>b.onclick=()=>showP('all'));
- document.querySelectorAll('tr.go,[data-go]').forEach(r=>r.onclick=e=>{e.preventDefault();showP(r.dataset.go)});
- document.querySelectorAll('.chip[data-f]').forEach(c=>c.onclick=()=>filter(c.dataset.f));
- document.querySelectorAll('.ptab').forEach(b=>b.onclick=()=>ptab(b.closest('.pview'),b.dataset.t));
+ document.querySelectorAll('[data-go]').forEach(r=>r.onclick=e=>{e.preventDefault();showP(r.dataset.go)});
+ document.querySelectorAll('.chip[data-f]').forEach(c=>c.onclick=()=>filter(c.dataset.f,true));
+ document.querySelectorAll('.ptab').forEach(b=>{b.onclick=()=>ptab(b.closest('.pview'),b.dataset.t);
+  b.onkeydown=e=>{if(e.key!=='ArrowRight'&&e.key!=='ArrowLeft')return;var tabs=[...b.parentNode.querySelectorAll('.ptab')],
+   n=tabs[(tabs.indexOf(b)+(e.key==='ArrowRight'?1:tabs.length-1))%tabs.length];e.preventDefault();n.click();n.focus()}});
  document.querySelectorAll('.tf').forEach(b=>b.onclick=()=>tfilter(b.closest('.pview'),b.dataset.tf));
  filter(S('filter','*'));
  Object.keys(UI.tab).forEach(id=>ptab(document.getElementById(id),UI.tab[id]));
@@ -198,7 +202,7 @@ function dur(iso){var t=Date.parse(iso);if(isNaN(t))return '';var s=Math.max(0,M
  if(s<60)return s+(th?' วินาที':' s');if(s<3600)return Math.floor(s/60)+(th?' นาที':' min');return Math.floor(s/3600)+(th?' ชั่วโมง':' h')}
 // a session quiet for 30 minutes counts as closed, as in the session count
 function tick1(){document.querySelectorAll('.since').forEach(e=>e.textContent=dur(e.dataset.since));
- document.querySelectorAll('.livecard').forEach(c=>{var n=0;c.querySelectorAll('.lc-line').forEach(l=>{
+ document.querySelectorAll('.livecard,.pcard').forEach(c=>{var n=0;c.querySelectorAll('.lc-line').forEach(l=>{
   var old=!(Date.now()-Date.parse(l.dataset.time)<=1800000);l.classList.toggle('stale',old);if(!old)n++});c.classList.toggle('has-lines',n>0)})}
 setInterval(tick1,1000);
 function ages(){tick1();var win=+S('window','15');
@@ -419,9 +423,10 @@ var st=document.createElement('style');st.textContent='#liveflag .l-poll{display
 var lp=document.createElement('span');lp.className='l-poll';lp.innerHTML='<span class="l-en">Polling</span><span class="l-th">ตรวจเป็นระยะ</span>';lf.appendChild(lp);
 function setState(s){lf.classList.toggle('poll',s==='poll');lf.classList.toggle('off',s==='off');lf.dataset.state=s}
 function flash(){lf.classList.add('flash');setTimeout(()=>lf.classList.remove('flash'),900)}
-function keep(){return {cur:document.getElementById('psel').value,opened:[...document.querySelectorAll('#dash details,#stats details')].map(d=>d.open)}}
+// open <details> are remembered by key, so a list that grew or shrank reopens the right ones
+function keep(){return {cur:document.getElementById('psel').value,opened:[...document.querySelectorAll('details[data-k]')].filter(d=>d.open).map(d=>d.dataset.k)}}
 function restore(k){bindDyn();setLang(D.dataset.lang);showP(k.cur,true);
- document.querySelectorAll('#dash details,#stats details').forEach((d,i)=>{if(k.opened[i])d.open=true});ages()}
+ document.querySelectorAll('details[data-k]').forEach(d=>{if(k.opened.includes(d.dataset.k))d.open=true});ages()}
 async function refresh(){var k=keep();
  var h=await (await fetch('/',{cache:'no-store'})).text();var doc=new DOMParser().parseFromString(h,'text/html');
  ['dash','stats','ofc-data','manual'].forEach(id=>{var n=doc.getElementById(id);if(n)document.getElementById(id).innerHTML=n.innerHTML});

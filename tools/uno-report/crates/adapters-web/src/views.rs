@@ -175,7 +175,7 @@ pub(crate) fn live_line(l: &Live) -> String {
 }
 
 /// This binary's version; released with the same number as the plugin.
-const VERSION: &str = env!("CARGO_PKG_VERSION");
+pub(crate) const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// The plugin version a session's hook reported, flagged when it is not this dashboard's.
 fn hook_version(v: &str) -> String {
