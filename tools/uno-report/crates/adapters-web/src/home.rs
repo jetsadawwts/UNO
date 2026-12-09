@@ -75,6 +75,17 @@ pub(crate) fn kpi(n: &str, en: &str, th: &str) -> String {
     format!("<div class=\"kpi\"><b>{}</b>{}</div>", esc(n), t(en, th))
 }
 
+/// The numbers the old tiles showed besides the big four: approvals with a local model, owner
+/// confirmations, file edits (and how many in the review zone).
+pub(crate) fn kpi_more(ps: &[&Project]) -> String {
+    let sum = |f: &dyn Fn(&Project) -> usize| ps.iter().map(|p| f(p)).sum::<usize>();
+    let (local, asked, review) = (sum(&|p| p.approvals_local), sum(&|p| p.asked_owner), sum(&|p| p.edits_review));
+    let edits = sum(&|p| p.edits_normal) + review;
+    format!("<p class=\"kpi-more\">{}</p>",
+            t(&format!("Approved plans: {local} with a local model · {asked} owner confirmations · {edits} file edits ({review} in the review zone)"),
+              &format!("แผนที่อนุมัติด้วยโมเดลภายใน {local} · ขอยืนยันจากคุณ {asked} ครั้ง · แก้ไฟล์ {edits} ครั้ง (เขตต้องรีวิว {review})")))
+}
+
 fn kpis(ps: &[&Project]) -> String {
     let sum = |f: &dyn Fn(&Project) -> usize| ps.iter().map(|p| f(p)).sum::<usize>();
     let (tasks, done, dropped) = (sum(&|p| p.tasks.len()), sum(&|p| p.count_status(DONE)), sum(&|p| p.count_status(DROPPED)));
@@ -84,9 +95,9 @@ fn kpis(ps: &[&Project]) -> String {
     let cache = if tok.is_empty() { (String::new(), String::new()) }
                 else { (format!(" · cache {}%", tok.cache_share()), format!(" · แคช {}%", tok.cache_share())) };
     let k = |n: String, en: &str, th: &str| format!("<div class=\"kpi\"><b>{}</b>{}</div>", esc(&n), t(en, th));
-    format!("<section class=\"card kpis\">{}{}{}{}</section>",
+    format!("<section class=\"card kpis\">{}{}{}{}{}</section>",
             k(format!("{done} / {tasks}"), "Done", "งานเสร็จ"), k((tasks - done - dropped).to_string(), "In progress", "กำลังทำ"),
-            k(sum(&|p| p.approvals).to_string(), "Approved plans", "แผนอนุมัติ"), k(tokens, &format!("Tokens{}", cache.0), &format!("โทเคน{}", cache.1)))
+            k(sum(&|p| p.approvals).to_string(), "Approved plans", "แผนอนุมัติ"), k(tokens, &format!("Tokens{}", cache.0), &format!("โทเคน{}", cache.1)), kpi_more(ps))
 }
 
 /// Recent activity: five rows, and up to 25 behind "See all".
@@ -371,5 +382,20 @@ pub(crate) mod tests {
         assert!(h.contains("Blocked") && h.contains("Security reviews"), "moved into the cards");
         assert!(h.contains("data-f=\"*\"") && h.contains("data-f=\"b\""), "filter chips");
         assert!(!h.contains("Project summary") && !h.contains("Charts — all projects"));
+    }
+
+    #[test]
+    fn local_approvals_owner_confirmations_and_edits_stay_visible() {
+        let mut ps = sample();
+        ps[0].approvals_local = 2;
+        ps[0].asked_owner = 3;
+        ps[0].edits_normal = 4;
+        ps[0].edits_review = 1;
+        let h = home_view(&ps, true);
+        assert!(h.contains("2 with a local model") && h.contains("ด้วยโมเดลภายใน 2"), "overview");
+        assert!(h.contains("3 owner confirmations") && h.contains("ขอยืนยันจากคุณ 3 ครั้ง"));
+        assert!(h.contains("5 file edits (1 in the review zone)") && h.contains("แก้ไฟล์ 5 ครั้ง (เขตต้องรีวิว 1)"));
+        let pp = crate::project_page::project_page(&ps[0], 0, true);
+        assert!(pp.contains("2 with a local model") && pp.contains("3 owner confirmations") && pp.contains("5 file edits"), "project page");
     }
 }

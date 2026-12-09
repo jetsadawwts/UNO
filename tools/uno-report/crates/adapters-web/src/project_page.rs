@@ -2,7 +2,7 @@
 
 use domain::{Event, Project, Task, DONE, DROPPED};
 
-use crate::home::{attention_at, attention_card, kpi, live_status, queue_row, recent_card};
+use crate::home::{attention_at, attention_card, kpi, kpi_more, live_status, queue_row, recent_card};
 use crate::views::{activity_panel, ledger_cell, model_table, open_deliverables, prio_pill, token_charts};
 use crate::*;
 
@@ -81,9 +81,9 @@ pub(crate) fn project_page(p: &Project, i: usize, sessions_known: bool) -> Strin
     }
     out += &p.queue.iter().enumerate().map(|(n, q)| queue_row(n + 1, q, None)).collect::<String>();
     out += "</section></div><aside class=\"hside\">";
-    out += &format!("<section class=\"card kpis\">{}{}{}{}</section>",
+    out += &format!("<section class=\"card kpis\">{}{}{}{}{}</section>",
                     kpi(&p.open().to_string(), "In progress", "กำลังทำ"), kpi(&p.approvals.to_string(), "Approved plans", "แผนอนุมัติ"),
-                    kpi(&p.blocked_total().to_string(), "Blocked", "ถูกระงับ"), kpi(&p.reviews().to_string(), "Security reviews", "ตรวจความปลอดภัย"));
+                    kpi(&p.blocked_total().to_string(), "Blocked", "ถูกระงับ"), kpi(&p.reviews().to_string(), "Security reviews", "ตรวจความปลอดภัย"), kpi_more(&[p]));
     let events: Vec<(&str, &Event)> = p.recent.iter().take(25).map(|e| (p.name.as_str(), e)).collect();
     out += &recent_card(&events, false);
     out += "</aside></div>";
