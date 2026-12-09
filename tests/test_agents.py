@@ -266,6 +266,12 @@ def case_every_agent_names_its_scope():
         assert "Your write scope, enforced by `guard_zones`" in text(name), name
 
 
+def case_intake_triager_sets_priority():
+    t = text("intake-triager")
+    for must in ("Priority", "P1", "P3"):
+        assert must in t, f"intake-triager: missing {must!r}"
+
+
 CASES = [(n[5:], f) for n, f in sorted(globals().items()) if n.startswith("case_")]
 
 

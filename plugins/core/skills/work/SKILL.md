@@ -25,6 +25,10 @@ In an onboarded project `guard_zones` blocks your edits outside `.uno/`, `CLAUDE
 
 **Screens are the members' job.** Delta (`verify`), Gamma (BEFORE/AFTER) and Theta (user-doc images) capture them with `doc_capture.py`, and Theta checks HTML with `doc_check.py`. You never open a browser (`guard_browser`) and never run these scripts (`guard_lead_bash`); you route and hand over names.
 
+## Started without a task id
+
+When the owner runs `/core:work` without a task id, do not guess. Run `python3 "<plugin>/scripts/task_queue.py"` (one plain command, read-only) and propose the first task under "Ready to start", with its priority and, if it was raised, which task waits on it. Start only after the owner confirms the task id. No ready task: say so, and name the first task waiting for approval or the first blocked one and what it waits for. The queue ranks by priority (`P1` first) and `depends_on`; the rules are in the script's header.
+
 ## Run the whole flow — stop only at these points
 
 Once started with a task id, carry the task through every step below in one go. Do not ask "shall I continue?", do not wait between steps, and do not hand the user commands to type that a member can run. The approved plan is the owner's go-ahead for everything in it. After approval, ask nothing about work the plan covers. Stop **only** for a decision the plan did not make:
@@ -57,7 +61,7 @@ When the PR is open, finish with a short report (PR link, review label, what the
 
 `route.py` and `ledger.py` are in this plugin's `scripts/` folder, two levels up from this skill's base directory: `<plugin>` = the base directory without `/skills/work`. Run them exactly as `python3 "<plugin>/scripts/route.py" …` and `python3 "<plugin>/scripts/ledger.py" …`, one plain command per Bash call (no pipes, redirects or `;`): UNO's hook then runs them without a prompt. Read their JSON output directly. The rules are in `references/routing.md`.
 
-**Your Bash is read-only** (the `guard_lead_bash` hook enforces it in onboarded projects): read-only git (`status`, `log`, `diff`, `show`, `rev-parse`, `ls-files`, `ls-tree`, `branch --list`, `remote get-url`, `symbolic-ref`, `merge-base`), `gh pr view/list/checks/diff`, `ls`, `cat`, `head`, `tail`, `wc`, `grep`, `find` without actions, `pwd`, `date`, and `route.py`/`ledger.py`. One plain command per call, run in the project folder: never `git -C`. Anything that changes or runs something goes to its member. Members write only inside their scope (`guard_zones`, `hooks/member_scopes.json`); a project adds globs in `.uno/member-scopes.json` (`{"add": {"ui-designer": ["web/views/**"]}}`).
+**Your Bash is read-only** (the `guard_lead_bash` hook enforces it in onboarded projects): read-only git (`status`, `log`, `diff`, `show`, `rev-parse`, `ls-files`, `ls-tree`, `branch --list`, `remote get-url`, `symbolic-ref`, `merge-base`), `gh pr view/list/checks/diff`, `ls`, `cat`, `head`, `tail`, `wc`, `grep`, `find` without actions, `pwd`, `date`, and `route.py`/`ledger.py`/`task_queue.py`. One plain command per call, run in the project folder: never `git -C`. Anything that changes or runs something goes to its member. Members write only inside their scope (`guard_zones`, `hooks/member_scopes.json`); a project adds globs in `.uno/member-scopes.json` (`{"add": {"ui-designer": ["web/views/**"]}}`).
 
 | When | Run | Then |
 |---|---|---|

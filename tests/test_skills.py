@@ -212,6 +212,23 @@ def case_new_project_writes_gitignore_first():
         assert must in s4, f"new-project step 4: missing {must!r}"
 
 
+def case_work_without_task_id_suggests_from_queue():
+    t = text(SKILLS / "work" / "SKILL.md")
+    for must in ("task_queue.py", "without a task id", "owner confirms"):
+        assert must in t, f"work: missing {must!r}"
+
+
+def case_tasks_template_has_priority():
+    t = text(SKILLS / "work" / "templates" / "tasks.md")
+    assert "| ID | Task | Priority |" in t, "template: Priority must follow Task"
+    for must in ("P1", "P2", "P3", "Empty counts as P2"):
+        assert must in t, f"template: missing {must!r}"
+
+
+def case_onboard_starters_are_p3():
+    assert "P3" in section(text(SKILLS / "onboard" / "SKILL.md"), "Phase 5 — First tasks at L1")
+
+
 CASES = [(n[5:], f) for n, f in sorted(globals().items()) if n.startswith("case_")]
 
 

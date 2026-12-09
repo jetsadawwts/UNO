@@ -2,6 +2,17 @@
 
 Newest first. Each entry: what changed, why, and what to do after updating.
 
+## v0.5.48 — 2026-12-09
+**Task priority and an "Up next" queue: which task to do first.** Spec: `docs/superpowers/specs/2026-12-09-task-priority-queue-design.md`, plan: `docs/superpowers/plans/2026-12-09-task-priority-queue.md`.
+- **`tasks.md` gets a `Priority` column** right after `Task`: `P1` (do first) · `P2` · `P3` (when time allows). Empty or anything else counts as P2 and shows as "—". Alpha proposes it for every new task with a one-line reason; onboarding's starter tasks are `P3`; the owner confirms it when moving a task to `ready`.
+- **The queue** lists only `ready` and `proposed` tasks, in three groups: Ready to start (nothing left to wait for) → Waiting for your approval (`proposed`) → Blocked (a `depends_on` task is not done, was dropped, does not exist, or they wait on each other). Inside a group: effective priority, own priority, task number.
+- **Raised priority:** a task takes the best priority of every open task waiting on it, directly or through others. A P3 task that a P1 task waits on is shown as P1 with "raised for T9".
+- **New read-only script `task_queue.py`** prints the queue (`--json` for machines). Uno may run it like `route.py` and `ledger.py`. `/core:work` without a task id now proposes the first ready task from it; the owner confirms before anything starts.
+- **Dashboard:** an "Up next" section on each project page (numbered, with the reason), a Priority column in the task table, and a "Ready to start" tile when there is at least one.
+- **One set of rules, two places:** the script and the dashboard both pass `tests/fixtures/task_queue_cases.json`, so they cannot drift apart unnoticed.
+- **Tests:** `tests/test_task_queue.py` 11/11, skills 25/25, agents 20/20, Rust workspace 162.
+- **After updating:** update the `core` plugin, reinstall the dashboard (`cargo install --path ~/UNO/uno/tools/uno-report --force --locked`) and restart `uno-report --serve`. Existing projects keep working without changes (every task counts as P2, ordered by `depends_on` and number). To set priorities, add `Priority` to the header of `.uno/tasks.md` right after `Task`, add one `---|` to the separator row, and put `P1`, `P2`, `P3` or nothing in each row — or ask Alpha to do it.
+
 ## v0.5.47 — 2026-12-08
 **The dashboard shows which model each member used, and flags a wrong one.** Spec: `docs/superpowers/specs/2026-12-08-model-usage-design.md`, plan: `docs/superpowers/plans/2026-12-08-model-usage.md`.
 - **`trace_tokens.py`** adds `expected` to each `tokens.log` line: the `model:` in the frontmatter of the member's agent file in this plugin (`agents/<id>.md`). Empty for Uno, for `inherit`, for agents of other plugins and for unsafe names; only names matching `[a-z0-9-]` are read, so no file outside `agents/` is opened.

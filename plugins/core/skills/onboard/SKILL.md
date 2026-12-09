@@ -81,7 +81,7 @@ Record in `.uno/baseline.md` (from git history and CI where available): median P
 
 ## Phase 5 — First tasks at L1
 
-Write 3 to 5 starter tasks into `.uno/tasks.md` with status `proposed`, all low risk, ranked:
+Write 3 to 5 starter tasks into `.uno/tasks.md` with status `proposed` and priority `P3`, all low risk, ranked:
 1. characterization tests for an untested but stable module
 2. documentation gaps found in discovery
 3. small, isolated bug fixes
