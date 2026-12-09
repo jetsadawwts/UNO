@@ -71,7 +71,7 @@ pub(crate) fn ledger_cell(items: &[&Deliverable]) -> String {
 }
 
 /// P1–P3 as a pill; anything else as a dash (v0.5.48).
-fn prio_pill(p: &str) -> String {
+pub(crate) fn prio_pill(p: &str) -> String {
     match p {
         "P1" => "<span class=\"pill s-blocked\">P1</span>".into(),
         "P2" => "<span class=\"pill s-ready\">P2</span>".into(),
@@ -343,29 +343,14 @@ pub(crate) fn feed(events: &[(&str, &Event)]) -> String {
     out + "</ul>"
 }
 
+/// The overview page (v0.5.49): see `home.rs`.
 pub(crate) fn overview(projects: &[Project], sessions_known: bool) -> String {
+    crate::home::home_view(projects, sessions_known)
+}
+
+/// Every chart and the models table across `projects` (the Stats tab since v0.5.49).
+pub(crate) fn overview_charts(projects: &[Project]) -> String {
     let all: Vec<&Project> = projects.iter().collect();
-    let mut out = tiles_for(&all, true);
-    out += &activity_panel(&all, sessions_known);
-
-    out += &format!(
-        "<h2>{}{} <span class=\"muted hint\">{}</span></h2><table><thead><tr><th>{}</th><th>{}</th><th>{}</th><th>{}</th><th>{}</th><th>{}</th><th>{}</th><th>{}</th><th>{}</th></tr></thead><tbody>",
-        icon("table"), t("Project summary", "สรุปรายโครงการ"),
-        t("Click a row for details · sorted by tasks in progress", "คลิกที่แถวเพื่อดูรายละเอียด · เรียงตามจำนวนงานที่อยู่ระหว่างดำเนินการ"),
-        t("Project", "โครงการ"), t("Period", "ช่วงเวลา"), t("Total tasks", "งานทั้งหมด"), t("Completed", "เสร็จสิ้น"),
-        t("In progress", "ระหว่างดำเนินการ"), t("Approved plans", "อนุมัติแผน"), t("Security reviews", "ตรวจสอบความปลอดภัย"),
-        t("Blocked", "ถูกระงับ"), t("File edits (review zone)", "แก้ไขไฟล์ (เขตตรวจสอบ)"));
-    let mut order: Vec<(usize, &Project)> = projects.iter().enumerate().collect();
-    order.sort_by_key(|(_, p)| std::cmp::Reverse(p.open()));
-    for (i, p) in order {
-        out += &format!(
-            "<tr class=\"go\" data-go=\"p{i}\"><td><a href=\"#\">{}</a></td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{} ({})</td></tr>",
-            esc(&p.name), period(p), p.tasks.len(), p.count_status(DONE), p.open(), p.approvals, p.reviews(),
-            p.blocked_total(), p.edits_normal + p.edits_review, p.edits_review);
-    }
-    out += "</tbody></table>";
-
-    // Charts across all projects.
     let tasks: Vec<&Task> = projects.iter().flat_map(|p| p.tasks.iter()).collect();
     let status: Vec<(String, String, usize, &'static str)> = sorted(status_map(&tasks)).into_iter()
         .map(|(k, v)| { let (en, th) = status_names(&k); (en, th, v, status_color(&k)) }).collect();
@@ -374,7 +359,7 @@ pub(crate) fn overview(projects: &[Project], sessions_known: bool) -> String {
         for (k, v) in &p.agents { *agents.entry(k.clone()).or_default() += v; }
     }
     let ag: Vec<Bar> = sorted(agents).into_iter().map(|(k, v)| Bar { en: k.clone(), th: k, value: v }).collect();
-    out += &format!("<h2>{}{}</h2><section class=\"charts\">", icon("bars"), t("Charts — all projects", "กราฟรวมทุกโครงการ"));
+    let mut out = String::from("<section class=\"charts\">");
     out += &donut("pie", ("Task status", "สถานะของงาน"), &status);
     out += &stacked_projects(&all);
     out += &daily_by_project(&all);
@@ -383,13 +368,7 @@ pub(crate) fn overview(projects: &[Project], sessions_known: bool) -> String {
     out += &heatmap(&all);
     out += &token_charts(&all);
     out += "</section>";
-    out += &model_table(&all);
-
-    let mut events: Vec<(&str, &Event)> = projects.iter().flat_map(|p| p.recent.iter().map(move |e| (p.name.as_str(), e))).collect();
-    events.sort_by(|a, b| b.1.time.cmp(&a.1.time));
-    events.truncate(25);
-    out += &format!("<h2>{}{}</h2>", icon("activity"), t("Recent activity", "กิจกรรมล่าสุด"));
-    out + &feed(&events)
+    out + &model_table(&all)
 }
 
 pub(crate) fn project_view(p: &Project, sessions_known: bool) -> String {

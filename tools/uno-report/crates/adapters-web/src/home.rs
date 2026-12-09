@@ -2,6 +2,186 @@
 //! recent activity and one card per project.
 
 use domain::{Project, QueueItem};
+use domain::{Event, Group, Why, DONE, DROPPED};
+
+use crate::views::{compact, ev_t, prio_pill};
+use crate::*;
+
+/// How many "needs attention" rows show before the rest fold away.
+const ATTN_SHOWN: usize = 8;
+
+fn kind_tag(k: AttnKind) -> String {
+    let (en, th, class) = match k {
+        AttnKind::Escalated => ("Escalated", "ตัดสินใจ", "k-esc"),
+        AttnKind::Model => ("Model", "โมเดล", "k-model"),
+        AttnKind::Deliverables => ("Subtasks", "งานย่อย", "k-sub"),
+        AttnKind::Approval => ("Approval", "อนุมัติ", "k-ok"),
+    };
+    format!("<span class=\"tag {class}\">{}</span>", t(en, th))
+}
+
+fn att_row(a: &Attn) -> String {
+    format!("<a class=\"att\" href=\"#\" data-go=\"{}\">{}<span class=\"att-t\">{}</span><span class=\"att-p\">{}</span></a>",
+            esc(&a.pid), kind_tag(a.kind), t(&a.en, &a.th), esc(&a.project))
+}
+
+/// The "Needs attention" card: the first eight rows, the rest folded.
+pub(crate) fn attention_card(items: &[&Attn]) -> String {
+    let mut out = format!("<section class=\"card\"><h2>{}</h2>", t("Needs attention", "ต้องจัดการ"));
+    if items.is_empty() {
+        out += &format!("<p class=\"muted\">{}</p>", t("Nothing needs you right now.", "ตอนนี้ไม่มีเรื่องต้องจัดการ"));
+    }
+    for a in items.iter().take(ATTN_SHOWN) {
+        out += &att_row(a);
+    }
+    if items.len() > ATTN_SHOWN {
+        let n = items.len() - ATTN_SHOWN;
+        out += &format!("<details class=\"more\"><summary>{}</summary>{}</details>",
+                        t(&format!("and {n} more"), &format!("อีก {n} รายการ")),
+                        items[ATTN_SHOWN..].iter().map(|a| att_row(a)).collect::<String>());
+    }
+    out + "</section>"
+}
+
+/// One numbered queue row; `project` is shown when the list mixes projects.
+pub(crate) fn queue_row(n: usize, q: &QueueItem, project: Option<&str>) -> String {
+    let own = q.own.map(|o| format!("P{o}")).unwrap_or_default();
+    let (gen, gth) = match q.group {
+        Group::Ready => ("Ready", "พร้อมเริ่ม"),
+        Group::Proposed => ("Needs approval", "รออนุมัติ"),
+        Group::Waiting => ("Blocked", "ติดรอ"),
+    };
+    let mut en: Vec<String> = project.map(|p| vec![p.to_string()]).unwrap_or_default();
+    let mut th = en.clone();
+    if let Some(by) = &q.raised_by {
+        en.push(format!("raised for {by} (P{})", q.effective));
+        th.push(format!("ยกขึ้นเพราะ {by} รออยู่ (P{})", q.effective));
+    }
+    for (id, why) in &q.waits {
+        let (we, wt) = match why {
+            Why::Open => ("", ""),
+            Why::Dropped => (" (dropped)", " (ยกเลิกแล้ว)"),
+            Why::Missing => (" (not found)", " (ไม่พบงานนี้)"),
+            Why::Cycle => (" (waits on each other)", " (รอกันเป็นวง)"),
+        };
+        en.push(format!("waiting for {id}{we}"));
+        th.push(format!("รอ {id}{wt}"));
+    }
+    format!("<div class=\"qrow\"><span class=\"qn\">{n}.</span>{}<span class=\"qt\"><b>{}</b> {}<small>{}</small></span><span class=\"qs\">{}</span></div>",
+            prio_pill(&own), esc(&q.id), esc(&short(&q.title, 120)), t(&en.join(" · "), &th.join(" · ")), t(gen, gth))
+}
+
+fn kpis(ps: &[&Project]) -> String {
+    let sum = |f: &dyn Fn(&Project) -> usize| ps.iter().map(|p| f(p)).sum::<usize>();
+    let (tasks, done, dropped) = (sum(&|p| p.tasks.len()), sum(&|p| p.count_status(DONE)), sum(&|p| p.count_status(DROPPED)));
+    let mut tok = domain::TokenUse::default();
+    for p in ps { tok.merge(&p.tokens); }
+    let tokens = if tok.is_empty() { "—".to_string() } else { compact(tok.fresh()) };
+    let k = |n: String, en: &str, th: &str| format!("<div class=\"kpi\"><b>{}</b>{}</div>", esc(&n), t(en, th));
+    format!("<section class=\"card kpis\">{}{}{}{}</section>",
+            k(format!("{done} / {tasks}"), "Done", "งานเสร็จ"), k((tasks - done - dropped).to_string(), "In progress", "กำลังทำ"),
+            k(sum(&|p| p.approvals).to_string(), "Approved plans", "แผนอนุมัติ"), k(tokens, "Tokens", "โทเคน"))
+}
+
+/// Recent activity: five rows, and up to 25 behind "See all".
+pub(crate) fn recent_card(events: &[(&str, &Event)], show_project: bool) -> String {
+    let row = |(p, e): &(&str, &Event)| format!("<li><span>{}</span><small>{}<span class=\"ago\" data-time=\"{}\"></span></small></li>",
+        ev_t(e), if show_project { format!("{} · ", esc(p)) } else { String::new() }, esc(&e.time));
+    let mut out = format!("<section class=\"card\"><h2>{}</h2><ul class=\"recent\">", t("Recent", "ล่าสุด"));
+    if events.is_empty() {
+        out += &format!("<li class=\"muted\">{}</li>", t("No activity yet", "ยังไม่มีกิจกรรม"));
+    }
+    out += &events.iter().take(5).map(row).collect::<String>();
+    out += "</ul>";
+    if events.len() > 5 {
+        out += &format!("<details class=\"more\"><summary>{}</summary><ul class=\"recent\">{}</ul></details>",
+                        t("See all", "ดูทั้งหมด"), events.iter().skip(5).take(20).map(row).collect::<String>());
+    }
+    out + "</section>"
+}
+
+/// The live status line the page ages itself (same data and classes as the team activity cards).
+pub(crate) fn live_status(p: &Project, sessions_known: bool) -> String {
+    let at = p.activity().map(|e| e.time.as_str()).unwrap_or("");
+    let sess = if sessions_known { p.sessions.to_string() } else { "?".into() };
+    format!("<span class=\"lstat\" data-last=\"{}\" data-sessions=\"{sess}\"><span class=\"st st-working\">{}</span><span class=\"st st-open\">{}</span><span class=\"st st-idle\">{}</span></span>",
+            esc(at), t("Working", "กำลังทำงาน"), t("Session open, idle", "เปิด session อยู่ ว่าง"), t("Not running", "ไม่ได้ทำงาน"))
+}
+
+fn project_card(i: usize, p: &Project, sessions_known: bool) -> String {
+    let (done, dropped, total) = (p.count_status(DONE), p.count_status(DROPPED), p.tasks.len());
+    let pct = if total > dropped { done * 100 / (total - dropped) } else { 0 };
+    let last = p.activity().map(ev_t).unwrap_or_else(|| t("No activity yet", "ยังไม่มีกิจกรรม"));
+    format!("<a class=\"pcard\" href=\"#\" data-go=\"p{i}\"><span class=\"pc-top\"><b>{}</b>{}</span>\
+             <span class=\"pbar\"><span class=\"pbarfill\" style=\"width:{pct}%\"></span></span><small>{}</small><span class=\"pc-last\">{}</span></a>",
+            esc(&p.name), live_status(p, sessions_known),
+            t(&format!("Done {done} of {total} · in progress {} · Blocked {} · Security reviews {}", p.open(), p.blocked_total(), p.reviews()),
+              &format!("เสร็จ {done} จาก {total} · กำลังทำ {} · ถูกระงับ {} · ตรวจความปลอดภัย {}", p.open(), p.blocked_total(), p.reviews())),
+            last)
+}
+
+fn headline(n: usize, ready: usize, open_sessions: Option<(usize, usize)>) -> String {
+    let (en, th) = match n {
+        0 => ("Nothing needs you".to_string(), "ไม่มีเรื่องต้องจัดการ".to_string()),
+        1 => ("1 thing needs you today".to_string(), "วันนี้มี 1 เรื่องต้องจัดการ".to_string()),
+        n => (format!("{n} things need you today"), format!("วันนี้มี {n} เรื่องต้องจัดการ")),
+    };
+    let (mut sen, mut sth) = (format!("{ready} ready to start"), format!("พร้อมเริ่ม {ready} งาน"));
+    if let Some((open, all)) = open_sessions {
+        sen += &format!(" · a session is open in {open} of {all} projects");
+        sth += &format!(" · เปิด session อยู่ {open} จาก {all} โครงการ");
+    }
+    format!("<div class=\"hhead\"><h1>{}</h1><p class=\"muted\">{}</p></div>", t(&en, &th), t(&sen, &sth))
+}
+
+/// One filter's whole overview: `key` is `*` (all projects) or a project's name.
+fn block(key: &str, projects: &[Project], picked: &[usize], attn: &[Attn], sessions_known: bool) -> String {
+    let ps: Vec<&Project> = picked.iter().map(|&i| &projects[i]).collect();
+    let mine: Vec<&Attn> = attn.iter().filter(|a| key == "*" || a.project == key).collect();
+    let ready = ps.iter().map(|p| p.queue.iter().filter(|q| q.group == Group::Ready).count()).sum();
+    let sess = sessions_known.then(|| (ps.iter().filter(|p| p.sessions > 0).count(), ps.len()));
+    let mut out = format!("<div class=\"fblock\" data-proj=\"{}\">{}<div class=\"hcols\"><div class=\"hmain\">",
+                          esc(key), headline(mine.len(), ready, sess));
+    out += &attention_card(&mine);
+    let queue: Vec<(usize, &QueueItem)> = global_queue(projects).into_iter().filter(|(i, _)| picked.contains(i)).collect();
+    out += &format!("<section class=\"card\"><h2>{} <small class=\"muted\">{}</small></h2>",
+                    t("Up next", "คิวงาน"), t("by priority and what waits on what", "เรียงจากความสำคัญและงานที่รอ"));
+    if queue.is_empty() {
+        out += &format!("<p class=\"muted\">{}</p>", t("No ready or proposed tasks.", "ไม่มีงานที่พร้อมเริ่มหรือรออนุมัติ"));
+    }
+    for (n, (i, q)) in queue.iter().enumerate() {
+        out += &queue_row(n + 1, q, (ps.len() > 1).then(|| projects[*i].name.as_str()));
+    }
+    out += "</section></div><aside class=\"hside\">";
+    out += &kpis(&ps);
+    let mut events: Vec<(&str, &Event)> = ps.iter().flat_map(|p| p.recent.iter().map(move |e| (p.name.as_str(), e))).collect();
+    events.sort_by(|a, b| b.1.time.cmp(&a.1.time));
+    events.truncate(25);
+    out += &recent_card(&events, ps.len() > 1);
+    out += &format!("</aside></div><h2>{}</h2><div class=\"pcards\">", t("Projects", "โครงการ"));
+    out += &picked.iter().map(|&i| project_card(i, &projects[i], sessions_known)).collect::<String>();
+    out + "</div></div>"
+}
+
+/// The overview: filter chips, then one block per filter (`*` and each project); the page shows one.
+pub(crate) fn home_view(projects: &[Project], sessions_known: bool) -> String {
+    if projects.is_empty() {
+        return format!("<div class=\"fblock\" data-proj=\"*\">{}<p class=\"muted\">{}</p></div>",
+                       headline(0, 0, None), t("No projects yet. Onboard one with /core:onboard.", "ยังไม่มีโครงการ เริ่มด้วย /core:onboard"));
+    }
+    let attn = attention(projects);
+    let mut out = format!("<div class=\"chips\" role=\"group\" aria-label=\"Project\"><button class=\"chip on\" data-f=\"*\">{}</button>",
+                          t("All projects", "ทุกโครงการ"));
+    for p in projects {
+        out += &format!("<button class=\"chip\" data-f=\"{}\">{}</button>", esc(&p.name), esc(&p.name));
+    }
+    out += "</div>";
+    out += &block("*", projects, &(0..projects.len()).collect::<Vec<_>>(), &attn, sessions_known);
+    for (i, p) in projects.iter().enumerate() {
+        out += &block(&p.name, projects, &[i], &attn, sessions_known);
+    }
+    out
+}
 
 /// What the owner should act on, most urgent kind first (v0.5.49).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -119,5 +299,53 @@ mod tests {
         let ps = sample();
         let q: Vec<(usize, &str)> = global_queue(&ps).into_iter().map(|(i, it)| (i, it.id.as_str())).collect();
         assert_eq!(q, vec![(1, "T9"), (0, "T4"), (0, "T3"), (1, "T8")], "ready before proposed; P1 before P2; then project name");
+    }
+
+    #[test]
+    fn headline_counts_attention_and_says_when_nothing_is_left() {
+        let h = home_view(&sample(), true);
+        assert!(h.contains("5 things need you today") && h.contains("วันนี้มี 5 เรื่องต้องจัดการ"), "all projects");
+        assert!(h.contains("1 thing needs you today"), "project b alone has one");
+        let mut quiet = Project { name: "q".into(), tasks: vec![task("T1", "done", "")], ..Default::default() };
+        quiet.finish();
+        let h = home_view(&[quiet], true);
+        assert!(h.contains("Nothing needs you") && h.contains("ไม่มีเรื่องต้องจัดการ"));
+    }
+
+    #[test]
+    fn no_projects_shows_an_empty_state() {
+        let h = home_view(&[], true);
+        assert!(h.contains("No projects yet") && h.contains("ยังไม่มีโครงการ"));
+        assert!(!h.contains("class=\"pcard\""));
+    }
+
+    #[test]
+    fn long_attention_lists_fold_after_eight() {
+        let tasks: Vec<Task> = (1..=12).map(|n| task(&format!("T{n}"), "proposed", "")).collect();
+        let mut p = Project { name: "big".into(), tasks, ..Default::default() };
+        p.finish();
+        let h = home_view(&[p], true);
+        let block = h.split("data-proj=\"*\"").nth(1).unwrap();
+        let shown = block.split("<details").next().unwrap();
+        assert_eq!(shown.matches("class=\"att\"").count(), 8, "{shown}");
+        assert!(block.contains("and 4 more") && block.contains("อีก 4 รายการ"));
+    }
+
+    #[test]
+    fn four_numbers_feed_and_project_cards() {
+        let mut ps = sample();
+        ps[0].name = "a \"b\" <c>".into();
+        ps[0].recent = (1..=7).map(|n| domain::Event { time: format!("2026-01-0{n}T00:00:00+00:00"),
+                                                         kind: domain::EventKind::PlanApproved { task: format!("T{n}") } }).collect();
+        let h = home_view(&ps, true);
+        for want in ["Done", "งานเสร็จ", "0 / 6", "In progress", "Approved plans", "Tokens", "Recent", "See all", "ดูทั้งหมด"] {
+            assert!(h.contains(want), "missing {want}");
+        }
+        assert!(h.contains("class=\"pcard\"") && h.contains("data-go=\"p0\"") && h.contains("data-go=\"p1\""));
+        assert!(h.contains("a &quot;b&quot; &lt;c&gt;") && !h.contains("<c>"), "names are escaped");
+        assert!(h.contains("class=\"pbarfill\""), "progress bar");
+        assert!(h.contains("Blocked") && h.contains("Security reviews"), "moved into the cards");
+        assert!(h.contains("data-f=\"*\"") && h.contains("data-f=\"b\""), "filter chips");
+        assert!(!h.contains("Project summary") && !h.contains("Charts — all projects"));
     }
 }
