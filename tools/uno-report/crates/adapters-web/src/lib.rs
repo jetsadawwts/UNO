@@ -1,6 +1,7 @@
 //! HTML views, charts, assets and the local live server.
 mod assets;
 mod charts;
+mod home;
 mod html;
 mod manual;
 mod office;
