@@ -561,6 +561,9 @@ def main():
     for label, cmd, want in (
         ("plain command", "git status", 0),
         ("plugin script with quoted path", f'python3 "{os.path.join(ROOT, "plugins", "core", "scripts", "route.py")}" c1 --request', 0),
+        ("task_queue.py (v0.5.48)", f'python3 "{os.path.join(ROOT, "plugins", "core", "scripts", "task_queue.py")}"', 0),
+        ("task_queue.py --json (v0.5.48)", f'python3 "{os.path.join(ROOT, "plugins", "core", "scripts", "task_queue.py")}" --json', 0),
+        ("task_queue.py with a redirect", f'python3 "{os.path.join(ROOT, "plugins", "core", "scripts", "task_queue.py")}" > q.txt', 2),
         ("pipe inside single quotes", "grep -n 'a|b' file.txt", 0),
         ("semicolon inside double quotes", 'git log --format="%h; %s" -3', 0),
         ("semicolon", "ls .uno; cat .uno/zones", 2),

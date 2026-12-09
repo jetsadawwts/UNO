@@ -64,7 +64,8 @@ pub fn queue(tasks: &[Task]) -> Vec<QueueItem> {
             if cur == target {
                 return true;
             }
-            if !seen.insert(cur) {
+            // a closed task no longer waits on anything: its old depends_on cannot close a cycle
+            if !seen.insert(cur) || !by_id.get(cur).is_some_and(|t| is_open(t)) {
                 continue;
             }
             if let Some(t) = by_id.get(cur) {
@@ -89,7 +90,7 @@ pub fn queue(tasks: &[Task]) -> Vec<QueueItem> {
         let mut best: Option<&str> = None;
         for w in all_waiters(&t.id) {
             let r = rank(by_id[w]);
-            if r < mine && best.is_none_or(|b| (r, num(w)) < (rank(by_id[b]), num(b))) {
+            if r < mine && best.is_none_or(|b| (r, num(w), w) < (rank(by_id[b]), num(b), b)) {
                 best = Some(w);
             }
         }
@@ -115,6 +116,7 @@ pub fn queue(tasks: &[Task]) -> Vec<QueueItem> {
             effective: best.map(|b| rank(by_id[b])).unwrap_or(mine), raised_by: best.map(str::to_string), waits,
         });
     }
-    items.sort_by_key(|i| (i.group, i.effective, i.own.unwrap_or(2), num(&i.id)));
+    items.sort_by(|a, b| (a.group, a.effective, a.own.unwrap_or(2), num(&a.id), &a.id)
+        .cmp(&(b.group, b.effective, b.own.unwrap_or(2), num(&b.id), &b.id)));
     items
 }

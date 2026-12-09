@@ -33,6 +33,8 @@ def main():
             except ValueError:
                 got = {"rc": r.returncode, "stderr": r.stderr[-300:]}
             check(case["name"], got, case["queue"])
+        r = run(["--tasks", os.path.join(tmp, "elsewhere.md")], tmp)
+        check("missing --tasks file is named", "elsewhere.md" in r.stdout and r.returncode == 0, True)
         r = run([], tmp)
         check("no file: exit 0", r.returncode, 0)
         check("no file: says so", "no .uno/tasks.md" in r.stdout, True)

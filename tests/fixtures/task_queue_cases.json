@@ -285,5 +285,105 @@
     ]
    }
   ]
+ },
+ {
+  "name": "closed tasks do not make cycles",
+  "tasks_md": "| ID | Task | Priority | depends_on | Status |\n|---|---|---|---|---|\n| T1 | a | P2 | T2 | ready |\n| T2 | b | P2 | T1 | done |\n",
+  "queue": [
+   {
+    "id": "T1",
+    "group": "ready",
+    "own": 2,
+    "effective": 2,
+    "raised_by": null,
+    "waits": []
+   }
+  ]
+ },
+ {
+  "name": "lowercase ids count, Thai digits do not",
+  "tasks_md": "| ID | Task | Priority | depends_on | Status |\n|---|---|---|---|---|\n| T1 | a | P2 | t2 | ready |\n| T2 | b | P2 | — | in-progress |\n| T๑ | c | P1 | — | ready |\n",
+  "queue": [
+   {
+    "id": "T1",
+    "group": "waiting",
+    "own": 2,
+    "effective": 2,
+    "raised_by": null,
+    "waits": [
+     {
+      "id": "T2",
+      "why": "open"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "duplicate header names: first wins",
+  "tasks_md": "| ID | Task | Status | Priority | Status |\n|---|---|---|---|---|\n| T1 | a | ready | P1 | done |\n",
+  "queue": [
+   {
+    "id": "T1",
+    "group": "ready",
+    "own": 1,
+    "effective": 1,
+    "raised_by": null,
+    "waits": []
+   }
+  ]
+ },
+ {
+  "name": "cells with notes",
+  "tasks_md": "| ID | Task | Priority | depends_on | Status |\n|---|---|---|---|---|\n| T1 | a | **P2** (asked) | — | `Ready` (owner ok) |\n",
+  "queue": [
+   {
+    "id": "T1",
+    "group": "ready",
+    "own": 2,
+    "effective": 2,
+    "raised_by": null,
+    "waits": []
+   }
+  ]
+ },
+ {
+  "name": "T01 and T1 tie by id text",
+  "tasks_md": "| ID | Task | Priority | depends_on | Status |\n|---|---|---|---|---|\n| T1 | a | P2 | — | ready |\n| T01 | b | P2 | — | ready |\n| T5 | top | P1 | T1, T01 | proposed |\n",
+  "queue": [
+   {
+    "id": "T01",
+    "group": "ready",
+    "own": 2,
+    "effective": 1,
+    "raised_by": "T5",
+    "waits": []
+   },
+   {
+    "id": "T1",
+    "group": "ready",
+    "own": 2,
+    "effective": 1,
+    "raised_by": "T5",
+    "waits": []
+   },
+   {
+    "id": "T5",
+    "group": "waiting",
+    "own": 1,
+    "effective": 1,
+    "raised_by": null,
+    "waits": [
+     {
+      "id": "T1",
+      "why": "open"
+     },
+     {
+      "id": "T01",
+      "why": "open"
+     }
+    ]
+   }
+  ]
  }
 ]

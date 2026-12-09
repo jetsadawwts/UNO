@@ -20,9 +20,9 @@ import sys
 
 DONE = {"done", "merged"}
 DROPPED = {"dropped", "won't", "wont"}
-TASK_ID = re.compile(r"T\d+")
+TASK_ID = re.compile(r"T[0-9]+")
 # Same as the dashboard: an id ends at any character that is not an ASCII letter or digit (Thai text, `_`, `(`).
-DEP_ID = re.compile(r"(?<![A-Za-z0-9])T[0-9]+(?![A-Za-z0-9])")
+DEP_ID = re.compile(r"(?<![A-Za-z0-9])[Tt][0-9]+(?![A-Za-z0-9])")
 GROUPS = ("ready", "proposed", "waiting")
 
 
@@ -32,7 +32,9 @@ def cells(line):
 
 
 def word(cell):
-    return cell.lower().strip("*`").split()[0] if cell.strip("*` ") else ""
+    """First word of a cell, lower-case, without `*` or backticks anywhere (`**P2** (asked)` -> `p2`)."""
+    parts = cell.replace("*", "").replace("`", "").lower().split()
+    return parts[0] if parts else ""
 
 
 def parse(text):
@@ -43,7 +45,9 @@ def parse(text):
             continue
         c = cells(line)
         if c and c[0] == "ID":
-            cols = {name: i for i, name in enumerate(c)}
+            cols = {}
+            for i, name in enumerate(c):
+                cols.setdefault(name, i)  # a repeated header name: the first column wins
             continue
         if not cols or "Status" not in cols:
             continue
@@ -52,11 +56,10 @@ def parse(text):
             continue
         seen.add(tid)
         get = lambda name: c[cols[name]] if name in cols and cols[name] < len(c) else ""
-        status = get("Status").strip().strip("*`").strip().lower()
-        status = status.split()[0] if status else ""
+        status = word(get("Status"))
         prio = word(get("Priority")).upper()
         deps = []
-        for d in DEP_ID.findall(get("depends_on")):
+        for d in (x.upper() for x in DEP_ID.findall(get("depends_on"))):
             if d not in deps:
                 deps.append(d)
         tasks.append({"id": tid, "title": get("Task"), "status": status,
@@ -87,7 +90,8 @@ def queue(tasks):
             cur = stack.pop()
             if cur == target:
                 return True
-            if cur in seen or cur not in by_id:
+            # a closed task no longer waits on anything: its old depends_on cannot close a cycle
+            if cur in seen or cur not in open_ids:
                 continue
             seen.add(cur)
             stack.extend(by_id[cur]["deps"])
@@ -111,7 +115,7 @@ def queue(tasks):
         best = None
         for w in all_waiters(t["id"]):
             r = rank(by_id[w])
-            if r < own and (best is None or (r, num(w)) < (rank(by_id[best]), num(best))):
+            if r < own and (best is None or (r, num(w), w) < (rank(by_id[best]), num(best), best)):
                 best = w
         waits = []
         for d in t["deps"]:
@@ -128,7 +132,7 @@ def queue(tasks):
                       "own": t["priority"], "effective": rank(by_id[best]) if best else own,
                       "raised_by": best, "waits": waits})
     items.sort(key=lambda i: (GROUPS.index(i["group"]), i["effective"],
-                              i["own"] if i["own"] is not None else 2, num(i["id"])))
+                              i["own"] if i["own"] is not None else 2, num(i["id"]), i["id"]))
     return items
 
 
@@ -161,7 +165,7 @@ def main(argv=None):
         with open(a.tasks, encoding="utf-8") as f:
             text = f.read()
     except OSError:
-        print("no .uno/tasks.md")
+        print(f"no {a.tasks}")
         return 0
     except UnicodeDecodeError:
         print(f"cannot read {a.tasks}: not UTF-8 (save it as UTF-8)")
