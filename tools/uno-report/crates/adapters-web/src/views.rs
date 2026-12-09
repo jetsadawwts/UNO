@@ -33,16 +33,16 @@ pub(crate) fn ev_t(e: &Event) -> String {
 // ---------------------------------------------------------------- sections
 
 pub(crate) fn task_table(tasks: &[&Task], p: &Project) -> String {
-    let mut out = format!("<table><thead><tr><th>{}</th><th>{}</th><th>{}</th><th>{}</th></tr></thead><tbody>",
-                          t("Task ID", "รหัส"), t("Status", "สถานะ"), t("Description", "รายละเอียดงาน"),
+    let mut out = format!("<table><thead><tr><th>{}</th><th>{}</th><th>{}</th><th>{}</th><th>{}</th></tr></thead><tbody>",
+                          t("Task ID", "รหัส"), t("Priority", "ความสำคัญ"), t("Status", "สถานะ"), t("Description", "รายละเอียดงาน"),
                           t("Deliverables", "งานย่อย"));
     if tasks.is_empty() {
-        out += &format!("<tr><td colspan=\"4\" class=\"muted\">{}</td></tr>", t("No items", "ไม่มีรายการ"));
+        out += &format!("<tr><td colspan=\"5\" class=\"muted\">{}</td></tr>", t("No items", "ไม่มีรายการ"));
     }
     for task in tasks {
         let (en, th) = status_names(&task.status);
-        out += &format!("<tr><td>{}</td><td><span class=\"pill s-{}\">{}</span></td><td>{}</td><td>{}</td></tr>",
-                        esc(&task.id), esc(&task.status), t(&en, &th), esc(&short(&task.title, 160)),
+        out += &format!("<tr><td>{}</td><td>{}</td><td><span class=\"pill s-{}\">{}</span></td><td>{}</td><td>{}</td></tr>",
+                        esc(&task.id), prio_pill(&task.priority), esc(&task.status), t(&en, &th), esc(&short(&task.title, 160)),
                         ledger_cell(&p.deliverables_of(&task.id)));
     }
     out + "</tbody></table>"
@@ -68,6 +68,60 @@ pub(crate) fn ledger_cell(items: &[&Deliverable]) -> String {
         th += &format!(" · {rth} {n}");
     }
     t(&en, &th)
+}
+
+/// P1–P3 as a pill; anything else as a dash (v0.5.48).
+fn prio_pill(p: &str) -> String {
+    match p {
+        "P1" => "<span class=\"pill s-blocked\">P1</span>".into(),
+        "P2" => "<span class=\"pill s-ready\">P2</span>".into(),
+        "P3" => "<span class=\"pill\">P3</span>".into(),
+        _ => "<span class=\"muted\">—</span>".into(),
+    }
+}
+
+/// "Up next": the project's queue, numbered, in three groups, with why each task sits where it is (v0.5.48).
+pub(crate) fn queue_section(p: &Project) -> String {
+    use domain::{Group, Why};
+    if p.queue.is_empty() {
+        return String::new();
+    }
+    let mut out = format!("<h2>{}{}</h2><table><thead><tr><th>#</th><th>{}</th><th>{}</th><th>{}</th><th>{}</th></tr></thead><tbody>",
+                          icon("list"), t("Up next", "คิวงาน"), t("Task ID", "รหัส"), t("Priority", "ความสำคัญ"),
+                          t("Description", "รายละเอียดงาน"), t("Why here", "เหตุผล"));
+    let mut current = None;
+    for (n, q) in p.queue.iter().enumerate() {
+        if current != Some(q.group) {
+            current = Some(q.group);
+            let (en, th) = match q.group {
+                Group::Ready => ("Ready to start", "พร้อมเริ่ม"),
+                Group::Proposed => ("Waiting for your approval", "รออนุมัติ"),
+                Group::Waiting => ("Blocked", "ติดรอ"),
+            };
+            out += &format!("<tr><td colspan=\"5\" class=\"muted\">{}</td></tr>", t(en, th));
+        }
+        let mut en: Vec<String> = Vec::new();
+        let mut th: Vec<String> = Vec::new();
+        if let Some(by) = &q.raised_by {
+            en.push(format!("raised for {by} (P{})", q.effective));
+            th.push(format!("ยกขึ้นเพราะ {by} รออยู่ (P{})", q.effective));
+        }
+        for (id, why) in &q.waits {
+            let (we, wt) = match why {
+                Why::Open => ("", ""),
+                Why::Dropped => (" (dropped)", " (ยกเลิกแล้ว)"),
+                Why::Missing => (" (not found)", " (ไม่พบงานนี้)"),
+                Why::Cycle => (" (waits on each other)", " (รอกันเป็นวง)"),
+            };
+            en.push(format!("waiting for {id}{we}"));
+            th.push(format!("รอ {id}{wt}"));
+        }
+        let own = q.own.map(|o| format!("P{o}")).unwrap_or_default();
+        out += &format!("<tr><td>{}.</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>",
+                        n + 1, esc(&q.id), prio_pill(&own), esc(&short(&q.title, 160)),
+                        if en.is_empty() { String::new() } else { t(&en.join("; "), &th.join("; ")) });
+    }
+    out + "</tbody></table>"
 }
 
 /// Items not done or dropped in open tasks: what the owner should look at (v0.5.39).
@@ -114,6 +168,12 @@ pub(crate) fn tiles_for(projects: &[&Project], show_count: bool) -> String {
     if ledgers > 0 {
         out += &tile("list", ("Deliverables to look at", "งานย่อยที่ต้องดู"), sum(&|p| p.attention()),
                      ("Partly or not done, in open tasks".into(), "เสร็จบางส่วนหรือไม่เสร็จ ในงานที่ยังไม่ปิด".into()));
+    }
+    let ready = sum(&|p| p.queue.iter().filter(|q| q.group == domain::Group::Ready).count());
+    if ready > 0 {
+        out += &tile("check", ("Ready to start", "พร้อมเริ่ม"), ready,
+                     ("Ready tasks with nothing left to wait for (see Up next)".into(),
+                      "งานพร้อมเริ่มที่ไม่ต้องรองานอื่นแล้ว (ดูคิวงาน)".into()));
     }
     let wrong = sum(&|p| p.model_mismatches());
     if wrong > 0 {
@@ -337,6 +397,7 @@ pub(crate) fn project_view(p: &Project, sessions_known: bool) -> String {
     out += &tiles_for(&[p], false);
     out += &activity_panel(&[p], sessions_known);
     let open: Vec<&Task> = p.tasks.iter().filter(|t| is_open(t)).collect();
+    out += &queue_section(p);
     out += &format!("<h2>{}{}</h2>", icon("list"), t("Tasks in progress", "งานที่อยู่ระหว่างดำเนินการ"));
     out += &task_table(&open, p);
     out += &open_deliverables(p);
@@ -567,5 +628,32 @@ mod ledger_tests {
         let both = model_table(&[&bad, &model_project("c", "qwen3.8:27b")]);
         assert_eq!(both.matches(">qwen3.8:27b<").count(), 1, "same member and model across projects is one row: {both}");
         assert!(both.contains(">6<"), "tokens add up (thousands): {both}");
+    }
+
+    fn queue_project() -> Project {
+        let row = |id: &str, prio: &str, deps: &[&str], status: &str| Task {
+            id: id.into(), title: format!("task {id}"), status: status.into(), priority: prio.into(),
+            depends_on: deps.iter().map(|d| d.to_string()).collect() };
+        let mut p = Project { name: "q".into(), tasks: vec![row("T4", "P3", &[], "ready"), row("T9", "P1", &["T5"], "ready"),
+                                                            row("T5", "", &["T4"], "proposed"), row("T6", "P2", &[], "ready")],
+                              ..Default::default() };
+        p.finish();
+        p
+    }
+
+    #[test]
+    fn queue_section_numbers_groups_and_explains() {
+        assert_eq!(queue_section(&Project::default()), "");
+        let p = queue_project();
+        let q = queue_section(&p);
+        assert!(q.contains("Up next") && q.contains("คิวงาน"), "{q}");
+        let (t4, t6) = (q.find(">T4<").unwrap(), q.find(">T6<").unwrap());
+        assert!(t4 < t6, "T4 is raised to P1 so it comes before T6 (P2): {q}");
+        assert!(q.contains(">1.<") && q.contains("raised for T9") && q.contains("ยกขึ้นเพราะ T9 รออยู่"), "{q}");
+        assert!(q.contains("waiting for T5") && q.contains("รอ T5"), "{q}");
+        let tb = task_table(&p.tasks.iter().collect::<Vec<_>>(), &p);
+        assert!(tb.contains("Priority") && tb.contains("ความสำคัญ") && tb.contains(">P3<") && tb.contains(">—<"), "{tb}");
+        assert!(tiles_for(&[&p], false).contains("Ready to start"));
+        assert!(!tiles_for(&[&Project::default()], false).contains("Ready to start"));
     }
 }

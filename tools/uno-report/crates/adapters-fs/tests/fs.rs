@@ -48,7 +48,7 @@ fn store_lists_fixture_projects() {
     let names: Vec<_> = p.iter().map(|p| p.name.as_str()).collect();
     assert_eq!(names, ["alpha", "beta"]);
     assert_eq!(p[0].audit.len(), 15, "13 + two model lines in tokens.log (v0.5.47)");
-    assert_eq!(p[0].tasks.len(), 4);
+    assert_eq!(p[0].tasks.len(), 6, "4 + T5, T6 added for the queue (v0.5.48)");
     assert!(p[1].audit.is_empty());
     assert_eq!(p[1].tasks.len(), 1);
 }
