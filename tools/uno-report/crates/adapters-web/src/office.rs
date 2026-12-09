@@ -453,7 +453,7 @@ mod tests {
     fn needs_you_has_finished_uno_turns_and_tasks_for_people() {
         let mut p = project("proj", &[beat("", "done", "T9", "2026-01-02T03:10:00+00:00"), beat("core:test-writer", "done", "T9", "2026-01-02T03:11:00+00:00")]);
         for (id, status) in [("T1", "proposed"), ("T2", "in-review"), ("T3", "escalated"), ("T4", "in-progress"), ("T5", "done")] {
-            p.tasks.push(domain::Task { id: id.into(), title: format!("<{id}>"), status: status.into() });
+            p.tasks.push(domain::Task { id: id.into(), title: format!("<{id}>"), status: status.into(), ..Default::default() });
         }
         let html = office(&[&p]);
         assert_eq!(html.matches("<i class=\"w\"").count(), 1, "only Uno's turn: {html}");
@@ -479,8 +479,8 @@ mod tests {
     #[test]
     fn task_status_is_listed_only_for_tasks_seen_in_a_line() {
         let mut p = project("proj", &[beat("", "running", "T7", "2026-01-02T03:10:00+00:00")]);
-        p.tasks = vec![Task { id: "T7".into(), title: "Office tab".into(), status: "in-review".into() },
-                       Task { id: "T8".into(), title: "Other".into(), status: "ready".into() }];
+        p.tasks = vec![Task { id: "T7".into(), title: "Office tab".into(), status: "in-review".into(), ..Default::default() },
+                       Task { id: "T8".into(), title: "Other".into(), status: "ready".into(), ..Default::default() }];
         let html = office(&[&p]);
         assert!(html.contains("<i class=\"t\" data-project=\"proj\" data-id=\"T7\" data-status=\"in-review\" data-title=\"Office tab\"></i>"), "{html}");
         assert!(!html.contains("data-id=\"T8\""));

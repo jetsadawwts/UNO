@@ -129,3 +129,12 @@ fn audit_sessions_probe_always_knows() {
     let m = AuditSessions { root: PathBuf::from("/nonexistent-uno") }.open_sessions();
     assert_eq!(m, Some(std::collections::BTreeMap::new()));
 }
+
+#[test]
+fn parse_tasks_reads_priority_and_depends_on_when_present() {
+    let t = parse_tasks("| ID | Task | Priority | depends_on | Status |\n|---|---|---|---|---|\n| T3 | a | **p1** | T1 (api), T2 | ready |\n| T4 | b | high | — | ready |\n");
+    assert_eq!((t[0].priority.as_str(), t[0].depends_on.clone()), ("P1", vec!["T1".to_string(), "T2".to_string()]));
+    assert_eq!((t[1].priority.as_str(), t[1].depends_on.len()), ("", 0));
+    let old = parse_tasks("| ID | Task | Status |\n|---|---|---|\n| T1 | a | ready |\n");
+    assert_eq!((old[0].priority.as_str(), old[0].depends_on.len()), ("", 0));
+}

@@ -1,9 +1,13 @@
 /// A row of a project's `tasks.md` table.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Task {
     pub id: String,
     pub title: String,
     pub status: String,
+    /// `P1`, `P2`, `P3`, or "" when the column is missing or holds something else (v0.5.48).
+    pub priority: String,
+    /// Every `T<digits>` in the `depends_on` column, first occurrence only (v0.5.48).
+    pub depends_on: Vec<String>,
 }
 
 pub const DONE: &[&str] = &["done", "merged"];

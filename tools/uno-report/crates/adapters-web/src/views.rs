@@ -509,8 +509,8 @@ mod ledger_tests {
     #[test]
     fn open_deliverables_lists_only_open_items_of_open_tasks() {
         let p = Project {
-            tasks: vec![Task { id: "T1".into(), title: "a".into(), status: "in-review".into() },
-                        Task { id: "T2".into(), title: "b".into(), status: "done".into() }],
+            tasks: vec![Task { id: "T1".into(), title: "a".into(), status: "in-review".into(), ..Default::default() },
+                        Task { id: "T2".into(), title: "b".into(), status: "done".into(), ..Default::default() }],
             deliverables: vec![d("T1", "gamma-ui", "conditionally-complete", "no-preview"), d("T1", "mu-code", "done", ""),
                                d("T2", "theta-docs", "incomplete", "login-needed")],
             ..Default::default()

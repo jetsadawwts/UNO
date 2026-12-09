@@ -61,6 +61,8 @@ pub struct Project {
     pub ended: BTreeMap<String, String>,
     pub sessions: usize,
     pub tasks: Vec<Task>,
+    /// v0.5.48: `ready` and `proposed` tasks in the order to do them (filled in `finish`).
+    pub queue: Vec<crate::QueueItem>,
     /// Agent calls from Uno, oldest first (all of them, not only the recent feed).
     pub calls: Vec<Call>,
     /// `office.log` steps (start, tool, stop, return).
@@ -244,6 +246,7 @@ impl Project {
 
     /// Newest events first, at most [`RECENT_KEEP`].
     pub fn finish(&mut self) {
+        self.queue = crate::queue(&self.tasks);
         let ended = &self.ended;
         self.live.retain(|l| ended.get(&l.session).is_none_or(|end| *end < l.time));
         self.live.sort_by(|a, b| b.time.cmp(&a.time));
@@ -478,7 +481,7 @@ mod tests {
 
     #[test]
     fn is_open_excludes_done_merged_dropped_wont() {
-        let t = |s: &str| Task { id: "T1".into(), title: String::new(), status: s.into() };
+        let t = |s: &str| Task { id: "T1".into(), title: String::new(), status: s.into(), ..Default::default() };
         for s in ["done", "merged", "dropped", "won't", "wont"] {
             assert!(!is_open(&t(s)), "{s}");
         }
@@ -487,7 +490,7 @@ mod tests {
 
     #[test]
     fn count_status_and_open() {
-        let t = |s: &str| Task { id: "T1".into(), title: String::new(), status: s.into() };
+        let t = |s: &str| Task { id: "T1".into(), title: String::new(), status: s.into(), ..Default::default() };
         let p = Project { tasks: vec![t("done"), t("merged"), t("open"), t("dropped")], ..Default::default() };
         assert_eq!(p.count_status(DONE), 2);
         assert_eq!(p.count_status(DROPPED), 1);
@@ -510,7 +513,7 @@ mod tests {
 
     #[test]
     fn attention_counts_open_tasks_only() {
-        let task = |id: &str, status: &str| Task { id: id.into(), title: String::new(), status: status.into() };
+        let task = |id: &str, status: &str| Task { id: id.into(), title: String::new(), status: status.into(), ..Default::default() };
         let item = |task: &str, status: &str| Deliverable { task: task.into(), id: "L1".into(), rule: "gamma-ui".into(),
                                                           status: status.into(), reason: "no-preview".into() };
         let p = Project {

@@ -8,7 +8,7 @@ struct Store;
 impl ProjectStore for Store {
     fn projects(&self) -> Result<Vec<ProjectFiles>, String> {
         let r = AuditRecord { event: "smoke".into(), time: "2026-01-01T00:00".into(), ..Default::default() };
-        Ok(vec![ProjectFiles { name: "alpha".into(), audit: vec![r], tasks: vec![Task { id: "T1".into(), title: "x".into(), status: "open".into() }], ..Default::default() }])
+        Ok(vec![ProjectFiles { name: "alpha".into(), audit: vec![r], tasks: vec![Task { id: "T1".into(), title: "x".into(), status: "open".into(), ..Default::default() }], ..Default::default() }])
     }
     fn stamp(&self) -> String { "s".into() }
 }

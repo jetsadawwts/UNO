@@ -56,7 +56,7 @@ pub(crate) mod tests {
 
     pub fn store() -> FakeStore {
         let smoke = AuditRecord { event: "smoke".into(), time: "2026-01-01T00:00".into(), ..Default::default() };
-        let task = Task { id: "T1".into(), title: "x".into(), status: "open".into() };
+        let task = Task { id: "T1".into(), title: "x".into(), status: "open".into(), ..Default::default() };
         FakeStore {
             projects: Ok(vec![
                 ProjectFiles { name: "alpha".into(), audit: vec![smoke.clone(), smoke], tasks: vec![task.clone()], ..Default::default() },

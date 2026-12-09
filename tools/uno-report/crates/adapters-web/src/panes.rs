@@ -51,7 +51,7 @@ mod tests {
             Ok((0..self.0).map(|i| ProjectFiles {
                 name: format!("proj{i}"),
                 audit: vec![AuditRecord { event: "smoke".into(), time: self.1.into(), ..Default::default() }],
-                tasks: vec![Task { id: "T1".into(), title: "x".into(), status: "open".into() }],
+                tasks: vec![Task { id: "T1".into(), title: "x".into(), status: "open".into(), ..Default::default() }],
                 ..Default::default()
             }).collect())
         }
