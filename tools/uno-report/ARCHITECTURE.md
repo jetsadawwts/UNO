@@ -24,7 +24,7 @@ it does not depend on.
 | `app` | ports `ProjectStore`, `ManualSource`, `SessionProbe`, `Clock`, `ChangeFeed`; use cases `build_dashboard`, `signature`, `Watch` | `domain` |
 | `adapters-fs` | `FsStore` (project folders, `audit.log`, `tasks.md`, `heartbeat/*.json`, `office.log`, `tokens.log`, `server-checks.json`), `check_targets` / `read_checks` / `write_checks` (server checks from `project-profile.md`), `FsManual`, `manual_stamp`, parsers, `FsChangeFeed` (notify), `AuditSessions` (open sessions from audit events) | `app`, `domain`, `serde_json`, `notify` |
 | `adapters-os` | `SystemClock` | `app` |
-| `adapters-web` | `render_page`, `PageMode`, `manual_html`, `office` (Office tab: data pane and page frame; art in `assets/office/`, people and walking in `JS`), `render_panes`, `diff_message`, charts, CSS/JS, `Server` (axum: 127.0.0.1, Host check, GET only, `/ws`) | `app`, `domain`, `pulldown-cmark`, `serde_json`, `tokio`, `axum` |
+| `adapters-web` | `render_page`, `PageMode`, overview (`home.rs`: needs attention, cross-project queue, four numbers, project cards; one block per project filter), project page (`project_page.rs`: Tasks and Stats tabs), Stats tab (`stats.rs`), `manual_html`, `office` (Office tab: data pane and page frame; art in `assets/office/`, people and walking in `JS`), `render_panes`, `diff_message`, charts, CSS/JS, `Server` (axum: 127.0.0.1, Host check, GET only, `/ws`) | `app`, `domain`, `pulldown-cmark`, `serde_json`, `tokio`, `axum` |
 | `adapters-file` | `write_atomic` | std only |
 | root | `Cli`, wiring, `LocalClock`/`LocalSessions` (honour `UNO_REPORT_FAKE_NOW` / `UNO_REPORT_FAKE_SESSIONS`), watcher thread, tokio runtime for `--serve` | all of the above, `clap`, `tokio` |
 

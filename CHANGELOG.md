@@ -2,6 +2,16 @@
 
 Newest first. Each entry: what changed, why, and what to do after updating.
 
+## v0.5.49 — 2026-12-09
+**A new dashboard: open it and see what needs you first.** Spec: `docs/superpowers/specs/2026-12-09-dashboard-redesign-design.md`, plan: `docs/superpowers/plans/2026-12-09-dashboard-redesign.md`, approved look: the "UNO Dashboard redesign" canvas.
+- **Overview:** a headline with how many things need you ("3 things need you today"), project filter chips (all projects or one, remembered), then **Needs attention** (escalated tasks, members on the wrong model, open tasks with unfinished subtasks, tasks waiting for approval; the first 8, the rest folded), **Up next** (one queue across projects, same order as `task_queue.py`), four numbers (done, in progress, approved plans, tokens with cache share), the 5 latest events with "See all" (25), and one card per project (live session status, open sessions, progress bar, done / in progress / blocked / security reviews, last activity). A card opens the project page.
+- **Project page:** "← All projects", name, live status, dates, progress, the live team panel, then a **Tasks** tab (needs attention, the project's queue, four numbers, recent activity, every task with All / Not closed / In queue / Closed filters, open deliverables) and a **Stats** tab (all the project's charts and the models table).
+- **Stats tab** in the top bar: every chart that was on the overview (task status, tasks by project, daily activity, approved plans, AI team usage, blocked actions, tokens by member, day and model) and the models table, for all projects or the one picked with the same chips.
+- **Moved, not removed:** the 10 tiles → four numbers, Needs attention and the project cards; the project summary table → project cards; team activity → card status and the project page; charts → Stats tab; the project dropdown → filter chips (`#psel` stays, hidden, for Office and live updates).
+- **Phones:** every page fits 390 px; wide tables (open deliverables, models, blocked rules × project) scroll inside their box. The old overview was 701 px wide there.
+- **Tests:** Rust workspace 174 (new: `home.rs`, `project_page.rs`, `stats.rs`, page wiring; old tile and table tests now check the same facts in their new places); golden page regenerated; screenshots checked in light, dark and at 390 px.
+- **After updating:** update the `core` plugin, reinstall the dashboard (`cargo install --path ~/UNO/uno/tools/uno-report --force --locked`) and restart `uno-report --serve`, then reload the page.
+
 ## v0.5.48 — 2026-12-09
 **Task priority and an "Up next" queue: which task to do first.** Spec: `docs/superpowers/specs/2026-12-09-task-priority-queue-design.md`, plan: `docs/superpowers/plans/2026-12-09-task-priority-queue.md`.
 - **`tasks.md` gets a `Priority` column** right after `Task`: `P1` (do first) · `P2` · `P3` (when time allows). Empty or anything else counts as P2 and shows as "—". Alpha proposes it for every new task with a one-line reason; onboarding's starter tasks are `P3`; the owner confirms it when moving a task to `ready`.
