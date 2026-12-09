@@ -114,4 +114,5 @@ fn page_script_keeps_choices_and_old_css_is_gone() {
     assert!(page.contains("function fillStats("), "project Stats tab borrows the charts from #stats");
     assert!(page.contains("'.livecard,.pcard'"), "live lines on cards age like the team panel's");
     assert!(!page.contains(".pbar") && !page.contains("tr.go"), "old back bar and summary-table rules are gone");
+    assert!(page.contains("details.more{margin-top:0}"), "a folded list sits right under the rows, without the old 22 px gap");
 }

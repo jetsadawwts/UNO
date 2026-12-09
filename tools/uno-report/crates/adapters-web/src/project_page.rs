@@ -42,8 +42,7 @@ fn tasks_section(p: &Project) -> String {
 
 pub(crate) fn stats(p: &Project) -> String {
     let tasks: Vec<&Task> = p.tasks.iter().collect();
-    let status: Vec<(String, String, usize, &'static str)> = sorted(status_map(&tasks)).into_iter()
-        .map(|(k, v)| { let (en, th) = status_names(&k); (en, th, v, status_color(&k)) }).collect();
+    let status = status_slices(&tasks);
     let bl: Vec<Bar> = sorted(p.blocked.clone()).into_iter()
         .map(|(k, v)| { let (en, th) = rule_names(&k); Bar { en, th, value: v } }).collect();
     let ag: Vec<Bar> = sorted(p.agents.clone()).into_iter().map(|(k, v)| Bar { en: k.clone(), th: k, value: v }).collect();
@@ -110,6 +109,16 @@ mod tests {
             assert!(h.contains(want), "missing {want}");
         }
         assert!(h.contains("data-t=\"work\"") && h.contains("data-t=\"stats\"") && h.contains("data-tp=\"work\"") && h.contains("data-tp=\"stats\""));
+    }
+
+    #[test]
+    fn status_chart_has_one_slice_per_label_and_names_open() {
+        let mut p = Project { name: "x".into(), tasks: vec![task("T1", "done", ""), task("T2", "merged", ""), task("T3", "open", "")], ..Default::default() };
+        p.finish();
+        let s = stats(&p);
+        assert_eq!(s.matches("Completed · 2").count(), 1, "done and merged are one slice");
+        assert!(!s.contains("Completed · 1"), "no second Completed slice");
+        assert!(s.contains("Open · 1") && s.contains("เปิดอยู่ · 1"), "open has a name in both languages");
     }
 
     #[test]

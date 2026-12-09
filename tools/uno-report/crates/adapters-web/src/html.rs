@@ -132,6 +132,7 @@ pub(crate) fn status_names(code: &str) -> (String, String) {
     let (en, th) = match code {
         "done" | "merged" => ("Completed", "เสร็จสิ้น"),
         "dropped" | "won't" | "wont" => ("Cancelled", "ยกเลิก"),
+        "open" => ("Open", "เปิดอยู่"),
         "proposed" => ("Proposed", "เสนอแล้ว"),
         "ready" => ("Ready", "พร้อมดำเนินการ"),
         "in-progress" => ("In progress", "กำลังดำเนินการ"),
@@ -169,6 +170,20 @@ pub(crate) fn sorted(m: BTreeMap<String, usize>) -> Vec<(String, usize)> {
     let mut v: Vec<_> = m.into_iter().collect();
     v.sort_by_key(|x| std::cmp::Reverse(x.1));
     v
+}
+
+/// Donut slices for task status: statuses that share a name (done and merged) are one slice.
+pub(crate) fn status_slices(tasks: &[&Task]) -> Vec<(String, String, usize, &'static str)> {
+    let mut out: Vec<(String, String, usize, &'static str)> = Vec::new();
+    for (k, v) in sorted(status_map(tasks)) {
+        let (en, th) = status_names(&k);
+        match out.iter_mut().find(|s| s.0 == en) {
+            Some(s) => s.2 += v,
+            None => out.push((en, th, v, status_color(&k))),
+        }
+    }
+    out.sort_by_key(|s| std::cmp::Reverse(s.2));
+    out
 }
 
 pub(crate) fn status_map(tasks: &[&Task]) -> BTreeMap<String, usize> {

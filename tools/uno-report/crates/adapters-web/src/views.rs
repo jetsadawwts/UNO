@@ -232,8 +232,7 @@ pub(crate) fn overview(projects: &[Project], sessions_known: bool) -> String {
 pub(crate) fn overview_charts(projects: &[Project]) -> String {
     let all: Vec<&Project> = projects.iter().collect();
     let tasks: Vec<&Task> = projects.iter().flat_map(|p| p.tasks.iter()).collect();
-    let status: Vec<(String, String, usize, &'static str)> = sorted(status_map(&tasks)).into_iter()
-        .map(|(k, v)| { let (en, th) = status_names(&k); (en, th, v, status_color(&k)) }).collect();
+    let status = status_slices(&tasks);
     let mut agents: BTreeMap<String, usize> = BTreeMap::new();
     for p in projects {
         for (k, v) in &p.agents { *agents.entry(k.clone()).or_default() += v; }
