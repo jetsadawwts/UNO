@@ -92,3 +92,14 @@ fn live_page_has_socket_script() {
     let file = render_page(&d, &Man.manual(), "/d", &PageMode::File { watch: None });
     assert!(!file.contains("new WebSocket"));
 }
+
+#[test]
+fn stats_tab_filter_chips_and_hidden_picker_are_wired() {
+    let d = app::build_dashboard(&Store, &Sess(None), &Clk).unwrap();
+    let page = render_page(&d, &Man.manual(), "/d", &PageMode::Live);
+    assert!(page.contains("data-v=\"stats\"") && page.contains("<div id=\"stats\" class=\"view\">"), "Stats tab");
+    assert!(!page.contains("class=\"pbar\""), "the old back bar is gone");
+    assert!(page.contains("<select id=\"psel\" hidden"), "picker kept for Office and live updates, hidden");
+    assert!(page.contains("put('filter',f)") && page.contains("S('filter','*')") && page.contains("function filter("), "filter chips remember their choice");
+    assert!(page.contains("['dash','stats','ofc-data','manual']"), "a full refresh also refills the Stats tab");
+}

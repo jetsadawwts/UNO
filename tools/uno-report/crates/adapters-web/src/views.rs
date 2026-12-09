@@ -70,7 +70,7 @@ pub(crate) fn open_deliverables(p: &Project) -> String {
     if items.is_empty() {
         return String::new();
     }
-    let mut out = format!("<h2>{}{}</h2><table><thead><tr><th>{}</th><th>{}</th><th>{}</th><th>{}</th><th>{}</th></tr></thead><tbody>",
+    let mut out = format!("<h2>{}{}</h2><div class=\"tablebox\"><table><thead><tr><th>{}</th><th>{}</th><th>{}</th><th>{}</th><th>{}</th></tr></thead><tbody>",
                           icon("list"), t("Open deliverables", "งานย่อยที่ยังไม่เสร็จ"),
                           t("Task ID", "รหัส"), t("Member", "สมาชิก"), t("Rule", "กฎ"), t("Status", "สถานะ"), t("Reason", "เหตุผล"));
     for d in items {
@@ -79,7 +79,7 @@ pub(crate) fn open_deliverables(p: &Project) -> String {
         out += &format!("<tr><td>{}</td><td>{}</td><td>{}</td><td><span class=\"pill s-{class}\">{}</span></td><td>{}</td></tr>",
                         esc(&d.task), esc(&d.member()), esc(&d.rule), t(&en, &th), t(&ren, &rth));
     }
-    out + "</tbody></table>"
+    out + "</tbody></table></div>"
 }
 
 /// `1234567` → `1.2M`, `45300` → `45K`: short enough for a tile.
@@ -146,7 +146,7 @@ pub(crate) fn model_table(projects: &[&Project]) -> String {
     if rows.is_empty() {
         return String::new();
     }
-    let mut out = format!("<h2>{}{}</h2><table><thead><tr><th>{}</th><th>{}</th><th>{}</th><th>{}</th></tr></thead><tbody>",
+    let mut out = format!("<h2>{}{}</h2><div class=\"tablebox\"><table><thead><tr><th>{}</th><th>{}</th><th>{}</th><th>{}</th></tr></thead><tbody>",
                           icon("gear"), t("Models by member", "โมเดลแยกตามสมาชิก"),
                           t("Member", "สมาชิก"), t("Model", "โมเดล"), t("Tokens (thousands)", "โทเคน (พัน)"), t("Status", "สถานะ"));
     for r in rows {
@@ -163,7 +163,7 @@ pub(crate) fn model_table(projects: &[&Project]) -> String {
         out += &format!("<tr><td>{}</td><td>{}</td><td>{}</td><td><span class=\"pill s-{class}\">{}</span></td></tr>",
                         esc(&r.member), esc(&model), r.tokens.fresh() / 1000, t(en, th));
     }
-    out + "</tbody></table>"
+    out + "</tbody></table></div>"
 }
 
 /// One line per session: `T38 · Uno: running Bash · 20 s`. The page hides lines that went quiet.
@@ -269,9 +269,8 @@ pub(crate) fn psel_options(projects: &[Project]) -> String {
 }
 
 pub(crate) fn dashboard(projects: &[Project], sessions_known: bool) -> String {
-    let mut out = format!(
-        "<div class=\"pbar\"><button class=\"back\" data-p=\"all\">{}{}</button><select id=\"psel\" aria-label=\"Select a project\">{}</select></div>",
-        icon("back"), t("Back to overview", "กลับสู่ภาพรวม"), psel_options(projects));
+    // `#psel` holds the project page on show; Office and live updates read it (hidden since v0.5.49).
+    let mut out = format!("<select id=\"psel\" hidden aria-label=\"Select a project\">{}</select>", psel_options(projects));
     out += &format!("<div class=\"pview on\" id=\"all\">{}</div>", overview(projects, sessions_known));
     for (i, p) in projects.iter().enumerate() {
         out += &format!("<div class=\"pview\" id=\"p{i}\">{}</div>", project_view(p, i, sessions_known));
@@ -343,13 +342,13 @@ pub enum PageMode {
 pub fn render_page(d: &app::Dashboard, m: &app::ports::ManualText, data_label: &str, mode: &PageMode) -> String {
     let watch = match mode { PageMode::File { watch } => *watch, PageMode::Live => None };
     let header = format!(
-        "<header><h1>{}UNO <span class=\"ver\">dashboard v{VERSION}</span></h1><nav><button class=\"on\" data-v=\"dash\">{}{}</button><button data-v=\"office\">{}{}</button><button data-v=\"manual\">{}{}</button></nav>\
+        "<header><h1>{}UNO <span class=\"ver\">dashboard v{VERSION}</span></h1><nav><button class=\"on\" data-v=\"dash\">{}{}</button><button data-v=\"stats\">{}{}</button><button data-v=\"office\">{}{}</button><button data-v=\"manual\">{}{}</button></nav>\
          <div class=\"hright\"><span id=\"liveflag\" class=\"pill-btn\" hidden title=\"uno-report --serve\"><i class=\"ld\"></i><span class=\"l-on\">{}</span><span class=\"l-off\">{}</span></span><span id=\"reloadflag\" class=\"pill-btn\" hidden>{}{}</span>\
          <div id=\"lang\" role=\"group\" aria-label=\"Language\"><button data-l=\"en\">EN</button><button data-l=\"th\">TH</button></div>\
          <button id=\"theme\" title=\"Theme\"><span class=\"m-auto\">{}{}</span><span class=\"m-light\">{}{}</span><span class=\"m-dark\">{}{}</span></button>\
          <button id=\"gear\" class=\"pill-btn\">{}{}</button></div>\
          <div class=\"meta\" style=\"flex-basis:100%\">{}</div></header>",
-        logo(26), icon("grid"), t("Dashboard", "แดชบอร์ด"), icon("office"), t("Office", "ออฟฟิศ"), icon("book"), t("Manual", "คู่มือการใช้งาน"),
+        logo(26), icon("grid"), t("Dashboard", "แดชบอร์ด"), icon("bars"), t("Stats", "สถิติ"), icon("office"), t("Office", "ออฟฟิศ"), icon("book"), t("Manual", "คู่มือการใช้งาน"),
         t("Live", "สด"), t("Disconnected", "ขาดการเชื่อมต่อ"),
         icon("refresh"), "<span class=\"l-en\">Reload every <b class=\"n\"></b> min</span><span class=\"l-th\">โหลดใหม่ทุก <b class=\"n\"></b> นาที</span>",
         icon("auto"), t("Auto (by time)", "อัตโนมัติ (ตามเวลา)"), icon("sun"), t("Light", "โหมดสว่าง"), icon("moon"), t("Dark", "โหมดมืด"),
@@ -358,10 +357,10 @@ pub fn render_page(d: &app::Dashboard, m: &app::ports::ManualText, data_label: &
     let page = format!(
         "<!DOCTYPE html><html lang=\"en\" data-lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\
          <title>UNO — Dashboard and Manual</title><script>{}{HEAD_JS}</script><style>{CSS}</style>{}</head><body>{header}\
-         <main><div id=\"dash\" class=\"view on\">{}</div><div id=\"office\" class=\"view\">{}</div><div id=\"manual\" class=\"view\">{}</div></main>{}<script>{JS}</script>{}</body></html>",
+         <main><div id=\"dash\" class=\"view on\">{}</div><div id=\"stats\" class=\"view\">{}</div><div id=\"office\" class=\"view\">{}</div><div id=\"manual\" class=\"view\">{}</div></main>{}<script>{JS}</script>{}</body></html>",
         if matches!(mode, PageMode::Live) { "window.UNO_LIVE=true;" } else { "" },
         office_style(),
-        dashboard(&d.projects, d.sessions_known), office_page(&d.projects.iter().collect::<Vec<_>>()), manual_html(m), settings_dialog(watch),
+        dashboard(&d.projects, d.sessions_known), crate::stats::stats_view(&d.projects), office_page(&d.projects.iter().collect::<Vec<_>>()), manual_html(m), settings_dialog(watch),
         if matches!(mode, PageMode::Live) { format!("<script>{LIVE_JS}</script>") } else { String::new() });
     page
 }

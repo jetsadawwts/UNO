@@ -40,7 +40,7 @@ fn tasks_section(p: &Project) -> String {
     out + "</tbody></table></div></section>"
 }
 
-fn stats(p: &Project) -> String {
+pub(crate) fn stats(p: &Project) -> String {
     let tasks: Vec<&Task> = p.tasks.iter().collect();
     let status: Vec<(String, String, usize, &'static str)> = sorted(status_map(&tasks)).into_iter()
         .map(|(k, v)| { let (en, th) = status_names(&k); (en, th, v, status_color(&k)) }).collect();
@@ -65,7 +65,7 @@ pub(crate) fn project_page(p: &Project, i: usize, sessions_known: bool) -> Strin
     let pct = if live_total > 0 { done * 100 / live_total } else { 0 };
     let mut out = format!(
         "<div class=\"phead\"><button class=\"back\" data-p=\"all\">{}{}</button><div class=\"ph-main\"><div class=\"ph-title\"><h1>{}</h1>{}</div>\
-         <p class=\"muted\">{}</p></div><div class=\"ph-prog\"><small>{}</small><span class=\"pbar\"><span class=\"pbarfill\" style=\"width:{pct}%\"></span></span></div></div>",
+         <p class=\"muted\">{}</p></div><div class=\"ph-prog\"><small>{}</small><span class=\"prog\"><span class=\"progfill\" style=\"width:{pct}%\"></span></span></div></div>",
         icon("back"), t("All projects", "ทุกโครงการ"), esc(&p.name), live_status(p, sessions_known), period(p),
         t(&format!("Done {done} of {total}"), &format!("เสร็จ {done} จาก {total}")));
     out += &activity_panel(&[p], sessions_known);

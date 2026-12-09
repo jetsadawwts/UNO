@@ -7,6 +7,7 @@ mod manual;
 mod office;
 mod panes;
 mod project_page;
+mod stats;
 mod server;
 mod views;
 

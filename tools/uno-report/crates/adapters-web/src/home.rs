@@ -120,7 +120,7 @@ fn project_card(i: usize, p: &Project, sessions_known: bool) -> String {
     let pct = if total > dropped { done * 100 / (total - dropped) } else { 0 };
     let last = p.activity().map(ev_t).unwrap_or_else(|| t("No activity yet", "ยังไม่มีกิจกรรม"));
     format!("<a class=\"pcard\" href=\"#\" data-go=\"p{i}\"><span class=\"pc-top\"><b>{}</b>{}</span>\
-             <span class=\"pbar\"><span class=\"pbarfill\" style=\"width:{pct}%\"></span></span><small>{}</small><span class=\"pc-last\">{}</span></a>",
+             <span class=\"prog\"><span class=\"progfill\" style=\"width:{pct}%\"></span></span><small>{}</small><span class=\"pc-last\">{}</span></a>",
             esc(&p.name), live_status(p, sessions_known),
             t(&format!("Done {done} of {total} · in progress {} · Blocked {} · Security reviews {}", p.open(), p.blocked_total(), p.reviews()),
               &format!("เสร็จ {done} จาก {total} · กำลังทำ {} · ถูกระงับ {} · ตรวจความปลอดภัย {}", p.open(), p.blocked_total(), p.reviews())),
@@ -170,6 +170,16 @@ fn block(key: &str, projects: &[Project], picked: &[usize], attn: &[Attn], sessi
     out + "</div></div>"
 }
 
+/// The project filter chips; the overview and the Stats tab share the choice.
+pub(crate) fn chips(projects: &[Project]) -> String {
+    let mut out = format!("<div class=\"chips\" role=\"group\" aria-label=\"Project\"><button class=\"chip on\" data-f=\"*\">{}</button>",
+                          t("All projects", "ทุกโครงการ"));
+    for p in projects {
+        out += &format!("<button class=\"chip\" data-f=\"{}\">{}</button>", esc(&p.name), esc(&p.name));
+    }
+    out + "</div>"
+}
+
 /// The overview: filter chips, then one block per filter (`*` and each project); the page shows one.
 pub(crate) fn home_view(projects: &[Project], sessions_known: bool) -> String {
     if projects.is_empty() {
@@ -177,12 +187,7 @@ pub(crate) fn home_view(projects: &[Project], sessions_known: bool) -> String {
                        headline(0, 0, None), t("No projects yet. Onboard one with /core:onboard.", "ยังไม่มีโครงการ เริ่มด้วย /core:onboard"));
     }
     let attn = attention(projects);
-    let mut out = format!("<div class=\"chips\" role=\"group\" aria-label=\"Project\"><button class=\"chip on\" data-f=\"*\">{}</button>",
-                          t("All projects", "ทุกโครงการ"));
-    for p in projects {
-        out += &format!("<button class=\"chip\" data-f=\"{}\">{}</button>", esc(&p.name), esc(&p.name));
-    }
-    out += "</div>";
+    let mut out = chips(projects);
     out += &block("*", projects, &(0..projects.len()).collect::<Vec<_>>(), &attn, sessions_known);
     for (i, p) in projects.iter().enumerate() {
         out += &block(&p.name, projects, &[i], &attn, sessions_known);
@@ -362,7 +367,7 @@ pub(crate) mod tests {
         }
         assert!(h.contains("class=\"pcard\"") && h.contains("data-go=\"p0\"") && h.contains("data-go=\"p1\""));
         assert!(h.contains("a &quot;b&quot; &lt;c&gt;") && !h.contains("<c>"), "names are escaped");
-        assert!(h.contains("class=\"pbarfill\""), "progress bar");
+        assert!(h.contains("class=\"progfill\""), "progress bar");
         assert!(h.contains("Blocked") && h.contains("Security reviews"), "moved into the cards");
         assert!(h.contains("data-f=\"*\"") && h.contains("data-f=\"b\""), "filter chips");
         assert!(!h.contains("Project summary") && !h.contains("Charts — all projects"));
