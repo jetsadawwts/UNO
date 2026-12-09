@@ -20,7 +20,7 @@ pub fn render_panes(d: &app::Dashboard, m: &ManualText, data_label: &str) -> Pan
     panes.insert("psel".to_string(), psel_options(&d.projects));
     panes.insert("all".to_string(), overview(&d.projects, d.sessions_known));
     for (i, p) in d.projects.iter().enumerate() {
-        panes.insert(format!("p{i}"), project_view(p, d.sessions_known));
+        panes.insert(format!("p{i}"), project_view(p, i, d.sessions_known));
     }
     panes.insert("ofc-data".to_string(), crate::office(&d.projects.iter().collect::<Vec<_>>()));
     panes.insert("manual".to_string(), manual_html(m));

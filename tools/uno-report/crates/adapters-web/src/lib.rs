@@ -6,6 +6,7 @@ mod html;
 mod manual;
 mod office;
 mod panes;
+mod project_page;
 mod server;
 mod views;
 

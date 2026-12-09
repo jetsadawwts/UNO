@@ -71,16 +71,22 @@ pub(crate) fn queue_row(n: usize, q: &QueueItem, project: Option<&str>) -> Strin
             prio_pill(&own), esc(&q.id), esc(&short(&q.title, 120)), t(&en.join(" · "), &th.join(" · ")), t(gen, gth))
 }
 
+pub(crate) fn kpi(n: &str, en: &str, th: &str) -> String {
+    format!("<div class=\"kpi\"><b>{}</b>{}</div>", esc(n), t(en, th))
+}
+
 fn kpis(ps: &[&Project]) -> String {
     let sum = |f: &dyn Fn(&Project) -> usize| ps.iter().map(|p| f(p)).sum::<usize>();
     let (tasks, done, dropped) = (sum(&|p| p.tasks.len()), sum(&|p| p.count_status(DONE)), sum(&|p| p.count_status(DROPPED)));
     let mut tok = domain::TokenUse::default();
     for p in ps { tok.merge(&p.tokens); }
     let tokens = if tok.is_empty() { "—".to_string() } else { compact(tok.fresh()) };
+    let cache = if tok.is_empty() { (String::new(), String::new()) }
+                else { (format!(" · cache {}%", tok.cache_share()), format!(" · แคช {}%", tok.cache_share())) };
     let k = |n: String, en: &str, th: &str| format!("<div class=\"kpi\"><b>{}</b>{}</div>", esc(&n), t(en, th));
     format!("<section class=\"card kpis\">{}{}{}{}</section>",
             k(format!("{done} / {tasks}"), "Done", "งานเสร็จ"), k((tasks - done - dropped).to_string(), "In progress", "กำลังทำ"),
-            k(sum(&|p| p.approvals).to_string(), "Approved plans", "แผนอนุมัติ"), k(tokens, "Tokens", "โทเคน"))
+            k(sum(&|p| p.approvals).to_string(), "Approved plans", "แผนอนุมัติ"), k(tokens, &format!("Tokens{}", cache.0), &format!("โทเคน{}", cache.1)))
 }
 
 /// Recent activity: five rows, and up to 25 behind "See all".
@@ -104,8 +110,9 @@ pub(crate) fn recent_card(events: &[(&str, &Event)], show_project: bool) -> Stri
 pub(crate) fn live_status(p: &Project, sessions_known: bool) -> String {
     let at = p.activity().map(|e| e.time.as_str()).unwrap_or("");
     let sess = if sessions_known { p.sessions.to_string() } else { "?".into() };
-    format!("<span class=\"lstat\" data-last=\"{}\" data-sessions=\"{sess}\"><span class=\"st st-working\">{}</span><span class=\"st st-open\">{}</span><span class=\"st st-idle\">{}</span></span>",
-            esc(at), t("Working", "กำลังทำงาน"), t("Session open, idle", "เปิด session อยู่ ว่าง"), t("Not running", "ไม่ได้ทำงาน"))
+    format!("<span class=\"lstat\" data-last=\"{}\" data-sessions=\"{sess}\"><span class=\"st st-working\">{}</span><span class=\"st st-open\">{}</span><span class=\"st st-idle\">{}</span><small class=\"sess\">{}</small></span>",
+            esc(at), t("Working", "กำลังทำงาน"), t("Session open, idle", "เปิด session อยู่ ว่าง"), t("Not running", "ไม่ได้ทำงาน"),
+            t(&format!("{sess} open session(s)"), &format!("เปิดอยู่ {sess} session")))
 }
 
 fn project_card(i: usize, p: &Project, sessions_known: bool) -> String {
@@ -210,8 +217,20 @@ fn task_num(id: &str) -> u64 {
 /// Everything that needs the owner, from data the dashboard already has: escalated tasks, members
 /// on the wrong model, open tasks with unfinished subtasks, and proposed tasks waiting for approval.
 pub(crate) fn attention(projects: &[Project]) -> Vec<Attn> {
+    let mut out: Vec<Attn> = projects.iter().enumerate().flat_map(|(i, p)| attention_at(i, p)).collect();
+    sort_attention(&mut out);
+    out
+}
+
+fn sort_attention(out: &mut [Attn]) {
+    out.sort_by(|a, b| (a.kind, &a.project, a.task.as_deref().map(task_num), &a.en)
+        .cmp(&(b.kind, &b.project, b.task.as_deref().map(task_num), &b.en)));
+}
+
+/// One project's items; `i` is its index, for the `p{i}` page id.
+pub(crate) fn attention_at(i: usize, p: &Project) -> Vec<Attn> {
     let mut out = Vec::new();
-    for (i, p) in projects.iter().enumerate() {
+    {
         let item = |kind, task: Option<&str>, en: String, th: String| Attn {
             kind, project: p.name.clone(), pid: format!("p{i}"), task: task.map(str::to_string), en, th };
         for t in p.tasks.iter().filter(|t| t.status == "escalated") {
@@ -230,7 +249,8 @@ pub(crate) fn attention(projects: &[Project]) -> Vec<Attn> {
             }
         }
         for (t, n) in open_subtasks {
-            out.push(item(AttnKind::Deliverables, Some(t), format!("{t}: {n} subtasks not done"),
+            let noun = if n == 1 { "subtask" } else { "subtasks" };
+            out.push(item(AttnKind::Deliverables, Some(t), format!("{t}: {n} {noun} not done"),
                           format!("{t}: งานย่อย {n} รายการยังไม่เสร็จ")));
         }
         for t in p.tasks.iter().filter(|t| t.status == "proposed") {
@@ -238,8 +258,7 @@ pub(crate) fn attention(projects: &[Project]) -> Vec<Attn> {
                           format!("{} รออนุมัติ: {}", t.id, t.title)));
         }
     }
-    out.sort_by(|a, b| (a.kind, &a.project, a.task.as_deref().map(task_num), &a.en)
-        .cmp(&(b.kind, &b.project, b.task.as_deref().map(task_num), &b.en)));
+    sort_attention(&mut out);
     out
 }
 
@@ -252,7 +271,7 @@ pub(crate) fn global_queue(projects: &[Project]) -> Vec<(usize, &QueueItem)> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use domain::{AuditRecord, Deliverable, Project, Task};
 

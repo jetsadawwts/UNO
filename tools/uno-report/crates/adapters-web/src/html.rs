@@ -46,16 +46,6 @@ pub(crate) fn legend(items: &[(String, String, &str)]) -> String {
 }
 
 
-pub(crate) fn tile(ic: &str, label: (&str, &str), value: usize, note: (String, String)) -> String {
-    tile_text(ic, label, &value.to_string(), note)
-}
-
-/// A tile whose number is already formatted text (e.g. `1.2M`).
-pub(crate) fn tile_text(ic: &str, label: (&str, &str), value: &str, note: (String, String)) -> String {
-    format!("<div class=\"tile\"><div class=\"top\"><div class=\"num\">{value}</div><span class=\"badge\">{}</span></div><div class=\"lbl\">{}</div><div class=\"note\">{}</div></div>",
-            icon(ic), t(label.0, label.1), t(&note.0, &note.1))
-}
-
 /// UNO mark: a loop "U" with an arrow. The tile takes the text colour and the glyph the
 /// background colour, so it is black on the light theme and white on the dark theme.
 pub(crate) fn logo(size: u32) -> String {

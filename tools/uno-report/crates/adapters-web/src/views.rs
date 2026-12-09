@@ -1,7 +1,7 @@
 //! Dashboard sections and the whole page.
 use std::collections::BTreeMap;
 
-use domain::{is_open, ledger_counts, Deliverable, Event, EventKind, Live, Project, Task, TokenUse, DONE, DROPPED};
+use domain::{ledger_counts, Deliverable, Event, EventKind, Live, Project, Task, TokenUse};
 
 use crate::*;
 
@@ -31,22 +31,6 @@ pub(crate) fn ev_t(e: &Event) -> String {
 
 
 // ---------------------------------------------------------------- sections
-
-pub(crate) fn task_table(tasks: &[&Task], p: &Project) -> String {
-    let mut out = format!("<table><thead><tr><th>{}</th><th>{}</th><th>{}</th><th>{}</th><th>{}</th></tr></thead><tbody>",
-                          t("Task ID", "รหัส"), t("Priority", "ความสำคัญ"), t("Status", "สถานะ"), t("Description", "รายละเอียดงาน"),
-                          t("Deliverables", "งานย่อย"));
-    if tasks.is_empty() {
-        out += &format!("<tr><td colspan=\"5\" class=\"muted\">{}</td></tr>", t("No items", "ไม่มีรายการ"));
-    }
-    for task in tasks {
-        let (en, th) = status_names(&task.status);
-        out += &format!("<tr><td>{}</td><td>{}</td><td><span class=\"pill s-{}\">{}</span></td><td>{}</td><td>{}</td></tr>",
-                        esc(&task.id), prio_pill(&task.priority), esc(&task.status), t(&en, &th), esc(&short(&task.title, 160)),
-                        ledger_cell(&p.deliverables_of(&task.id)));
-    }
-    out + "</tbody></table>"
-}
 
 /// `5/7 done · 1 no preview to check · 1 dropped`; empty for a task without a ledger (v0.5.39).
 pub(crate) fn ledger_cell(items: &[&Deliverable]) -> String {
@@ -80,50 +64,6 @@ pub(crate) fn prio_pill(p: &str) -> String {
     }
 }
 
-/// "Up next": the project's queue, numbered, in three groups, with why each task sits where it is (v0.5.48).
-pub(crate) fn queue_section(p: &Project) -> String {
-    use domain::{Group, Why};
-    if p.queue.is_empty() {
-        return String::new();
-    }
-    let mut out = format!("<h2>{}{}</h2><table><thead><tr><th>#</th><th>{}</th><th>{}</th><th>{}</th><th>{}</th></tr></thead><tbody>",
-                          icon("list"), t("Up next", "คิวงาน"), t("Task ID", "รหัส"), t("Priority", "ความสำคัญ"),
-                          t("Description", "รายละเอียดงาน"), t("Why here", "เหตุผล"));
-    let mut current = None;
-    for (n, q) in p.queue.iter().enumerate() {
-        if current != Some(q.group) {
-            current = Some(q.group);
-            let (en, th) = match q.group {
-                Group::Ready => ("Ready to start", "พร้อมเริ่ม"),
-                Group::Proposed => ("Waiting for your approval", "รออนุมัติ"),
-                Group::Waiting => ("Blocked", "ติดรอ"),
-            };
-            out += &format!("<tr><td colspan=\"5\" class=\"muted\">{}</td></tr>", t(en, th));
-        }
-        let mut en: Vec<String> = Vec::new();
-        let mut th: Vec<String> = Vec::new();
-        if let Some(by) = &q.raised_by {
-            en.push(format!("raised for {by} (P{})", q.effective));
-            th.push(format!("ยกขึ้นเพราะ {by} รออยู่ (P{})", q.effective));
-        }
-        for (id, why) in &q.waits {
-            let (we, wt) = match why {
-                Why::Open => ("", ""),
-                Why::Dropped => (" (dropped)", " (ยกเลิกแล้ว)"),
-                Why::Missing => (" (not found)", " (ไม่พบงานนี้)"),
-                Why::Cycle => (" (waits on each other)", " (รอกันเป็นวง)"),
-            };
-            en.push(format!("waiting for {id}{we}"));
-            th.push(format!("รอ {id}{wt}"));
-        }
-        let own = q.own.map(|o| format!("P{o}")).unwrap_or_default();
-        out += &format!("<tr><td>{}.</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>",
-                        n + 1, esc(&q.id), prio_pill(&own), esc(&short(&q.title, 160)),
-                        if en.is_empty() { String::new() } else { t(&en.join("; "), &th.join("; ")) });
-    }
-    out + "</tbody></table>"
-}
-
 /// Items not done or dropped in open tasks: what the owner should look at (v0.5.39).
 pub(crate) fn open_deliverables(p: &Project) -> String {
     let items: Vec<&Deliverable> = p.open_task_deliverables().into_iter().filter(|d| d.is_open()).collect();
@@ -142,61 +82,6 @@ pub(crate) fn open_deliverables(p: &Project) -> String {
     out + "</tbody></table>"
 }
 
-pub(crate) fn tiles_for(projects: &[&Project], show_count: bool) -> String {
-    let sum = |f: &dyn Fn(&Project) -> usize| projects.iter().map(|p| f(p)).sum::<usize>();
-    let tasks = sum(&|p| p.tasks.len());
-    let done = sum(&|p| p.count_status(DONE));
-    let dropped = sum(&|p| p.count_status(DROPPED));
-    let local = sum(&|p| p.approvals_local);
-    let asked = sum(&|p| p.asked_owner);
-    let mut out = String::from("<section class=\"tiles\">");
-    if show_count {
-        out += &tile("folder", ("Projects", "จำนวนโครงการ"), projects.len(),
-                     ("Projects managed by UNO".into(), "โครงการที่อยู่ภายใต้ UNO".into()));
-    }
-    out += &tile("check", ("Completed tasks", "งานที่เสร็จสิ้น"), done,
-                 (format!("Of {tasks} in total · {dropped} cancelled"), format!("จากทั้งหมด {tasks} งาน · ยกเลิก {dropped} งาน")));
-    out += &tile("clock", ("Tasks in progress", "งานที่อยู่ระหว่างดำเนินการ"), tasks - done - dropped,
-                 ("Excludes completed and cancelled".into(), "ไม่รวมงานที่เสร็จสิ้นหรือยกเลิก".into()));
-    out += &tile("approve", ("Approved plans", "แผนงานที่ได้รับอนุมัติ"), sum(&|p| p.approvals),
-                 (format!("{local} approved with a local model"), format!("ดำเนินการด้วยโมเดลภายใน {local} ครั้ง")));
-    out += &tile("shield", ("Security reviews", "การตรวจสอบความปลอดภัย"), sum(&|p| p.reviews()),
-                 ("Performed by Epsilon".into(), "ดำเนินการโดย Epsilon".into()));
-    out += &tile("ban", ("Blocked actions", "การดำเนินการที่ถูกระงับ"), sum(&|p| p.blocked_total()),
-                 (format!("{asked} owner confirmations requested"), format!("ขอการยืนยันจากผู้ดูแล {asked} ครั้ง")));
-    let ledgers = sum(&|p| p.open_task_deliverables().len());
-    if ledgers > 0 {
-        out += &tile("list", ("Deliverables to look at", "งานย่อยที่ต้องดู"), sum(&|p| p.attention()),
-                     ("Partly or not done, in open tasks".into(), "เสร็จบางส่วนหรือไม่เสร็จ ในงานที่ยังไม่ปิด".into()));
-    }
-    let ready = sum(&|p| p.queue.iter().filter(|q| q.group == domain::Group::Ready).count());
-    if ready > 0 {
-        out += &tile("check", ("Ready to start", "พร้อมเริ่ม"), ready,
-                     ("Ready tasks with nothing left to wait for (see Up next)".into(),
-                      "งานพร้อมเริ่มที่ไม่ต้องรองานอื่นแล้ว (ดูคิวงาน)".into()));
-    }
-    let wrong = sum(&|p| p.model_mismatches());
-    if wrong > 0 {
-        out += &tile("gear", ("Model mismatches", "ใช้โมเดลไม่ตรง"), wrong,
-                     ("A member did not use the model it should (see Models by member)".into(),
-                      "สมาชิกใช้โมเดลไม่ตรงกับที่ควรใช้ (ดูตารางโมเดลแยกตามสมาชิก)".into()));
-    }
-    let tok = tokens_of(projects);
-    if !tok.is_empty() {
-        out += &tile_text("bars", ("Tokens used", "โทเคนที่ใช้"), &compact(tok.fresh()),
-                          (format!("Cache served {}% of the input · sessions on this machine only", tok.cache_share()),
-                           format!("แคชช่วยอ่าน {}% ของอินพุต · เฉพาะเซสชันบนเครื่องนี้", tok.cache_share())));
-    }
-    out + "</section>"
-}
-
-/// All token counts of the given projects added together.
-fn tokens_of(projects: &[&Project]) -> TokenUse {
-    let mut all = TokenUse::default();
-    for p in projects { all.merge(&p.tokens); }
-    all
-}
-
 /// `1234567` → `1.2M`, `45300` → `45K`: short enough for a tile.
 pub(crate) fn compact(n: u64) -> String {
     match n {
@@ -210,7 +95,7 @@ pub(crate) fn compact(n: u64) -> String {
 }
 
 /// Two charts when `tokens.log` has data: tokens per member and per day (in thousands).
-fn token_charts(projects: &[&Project]) -> String {
+pub(crate) fn token_charts(projects: &[&Project]) -> String {
     if tokens_of(projects).is_empty() { return String::new(); }
     let mut by_member: BTreeMap<String, u64> = BTreeMap::new();
     let mut by_day: BTreeMap<String, u64> = BTreeMap::new();
@@ -282,7 +167,7 @@ pub(crate) fn model_table(projects: &[&Project]) -> String {
 }
 
 /// One line per session: `T38 · Uno: running Bash · 20 s`. The page hides lines that went quiet.
-fn live_line(l: &Live) -> String {
+pub(crate) fn live_line(l: &Live) -> String {
     let (en, th) = state_text(l);
     let prefix = if l.task.is_empty() { l.who.clone() } else { format!("{} · {}", l.task, l.who) };
     format!("<div class=\"lc-line\" data-time=\"{}\">{} · <span class=\"since\" data-since=\"{}\"></span>{}</div>",
@@ -303,6 +188,13 @@ fn hook_version(v: &str) -> String {
     } else {
         format!("<span class=\"hv diff\"> · {text} · {}</span>", t("differs from dashboard", "ไม่ตรงกับ dashboard"))
     }
+}
+
+/// All token counts of the given projects added together.
+fn tokens_of(projects: &[&Project]) -> TokenUse {
+    let mut all = TokenUse::default();
+    for p in projects { all.merge(&p.tokens); }
+    all
 }
 
 /// Live team status. The page decides Working / Idle / Offline from `data-last`, `data-sessions`
@@ -329,18 +221,6 @@ pub(crate) fn activity_panel(projects: &[&Project], sessions_known: bool) -> Str
             t(&format!("{sess} open session(s)"), &format!("เปิดอยู่ {sess} session")));
     }
     out + "</div>"
-}
-
-pub(crate) fn feed(events: &[(&str, &Event)]) -> String {
-    let mut out = String::from("<ul class=\"feed\">");
-    if events.is_empty() {
-        out += &format!("<li class=\"muted\">{}</li>", t("No activity yet", "ยังไม่มีกิจกรรม"));
-    }
-    for (project, e) in events {
-        out += &format!("<li><span class=\"ago\" data-time=\"{}\"></span><span class=\"fp\">{}</span><span>{}</span></li>",
-                        esc(&e.time), esc(project), ev_t(e));
-    }
-    out + "</ul>"
 }
 
 /// The overview page (v0.5.49): see `home.rs`.
@@ -371,40 +251,9 @@ pub(crate) fn overview_charts(projects: &[Project]) -> String {
     out + &model_table(&all)
 }
 
-pub(crate) fn project_view(p: &Project, sessions_known: bool) -> String {
-    let mut out = format!("<h2 class=\"ptitle\">{}<span class=\"muted\"> · {}</span></h2>", esc(&p.name), period(p));
-    out += &tiles_for(&[p], false);
-    out += &activity_panel(&[p], sessions_known);
-    let open: Vec<&Task> = p.tasks.iter().filter(|t| is_open(t)).collect();
-    out += &queue_section(p);
-    out += &format!("<h2>{}{}</h2>", icon("list"), t("Tasks in progress", "งานที่อยู่ระหว่างดำเนินการ"));
-    out += &task_table(&open, p);
-    out += &open_deliverables(p);
-
-    let tasks: Vec<&Task> = p.tasks.iter().collect();
-    let status: Vec<(String, String, usize, &'static str)> = sorted(status_map(&tasks)).into_iter()
-        .map(|(k, v)| { let (en, th) = status_names(&k); (en, th, v, status_color(&k)) }).collect();
-    let bl: Vec<Bar> = sorted(p.blocked.clone()).into_iter()
-        .map(|(k, v)| { let (en, th) = rule_names(&k); Bar { en, th, value: v } }).collect();
-    let ag: Vec<Bar> = sorted(p.agents.clone()).into_iter().map(|(k, v)| Bar { en: k.clone(), th: k, value: v }).collect();
-    out += "<section class=\"charts\">";
-    out += &donut("pie", ("Task status", "สถานะของงาน"), &status);
-    out += &hbars("ban", ("Blocked actions by rule", "การดำเนินการที่ถูกระงับ แยกตามกฎ"), &bl, "var(--c3)");
-    out += &hbars("users", ("AI team usage", "การเรียกใช้ทีม AI"), &ag, "var(--c2)");
-    out += &approvals_line(&[p]);
-    out += &daily_by_project(&[p]);
-    out += &token_charts(&[p]);
-    out += "</section>";
-    out += &model_table(&[p]);
-
-    let events: Vec<(&str, &Event)> = p.recent.iter().take(20).map(|e| (p.name.as_str(), e)).collect();
-    out += &format!("<h2>{}{}</h2>", icon("activity"), t("Recent activity", "กิจกรรมล่าสุด"));
-    out += &feed(&events);
-
-    let all: Vec<&Task> = p.tasks.iter().collect();
-    out += &format!("<details><summary>{}</summary>{}</details>",
-                    t(&format!("All tasks ({})", all.len()), &format!("งานทั้งหมด ({} รายการ)", all.len())), task_table(&all, p));
-    out
+/// A project's page (v0.5.49): see `project_page.rs`. `i` is its index in the dashboard.
+pub(crate) fn project_view(p: &Project, i: usize, sessions_known: bool) -> String {
+    crate::project_page::project_page(p, i, sessions_known)
 }
 
 /// `<option>`s of the project picker. `<option>` cannot hold markup, so options carry both
@@ -425,7 +274,7 @@ pub(crate) fn dashboard(projects: &[Project], sessions_known: bool) -> String {
         icon("back"), t("Back to overview", "กลับสู่ภาพรวม"), psel_options(projects));
     out += &format!("<div class=\"pview on\" id=\"all\">{}</div>", overview(projects, sessions_known));
     for (i, p) in projects.iter().enumerate() {
-        out += &format!("<div class=\"pview\" id=\"p{i}\">{}</div>", project_view(p, sessions_known));
+        out += &format!("<div class=\"pview\" id=\"p{i}\">{}</div>", project_view(p, i, sessions_known));
     }
     out
 }
@@ -559,9 +408,11 @@ mod ledger_tests {
         assert!(html.contains(">Gamma<") && html.contains("no preview to check") && html.contains("s-blocked"), "{html}");
         assert!(!html.contains("mu-code") && !html.contains("theta-docs"), "done items and done tasks stay out");
         assert_eq!(open_deliverables(&Project::default()), "", "no ledger, no section");
-        let tiles = tiles_for(&[&p], false);
-        assert!(tiles.contains("Deliverables to look at") && tiles.contains("<div class=\"num\">1</div><span class=\"badge\"><svg class='ic' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M9 6h11"));
-        assert!(!tiles_for(&[&Project::default()], false).contains("Deliverables to look at"), "no tile without ledgers");
+        // since v0.5.49 the open subtasks are a "Needs attention" row on the overview
+        let home = crate::home::home_view(std::slice::from_ref(&p), true);
+        assert!(home.contains("T1: 1 subtask not done"), "{home}");
+        let none = crate::home::home_view(&[Project { name: "e".into(), ..Default::default() }], true);
+        assert!(!none.contains("subtask not done") && !none.contains("subtasks not done"), "no row without ledgers");
     }
 
     #[test]
@@ -570,13 +421,14 @@ mod ledger_tests {
         assert_eq!(compact(999), "999");
         assert_eq!(compact(12_345), "12K");
         assert_eq!(compact(1_234_567), "1.2M");
-        assert!(!tiles_for(&[&Project::default()], false).contains("Tokens used"));
+        let kpi = |p: &Project| crate::home::home_view(std::slice::from_ref(p), true);
+        assert!(kpi(&Project::default()).contains("<b>—</b>"), "no tokens yet");
         assert_eq!(token_charts(&[&Project::default()]), "");
         let mut p = Project::default();
         p.apply(&AuditRecord { action: "tokens".into(), time: "2026-01-02T03:04:05+00:00".into(), name: "uno".into(), tokens: [1000, 2000, 7000, 0], ..Default::default() });
         p.finish();
-        let tiles = tiles_for(&[&p], false);
-        assert!(tiles.contains("Tokens used") && tiles.contains(">3.0K<") && tiles.contains("87%"), "{tiles}");
+        let k = kpi(&p);
+        assert!(k.contains("<b>3.0K</b>") && k.contains("cache 87%"), "{k}");
         let ch = token_charts(&[&p]);
         assert!(ch.contains("Tokens by member") && ch.contains("Tokens by day") && ch.contains("2026-01-02"), "{ch}");
     }
@@ -595,11 +447,10 @@ mod ledger_tests {
     #[test]
     fn model_table_tile_and_chart_show_mismatches_only_with_data() {
         assert_eq!(model_table(&[&Project::default()]), "");
-        assert!(!tiles_for(&[&Project::default()], false).contains("Model mismatches"));
         let ok = model_project("a", "claude-opus-5-5");
-        assert!(!tiles_for(&[&ok], false).contains("Model mismatches"), "no tile when every model fits");
+        assert!(!crate::home::home_view(std::slice::from_ref(&ok), true).contains("used another model"), "nothing when every model fits");
         let bad = model_project("b", "qwen3.8:27b");
-        assert!(tiles_for(&[&bad], false).contains("Model mismatches"));
+        assert!(crate::home::home_view(std::slice::from_ref(&bad), true).contains("Mu used another model (qwen3.8:27b)"));
         let tb = model_table(&[&bad]);
         assert!(tb.contains("qwen3.8:27b") && tb.contains("Mismatch") && tb.contains("ไม่ตรง") && tb.contains(">Mu<"), "{tb}");
         assert!(tb.contains("Sets the session"), "Uno's row is not judged: {tb}");
@@ -622,17 +473,15 @@ mod ledger_tests {
 
     #[test]
     fn queue_section_numbers_groups_and_explains() {
-        assert_eq!(queue_section(&Project::default()), "");
         let p = queue_project();
-        let q = queue_section(&p);
+        let q = crate::project_page::project_page(&p, 0, true);
         assert!(q.contains("Up next") && q.contains("คิวงาน"), "{q}");
         let (t4, t6) = (q.find(">T4<").unwrap(), q.find(">T6<").unwrap());
         assert!(t4 < t6, "T4 is raised to P1 so it comes before T6 (P2): {q}");
         assert!(q.contains(">1.<") && q.contains("raised for T9") && q.contains("ยกขึ้นเพราะ T9 รออยู่"), "{q}");
         assert!(q.contains("waiting for T5") && q.contains("รอ T5"), "{q}");
-        let tb = task_table(&p.tasks.iter().collect::<Vec<_>>(), &p);
-        assert!(tb.contains("Priority") && tb.contains("ความสำคัญ") && tb.contains(">P3<") && tb.contains(">—<"), "{tb}");
-        assert!(tiles_for(&[&p], false).contains("Ready to start"));
-        assert!(!tiles_for(&[&Project::default()], false).contains("Ready to start"));
+        assert!(q.contains("Priority") && q.contains("ความสำคัญ") && q.contains(">P3<") && q.contains(">—<"), "{q}");
+        assert!(crate::home::home_view(std::slice::from_ref(&p), true).contains("2 ready to start"));
+        assert!(crate::home::home_view(&[Project { name: "e".into(), ..Default::default() }], true).contains("0 ready to start"));
     }
 }
