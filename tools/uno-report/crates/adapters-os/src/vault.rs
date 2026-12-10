@@ -44,6 +44,24 @@ impl OsVault {
         self.write_private("totp", domain::totp::base32(s).as_bytes())
     }
 
+    /// Where the secret lives, for messages: the Keychain or the file path.
+    pub fn secret_location(&self) -> String {
+        #[cfg(target_os = "macos")]
+        if use_keychain() {
+            return "macOS Keychain".into();
+        }
+        self.dir().join("totp").display().to_string()
+    }
+
+    /// True when the secret is a plain file (less protected than the Keychain).
+    pub fn is_file_backend(&self) -> bool {
+        #[cfg(target_os = "macos")]
+        if use_keychain() {
+            return false;
+        }
+        true
+    }
+
     /// Replace the recovery hashes (one per line).
     pub fn store_recovery(&self, hashes: &[String]) -> Result<(), String> {
         let mut text = hashes.join("\n");
@@ -72,7 +90,7 @@ impl AuthVault for OsVault {
         let before = all.len();
         all.retain(|h| h != hash);
         if all.len() == before {
-            return Ok(());
+            return Err("not found".into());
         }
         self.store_recovery(&all)
     }
@@ -176,7 +194,9 @@ mod tests {
         let t = Tmp::new();
         let v = OsVault { data: t.0.clone() };
         v.store_recovery(&["aa".into(), "bb".into(), "cc".into()]).unwrap();
+        assert_eq!(v.burn_recovery("zz"), Err("not found".to_string()));
         v.burn_recovery("bb").unwrap();
+        assert_eq!(v.burn_recovery("bb"), Err("not found".to_string()));
         assert_eq!(v.recovery_hashes(), vec!["aa".to_string(), "cc".to_string()]);
         assert_eq!(mode(&t.0.join(".auth/recovery")), 0o600);
     }

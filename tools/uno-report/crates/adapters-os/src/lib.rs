@@ -5,7 +5,9 @@ use std::time::Duration;
 
 use app::ports::Clock;
 
+mod setup;
 mod vault;
+pub use setup::setup_auth;
 pub use vault::{qr_unicode, random_bytes, OsVault};
 
 /// Local time from `date`, as `YYYY-MM-DD HH:MM`; empty when `date` cannot run.

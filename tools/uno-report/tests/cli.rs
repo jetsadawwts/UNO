@@ -88,7 +88,7 @@ fn repeated_switch_stays_on() {
 }
 
 #[test]
-fn setup_auth_refuses_a_wrong_code() {
+fn setup_auth_refuses_without_a_terminal() {
     use std::io::Write;
     use std::process::Stdio;
     let d = std::env::temp_dir().join(format!("uno-cli-auth-{}", std::process::id()));
