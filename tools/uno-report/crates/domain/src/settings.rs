@@ -397,10 +397,12 @@ pub fn read_zones(text: &str) -> (Vec<String>, Vec<String>) {
 // ---------- rules ----------
 
 /// A staging-like host only: `localhost`, `127.0.0.1`, `*.localhost`, `*.test`, or a label such as
-/// `uat`, `dev`, `staging`. Optional `http(s)://` and `:port`; no path, no other scheme.
+/// `uat`, `dev`, `staging`. Optional `http(s)://`, `:port` and a path after the host; no other scheme.
 pub fn host_allowed(h: &str) -> bool {
     let h = h.to_ascii_lowercase();
     let rest = h.strip_prefix("https://").or_else(|| h.strip_prefix("http://")).unwrap_or(&h);
+    // Whatever follows the authority (a path, e.g. `/health`) does not change which host is meant.
+    let rest = rest.split('/').next().unwrap_or("");
     let host = match rest.rsplit_once(':') {
         Some((host, port)) => {
             let port_ok = !port.is_empty()
@@ -425,6 +427,26 @@ pub fn host_allowed(h: &str) -> bool {
         || host.ends_with(".localhost")
         || host.ends_with(".test")
         || host.split(['.', '-']).any(|l| STAGE_LABELS.contains(&l))
+}
+
+/// Entries of an Allowed hosts / Health line, split like the reader (`profile_targets`): notes in
+/// `(...)` or `<...>` dropped, then split on `,` and spaces, backticks trimmed.
+fn host_entries(v: &str) -> Vec<String> {
+    let (mut depth, mut cleaned) = (0i32, String::new());
+    for ch in v.chars() {
+        match ch {
+            '(' | '<' => depth += 1,
+            ')' | '>' => depth = (depth - 1).max(0),
+            _ if depth == 0 => cleaned.push(ch),
+            _ => {}
+        }
+    }
+    cleaned
+        .split([',', ' '])
+        .map(|p| p.trim().trim_matches('`'))
+        .filter(|p| !p.is_empty())
+        .map(String::from)
+        .collect()
 }
 
 fn err(index: usize, en: impl Into<String>, th: impl Into<String>) -> FieldError {
@@ -489,24 +511,15 @@ fn check_preview(i: usize, c: &Change, map: &mut BTreeMap<String, String>) -> Op
         return Some(e);
     }
     match c.field.as_str() {
-        "Allowed hosts" => {
-            for h in v.split(',').map(str::trim).filter(|h| !h.is_empty()) {
-                if !host_allowed(h) {
+        "Allowed hosts" | "Health" => {
+            for h in host_entries(v) {
+                if !host_allowed(&h) {
                     return Some(err(
                         i,
                         format!("Host '{h}' is not a staging, test or local host."),
                         format!("โฮสต์ '{h}' ไม่ใช่โฮสต์สำหรับ staging, test หรือ local"),
                     ));
                 }
-            }
-        }
-        "Health" => {
-            if !v.is_empty() && !host_allowed(v) {
-                return Some(err(
-                    i,
-                    format!("Health '{v}' is not a staging, test or local host."),
-                    format!("Health '{v}' ไม่ใช่โฮสต์สำหรับ staging, test หรือ local"),
-                ));
             }
         }
         "Data" => {
@@ -747,7 +760,6 @@ mod tests {
         assert!(edit_zones(t, "forbidden", Some("nope"), None).is_err());
         assert!(edit_zones(t, "forbidden", None, Some(".env")).is_err());
         assert!(edit_zones(t, "other", None, Some("x")).is_err());
-        assert!(edit_zones(t, "forbidden", Some(".uno/zones"), None).is_err() || !t.contains(".uno/zones"));
         let real = edit_zones(REAL_ZONES, "forbidden", Some(".uno/zones"), None);
         assert!(real.is_err());
     }
@@ -817,6 +829,13 @@ mod tests {
         assert!(!ok(vec![p("Allowed hosts", "localhost, example.com")]));
         assert!(ok(vec![p("Health", "http://localhost:3000")]));
         assert!(!ok(vec![p("Health", "prod.example.org")]));
+        assert!(ok(vec![p("Health", "http://127.0.0.1:9/health")]));
+        assert!(ok(vec![p("Health", "https://uat.example.org/healthz")]));
+        assert!(!ok(vec![p("Health", "http://prod.example.org/health")]));
+        assert!(!ok(vec![p("Health", "ftp://dev.example.org/x")]));
+        assert!(ok(vec![p("Allowed hosts", "a.test, b.test")]));
+        assert!(ok(vec![p("Allowed hosts", "`a.test` (the UAT api) b.test")]));
+        assert!(!ok(vec![p("Health", "localhost:3000 prod.example.org")]));
         assert!(ok(vec![p("Run", "npm run dev")]));
         assert!(!ok(vec![p("Run", "a\nb")]));
         assert!(!ok(vec![p("Login", "x")]));
@@ -826,10 +845,10 @@ mod tests {
 
     #[test]
     fn hosts() {
-        for h in ["localhost:5173", "http://127.0.0.1:9", "app.test", "his-uat.example.org", "staging.alpha.example.com", "localhost", "https://x.localhost"] {
+        for h in ["localhost:5173", "http://127.0.0.1:9", "app.test", "his-uat.example.org", "staging.alpha.example.com", "http://127.0.0.1:9/health", "https://uat.example.org/healthz", "localhost", "https://x.localhost"] {
             assert!(host_allowed(h), "{h}");
         }
-        for h in ["example.com", "prod.example.org", "10.0.0.5", "ftp://dev.example.org", "uatx.example.org", "", "dev.example.org:99999", "dev.example.org:", "dev..org", "dev.org/path"] {
+        for h in ["example.com", "prod.example.org", "10.0.0.5", "ftp://dev.example.org", "uatx.example.org", "", "dev.example.org:99999", "dev.example.org:", "dev..org", "ftp://dev.example.org/x", "http://prod.example.org/health"] {
             assert!(!host_allowed(h), "{h}");
         }
     }
