@@ -46,3 +46,51 @@ pub trait ChangeFeed {
     /// Block up to `timeout`; true when watched files changed (already debounced).
     fn wait(&self, timeout: std::time::Duration) -> bool;
 }
+
+/// A file the Settings page may change. Labels double as keys of the `rev` map.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum FileRef {
+    Registry,
+    /// Project profile, by project name.
+    Profile(String),
+    /// `.uno/zones` of a project, by project name.
+    Zones(String),
+}
+
+impl FileRef {
+    /// `registry`, `profile:<name>` or `zones:<name>`.
+    pub fn label(&self) -> String {
+        match self {
+            FileRef::Registry => "registry".into(),
+            FileRef::Profile(n) => format!("profile:{n}"),
+            FileRef::Zones(n) => format!("zones:{n}"),
+        }
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum WriteError {
+    /// The file changed since `old_rev` was read.
+    Stale,
+    /// The adapter will not write this file (outside the allowed set).
+    Refused(String),
+    Io(String),
+}
+
+pub trait SettingsStore {
+    /// Current settings, and the sha256 hex of each file as read, keyed by `FileRef::label()`.
+    fn snapshot(&self) -> (domain::Snapshot, BTreeMap<String, String>);
+    /// Replace the file when its current rev is still `old_rev`.
+    fn write(&self, file: &FileRef, old_rev: &str, text: String) -> Result<(), WriteError>;
+    fn read(&self, file: &FileRef) -> Option<String>;
+    /// Append one history line (a JSON object); never put a code in it.
+    fn log(&self, line: serde_json::Value);
+    fn auto_lock_minutes(&self) -> u32;
+    fn set_auto_lock_minutes(&self, m: u32) -> Result<(), String>;
+}
+
+pub trait AuthVault {
+    fn secret(&self) -> Option<Vec<u8>>;
+    fn recovery_hashes(&self) -> Vec<String>;
+    fn burn_recovery(&self, hash: &str) -> Result<(), String>;
+}

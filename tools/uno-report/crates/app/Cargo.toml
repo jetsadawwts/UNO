@@ -8,3 +8,4 @@ description = "uno-report use cases and the ports (traits) adapters implement."
 
 [dependencies]
 domain = { path = "../domain" }
+serde_json = "1"
