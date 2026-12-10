@@ -1,7 +1,8 @@
 //! `/api`: read settings, unlock, lock and save. Every POST passes the same gate, in this order:
 //! Host (middleware) -> body size (413, from the body limit) -> Origin -> `X-UNO-Token` ->
 //! `Content-Type: application/json` -> the route; saving also needs a live session cookie.
-//! Any failed check answers 403 and nothing is written.
+//! Any failed check answers 403 and nothing is written. A server that is not `writable` (not the
+//! default folders) answers 403 `not-default-folders` to unlock and save before any other check.
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -38,6 +39,11 @@ pub(crate) async fn declared_size(req: axum::extract::Request, next: axum::middl
 
 fn forbidden() -> Response {
     plain(StatusCode::FORBIDDEN, "forbidden")
+}
+
+/// The server was started on folders other than the owner's defaults: nothing may be unlocked or written.
+fn not_default_folders() -> Response {
+    json_res(StatusCode::FORBIDDEN, json!({"error": "not-default-folders"}))
 }
 
 fn header(h: &HeaderMap, name: impl axum::http::header::AsHeaderName) -> &str {
@@ -114,6 +120,7 @@ where
             "codes_left": s.vault.recovery_hashes().len(),
             "history": s.settings.history(20),
             "auto_lock": s.settings.auto_lock_minutes(),
+            "writable": s.writable,
         })
     })
     .await;
@@ -133,6 +140,9 @@ where
     T: SettingsStore + Send + Sync + 'static,
     V: AuthVault + Send + Sync + 'static,
 {
+    if !sh.server.writable {
+        return not_default_folders();
+    }
     if let Err(r) = guard(sh.server.port, &sh.server.token, &headers) {
         return *r;
     }
@@ -232,6 +242,9 @@ where
     T: SettingsStore + Send + Sync + 'static,
     V: AuthVault + Send + Sync + 'static,
 {
+    if !sh.server.writable {
+        return not_default_folders();
+    }
     if let Err(r) = guard(sh.server.port, &sh.server.token, &headers) {
         return *r;
     }

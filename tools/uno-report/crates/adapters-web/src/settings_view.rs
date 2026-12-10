@@ -281,8 +281,15 @@ pub(crate) fn settings_view_with_team(s: Option<&Snapshot>, mode: &PageMode, tok
                 t("Unlocked", "ปลดล็อกแล้ว"), t("Editable · locks itself in", "แก้ได้ · ล็อกเองใน"), t("every save asks you to confirm", "บันทึกทุกครั้งต้องกดยืนยัน"),
                 t("Unlock to edit", "ปลดล็อกเพื่อแก้ไข"), t("Lock now", "ล็อกตอนนี้"))
     } else {
-        format!("<section id=\"s-lock\" class=\"card slock\" data-state=\"readonly\"><div class=\"slock-t\">{LOCK_ICON}<span data-for=\"readonly\"><b>{}</b> <span class=\"muted\">{}</span></span></div></section>",
-                t("Read only", "ดูอย่างเดียว"), t("Editing needs uno-report --serve", "แก้ได้เมื่อเปิดผ่าน uno-report --serve"))
+        // a live page without a token comes from a server started on other folders
+        let why = if matches!(mode, PageMode::Live) {
+            t("Editing works only when --data and --uno are the default folders (~/UNO/data, ~/UNO/uno).",
+              "แก้ค่าได้เฉพาะเมื่อ --data และ --uno เป็นโฟลเดอร์ปกติ (~/UNO/data, ~/UNO/uno)")
+        } else {
+            t("Editing needs uno-report --serve", "แก้ได้เมื่อเปิดผ่าน uno-report --serve")
+        };
+        format!("<section id=\"s-lock\" class=\"card slock\" data-state=\"readonly\"><div class=\"slock-t\">{LOCK_ICON}<span data-for=\"readonly\"><b>{}</b> <span class=\"muted\">{why}</span></span></div></section>",
+                t("Read only", "ดูอย่างเดียว"))
     };
     let editing = if editable {
         format!("<div id=\"s-bar\" class=\"sbar\" hidden><span id=\"s-bart\"></span><button type=\"button\" class=\"sbtn ghostd\" id=\"s-discard\">{}</button>\

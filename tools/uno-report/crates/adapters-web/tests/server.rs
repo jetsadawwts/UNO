@@ -90,6 +90,10 @@ async fn start() -> Live {
 }
 
 async fn start_with(unix_now: fn() -> u64, set_up: bool) -> Live {
+    start_full(unix_now, set_up, true).await
+}
+
+async fn start_full(unix_now: fn() -> u64, set_up: bool, writable: bool) -> Live {
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let store = Store(Arc::new(Mutex::new((1, "2026-01-01T00:00".into()))));
@@ -98,7 +102,7 @@ async fn start_with(unix_now: fn() -> u64, set_up: bool) -> Live {
     let mem = Mem::new();
     let vault = Vault(Arc::new(Mutex::new((set_up.then(|| SECRET.to_vec()), vec![sha256_hex(b"ABCDE23456")]))));
     let s = Server { port, store: store.clone(), manual: Man, sessions: Sess, clock: Clk, data_label: "/d".into(), manual_stamp: stamp as fn() -> String, changes: rx,
-        settings: mem.clone(), vault, token: TOKEN.into(), who: "JWT".into(), unix_now };
+        settings: mem.clone(), vault, token: TOKEN.into(), who: "JWT".into(), unix_now, writable };
     tokio::spawn(async move { axum::serve(listener, s.router()).await.unwrap() });
     Live { port, store, tx, mem }
 }
@@ -262,7 +266,7 @@ async fn root_500_on_store_error() {
     let (_tx, rx) = watch::channel(String::new());
     fn stamp() -> String { String::new() }
     let s = Server { port, store: Bad, manual: Man, sessions: Sess, clock: Clk, data_label: String::new(), manual_stamp: stamp as fn() -> String, changes: rx,
-        settings: Mem::new(), vault: Vault(Arc::new(Mutex::new((None, vec![])))), token: TOKEN.into(), who: "JWT".into(), unix_now: fixed };
+        settings: Mem::new(), vault: Vault(Arc::new(Mutex::new((None, vec![])))), token: TOKEN.into(), who: "JWT".into(), unix_now: fixed, writable: true };
     tokio::spawn(async move { axum::serve(listener, s.router()).await.unwrap() });
     let (code, _, body) = http(port, "GET", "/", &format!("localhost:{port}")).await;
     assert_eq!((code, body.as_str()), (500, "cannot read /x: gone"));
@@ -617,6 +621,37 @@ async fn success_resets_the_pause_length() {
     assert_eq!(unlock_code(&l, &code_at(SECRET, T0 + 900)).await.0, 200);
     assert_eq!(fail_round(&l).await, 300, "back to five minutes");
     CLOCK_E.store(T0, Ordering::SeqCst);
+}
+
+// ---------- folders other than the defaults: read-only ----------
+
+#[tokio::test]
+async fn not_default_folders_refuse_unlock_and_save() {
+    let l = start_full(fixed, true, false).await;
+    let (code, _, b) = unlock_code(&l, &code_at(SECRET, T0)).await;
+    assert_eq!((code, b["error"].as_str()), (403, Some("not-default-folders")), "even the right code");
+    let (code, _, b) = post(&l, "/api/settings", Some("whatever"), &save_body(&l, WAVE2)).await;
+    assert_eq!((code, b["error"].as_str()), (403, Some("not-default-folders")));
+    assert_eq!(l.mem.0.lock().unwrap().writes, 0);
+    assert!(l.mem.0.lock().unwrap().logs.is_empty(), "no attempt was even looked at");
+    let g = get_json(&l, "/api/settings", None).await;
+    assert_eq!(g["writable"], false);
+    assert!(g["snapshot"]["registry"][0]["name"] == "wiki", "the settings can still be read: {g}");
+}
+
+#[tokio::test]
+async fn not_default_folders_page_is_read_only_with_a_note() {
+    let l = start_full(fixed, true, false).await;
+    let (code, _, body) = http(l.port, "GET", "/", &format!("localhost:{}", l.port)).await;
+    assert_eq!(code, 200);
+    assert!(!body.contains("<meta name=\"uno-token\""), "no token: the page cannot post");
+    assert!(body.contains("data-state=\"readonly\"") && !body.contains("id=\"s-unlock\""));
+    assert!(body.contains("แก้ค่าได้เฉพาะเมื่อ --data และ --uno เป็นโฟลเดอร์ปกติ (~/UNO/data, ~/UNO/uno)"), "Thai note");
+    assert!(body.contains("--data and --uno are the default folders"), "English note");
+    let w = start().await;
+    let (_, _, body) = http(w.port, "GET", "/", &format!("localhost:{}", w.port)).await;
+    assert!(body.contains("<meta name=\"uno-token\"") && body.contains("id=\"s-unlock\""), "default folders stay editable");
+    assert_eq!(get_json(&w, "/api/settings", None).await["writable"], true);
 }
 
 #[test]

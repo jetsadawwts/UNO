@@ -58,7 +58,7 @@ pub fn setup_auth(is_tty: bool, input: &mut dyn BufRead, out: &mut dyn Write, va
     for c in &codes {
         writeln!(out, "  {c}").map_err(io)?;
     }
-    writeln!(out, "\nStored: secret in {}, recovery code hashes in {}", vault.secret_location(), vault.data.join(".auth/recovery").display()).map_err(io)?;
+    writeln!(out, "\nStored: secret in {}, recovery code hashes in {}", vault.secret_location(), vault.recovery_location()).map_err(io)?;
     if vault.is_file_backend() {
         writeln!(out, "Warning: the file backend protects the secret less than the macOS Keychain.\nคำเตือน: การเก็บเป็นไฟล์ปกป้องความลับได้น้อยกว่า macOS Keychain").map_err(io)?;
     }
@@ -71,11 +71,10 @@ mod tests {
     use std::io::Cursor;
 
     fn tmp(n: &str) -> OsVault {
-        std::env::set_var("UNO_VAULT", "file");
         let d = std::env::temp_dir().join(format!("uno-setup-{}-{n}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
-        OsVault { data: d }
+        OsVault::at(d.join(".auth"))
     }
     const NOW: u64 = 1_800_000_000;
     /// Deterministic byte source: every call returns different bytes; call 1 is the secret.

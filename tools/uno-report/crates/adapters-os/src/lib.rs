@@ -8,7 +8,7 @@ use app::ports::Clock;
 mod setup;
 mod vault;
 pub use setup::setup_auth;
-pub use vault::{qr_unicode, random_bytes, OsVault};
+pub use vault::{passwd_home, qr_unicode, random_bytes, settings_writable, vault_dir, OsVault};
 
 /// Local time from `date`, as `YYYY-MM-DD HH:MM`; empty when `date` cannot run.
 pub struct SystemClock;
@@ -72,6 +72,52 @@ mod tests {
     fn utc_now_is_rfc3339() {
         let n = utc_now();
         assert!(n.len() == 25 && n.ends_with("+00:00"), "{n}");
+    }
+
+    struct Dirs(std::path::PathBuf);
+    impl Drop for Dirs {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+    fn dirs(tag: &str) -> Dirs {
+        let d = std::env::temp_dir().join(format!("uno-writable-{}-{tag}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        for sub in ["home/UNO/data", "home/UNO/uno", "elsewhere/data", "elsewhere/uno"] {
+            std::fs::create_dir_all(d.join(sub)).unwrap();
+        }
+        Dirs(d)
+    }
+
+    #[test]
+    fn settings_are_writable_only_with_the_default_folders() {
+        let d = dirs("plain");
+        let home = d.0.join("home");
+        let (data, uno) = (home.join("UNO/data"), home.join("UNO/uno"));
+        assert!(settings_writable(&home, &data, &uno));
+        // the same folders spelled differently still count
+        assert!(settings_writable(&home, &home.join("UNO/./data"), &home.join("UNO/data/../uno")));
+        assert!(!settings_writable(&home, &d.0.join("elsewhere/data"), &uno), "--data elsewhere");
+        assert!(!settings_writable(&home, &data, &d.0.join("elsewhere/uno")), "--uno elsewhere");
+        assert!(!settings_writable(&home, &d.0.join("missing"), &uno), "a folder that does not exist");
+        assert!(!settings_writable(&d.0.join("nohome"), &data, &uno), "home without UNO folders");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symlink_to_the_default_folder_counts_as_it() {
+        let d = dirs("link");
+        let home = d.0.join("home");
+        std::os::unix::fs::symlink(home.join("UNO/data"), d.0.join("data-link")).unwrap();
+        assert!(settings_writable(&home, &d.0.join("data-link"), &home.join("UNO/uno")));
+    }
+
+    #[test]
+    fn passwd_home_is_absolute_and_the_vault_lives_under_it() {
+        let home = passwd_home().expect("this user has a passwd entry");
+        assert!(home.is_absolute(), "{}", home.display());
+        let v = OsVault::owner().unwrap();
+        assert_eq!(v.dir(), home.join("UNO/data/.auth"));
     }
 
     #[test]

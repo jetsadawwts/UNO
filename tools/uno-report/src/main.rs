@@ -204,13 +204,22 @@ fn unix_now() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
-/// Terminal-only pairing (see `adapters_os::setup_auth`).
-fn run_setup_auth(data: &Path) -> Result<(), String> {
+/// Terminal-only pairing (see `adapters_os::setup_auth`). Always the owner's fixed vault
+/// (`<passwd home>/UNO/data/.auth`, Keychain on macOS); `--data` does not move it.
+fn run_setup_auth() -> Result<(), String> {
     use std::io::IsTerminal;
     let account = git_user();
     let now = unix_now();
     let tty = std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
-    adapters_os::setup_auth(tty, &mut std::io::stdin().lock(), &mut std::io::stdout(), &OsVault { data: data.to_path_buf() }, now, &account, &adapters_os::random_bytes)
+    let vault = OsVault::owner()?;
+    adapters_os::setup_auth(tty, &mut std::io::stdin().lock(), &mut std::io::stdout(), &vault, now, &account, &adapters_os::random_bytes)
+}
+
+/// Settings may be written only when the server runs on the owner's default folders
+/// (`<passwd home>/UNO/data` and `<passwd home>/UNO/uno`), so a server started on planted
+/// folders can never edit the real registry. Unknown home → read-only.
+fn settings_writable(data: &Path, uno: &Path) -> bool {
+    adapters_os::passwd_home().is_some_and(|home| adapters_os::settings_writable(&home, data, uno))
 }
 
 fn main() {
@@ -227,7 +236,7 @@ fn main() {
     let data = cli.data.unwrap_or_else(|| PathBuf::from(format!("{home}/UNO/data")));
     let out = cli.out.unwrap_or_else(|| data.join("uno-report.html"));
     if cli.setup_auth {
-        if let Err(e) = run_setup_auth(&data) {
+        if let Err(e) = run_setup_auth() {
             eprintln!("uno-report: {e}");
             std::process::exit(1);
         }
@@ -251,6 +260,17 @@ fn main() {
                 std::process::exit(1);
             }
         };
+        let vault = match OsVault::owner() {
+            Ok(v) => v,
+            Err(e) => {
+                eprintln!("uno-report: {e}");
+                std::process::exit(1);
+            }
+        };
+        let writable = settings_writable(&data, &uno);
+        if !writable {
+            eprintln!("uno-report: --data or --uno is not the default folder (~/UNO/data, ~/UNO/uno); the Settings tab is read-only");
+        }
         let server = Server {
             port,
             store: FsStore { root: data.clone() },
@@ -261,10 +281,11 @@ fn main() {
             manual_stamp: move || manual_stamp(&stamp_path),
             changes,
             settings: FsSettings { data: data.clone(), uno: uno.clone() },
-            vault: OsVault { data: data.clone() },
+            vault,
             token,
             who: git_user(),
             unix_now,
+            writable,
         };
         let rt = tokio::runtime::Runtime::new().expect("tokio runtime");
         rt.block_on(server.run(cli.open));

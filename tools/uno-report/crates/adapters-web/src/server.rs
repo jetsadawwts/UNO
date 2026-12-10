@@ -47,6 +47,10 @@ pub struct Server<S, M, P, C, F, T, V> {
     pub who: String,
     /// Unix seconds; a seam so tests can move time.
     pub unix_now: fn() -> u64,
+    /// False unless `--data` and `--uno` are the owner's default folders (decided in main.rs).
+    /// Then `/api/unlock` and `POST /api/settings` answer 403 `not-default-folders` and the page
+    /// shows the settings read-only.
+    pub writable: bool,
 }
 
 pub(crate) struct Shared<S, M, P, C, F, T, V> {
@@ -149,7 +153,11 @@ where
     let r = tokio::task::spawn_blocking(move || {
         let s = &sh.server;
         app::build_dashboard(&s.store, &s.sessions, &s.clock)
-            .map(|d| render_page(&d, &s.manual.manual(), &s.data_label, &PageMode::Live, Some(&s.token), Some(&s.settings.snapshot().0)))
+            .map(|d| {
+                // a read-only server gives the page no token, so it has no editing controls
+                let token = s.writable.then_some(s.token.as_str());
+                render_page(&d, &s.manual.manual(), &s.data_label, &PageMode::Live, token, Some(&s.settings.snapshot().0))
+            })
     })
     .await;
     match r {
