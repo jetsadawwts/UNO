@@ -1,4 +1,6 @@
 //! `--setup-auth`: pair Google Authenticator. Terminal only, and re-pairing needs the old pairing.
+//! The Terminal check is a speed bump (a program can fake a terminal); the real gate is the old
+//! pairing, and a vault that lost only its secret is refused until the owner clears it by hand.
 use std::io::{BufRead, Write};
 
 use app::ports::AuthVault;
@@ -29,7 +31,14 @@ pub fn setup_auth(is_tty: bool, input: &mut dyn BufRead, out: &mut dyn Write, va
     if !is_tty {
         return Err("--setup-auth must be run by you in a Terminal (stdin and stdout must be a terminal); nothing was changed.".into());
     }
-    if let Some(old) = vault.secret() {
+    let old = vault.secret();
+    if old.is_none() && vault.has_pairing_marker() {
+        // The secret is gone but the rest of a pairing is still here: someone removed only the
+        // secret. Re-pairing would skip the old-pairing gate, so the owner clears it by hand.
+        return Err("an earlier pairing is still here (recovery codes or the unlock state) but its secret is missing, so a new pairing cannot be checked against it; nothing was changed. \
+                    If you removed it on purpose, delete the Keychain items \"uno-report\" (macOS) or the folder ~/UNO/data/.auth by hand, then run --setup-auth again.".into());
+    }
+    if let Some(old) = old {
         let typed = ask(input, out, "Enter a current code from the app, or a recovery code: ")?;
         let hash = sha256_hex(typed.to_uppercase().as_bytes());
         let ok = matches(&old, &typed, now) || (vault.recovery_hashes().contains(&hash) && vault.burn_recovery(&hash).is_ok());
@@ -110,6 +119,29 @@ mod tests {
         let v = tmp("notty");
         let (r, out) = run(&v, false, "000000\n", NOW);
         assert!(r.is_err() && out.is_empty());
+        assert!(v.secret().is_none());
+    }
+
+    #[test]
+    fn leftover_recovery_hashes_without_a_secret_refuse_a_new_pairing() {
+        let v = tmp("leftover-recovery");
+        v.store_recovery(&[sha256_hex(b"ABCDE23456")]).unwrap();
+        let (r, out) = run(&v, true, "000000\n", NOW);
+        let e = r.unwrap_err();
+        assert!(e.contains("uno-report") && e.contains("~/UNO/data/.auth") && e.contains("by hand"), "{e}");
+        assert!(!out.contains("Secret:"), "no new secret may be shown: {out}");
+        assert!(v.secret().is_none());
+        assert_eq!(v.recovery_hashes().len(), 1, "nothing was changed");
+    }
+
+    #[test]
+    fn a_leftover_state_file_without_a_secret_refuses_a_new_pairing() {
+        let v = tmp("leftover-state");
+        std::fs::create_dir_all(v.dir()).unwrap();
+        std::fs::write(v.state_path(), "{}").unwrap();
+        let (r, out) = run(&v, true, "000000\n", NOW);
+        assert!(r.unwrap_err().contains("by hand"));
+        assert!(!out.contains("Secret:"));
         assert!(v.secret().is_none());
     }
 
