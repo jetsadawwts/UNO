@@ -512,8 +512,11 @@ fn check_preview(i: usize, c: &Change, map: &mut BTreeMap<String, String>) -> Op
     }
     match c.field.as_str() {
         "Allowed hosts" | "Health" => {
-            for h in host_entries(v) {
-                if !host_allowed(&h) {
+            let entries = host_entries(v);
+            // A lone `none` means "no host", as the reader treats it; mixed with hosts it is refused.
+            let lone_none = entries.len() == 1 && entries[0].eq_ignore_ascii_case("none");
+            for h in entries.iter().filter(|_| !lone_none) {
+                if !host_allowed(h) {
                     return Some(err(
                         i,
                         format!("Host '{h}' is not a staging, test or local host."),
@@ -834,6 +837,10 @@ mod tests {
         assert!(!ok(vec![p("Health", "http://prod.example.org/health")]));
         assert!(!ok(vec![p("Health", "ftp://dev.example.org/x")]));
         assert!(ok(vec![p("Allowed hosts", "a.test, b.test")]));
+        assert!(ok(vec![p("Allowed hosts", "none")]));
+        assert!(ok(vec![p("Health", "None")]));
+        assert!(!ok(vec![p("Allowed hosts", "none, localhost")]));
+        assert!(!ok(vec![p("Health", "localhost none")]));
         assert!(ok(vec![p("Allowed hosts", "`a.test` (the UAT api) b.test")]));
         assert!(!ok(vec![p("Health", "localhost:3000 prod.example.org")]));
         assert!(ok(vec![p("Run", "npm run dev")]));
