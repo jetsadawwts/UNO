@@ -174,6 +174,47 @@ fn hooks_read_edited_files() {
     assert!(forbidden.contains(&"secrets/**") && forbidden.contains(&".env"), "{forbidden:?}");
 }
 
+/// The host set guard_browser.py reads from `<root>/.uno/project-profile.md`.
+fn browser_hosts(root: &Path) -> Vec<String> {
+    let hook = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../plugins/core/hooks");
+    let out = std::process::Command::new("python3")
+        .arg("-c")
+        .arg("import sys, json; sys.path.insert(0, sys.argv[1]); import guard_browser; print(json.dumps(sorted(guard_browser.preview(sys.argv[2])[1])))")
+        .arg(&hook)
+        .arg(root)
+        .output()
+        .expect("python3");
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    serde_json::from_slice(&out.stdout).unwrap()
+}
+
+#[test]
+fn browser_guard_reads_the_hosts_that_were_saved() {
+    let t = Tmp::new();
+    proj(&t);
+    let s = t.store();
+    let (snap, revs) = s.snapshot();
+    let saved = "dev.test, localhost:5173 https://uat.example.org/health";
+    let change = domain::Change {
+        file: domain::SettingFile::Preview,
+        project: "wiki".into(),
+        field: "Allowed hosts".into(),
+        old: String::new(),
+        new: saved.into(),
+        confirm: None,
+    };
+    assert!(domain::validate(std::slice::from_ref(&change), &snap).is_empty());
+    let p = domain::edit_preview(&s.read(&FileRef::Profile("wiki".into())).unwrap(), "Allowed hosts", saved).unwrap();
+    s.write(&FileRef::Profile("wiki".into()), &revs["profile:wiki"], p).unwrap();
+    let root = t.0.join("proj");
+    fs::create_dir_all(&root).unwrap();
+    std::os::unix::fs::symlink(t.0.join("data/wiki"), root.join(".uno")).unwrap();
+    assert_eq!(browser_hosts(&root), ["dev.test", "localhost:5173", "uat.example.org"]);
+    // the value from the review is refused, so it can never reach the file
+    let bypass = domain::Change { new: "dev.test ( prod.example.com".into(), ..change };
+    assert!(!domain::validate(&[bypass], &snap).is_empty());
+}
+
 #[test]
 fn history_is_appended_as_json_lines() {
     let t = Tmp::new();

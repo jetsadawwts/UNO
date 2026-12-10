@@ -429,8 +429,9 @@ pub fn host_allowed(h: &str) -> bool {
         || host.split(['.', '-']).any(|l| STAGE_LABELS.contains(&l))
 }
 
-/// Entries of an Allowed hosts / Health line, split like the reader (`profile_targets`): notes in
-/// `(...)` or `<...>` dropped, then split on `,` and spaces, backticks trimmed.
+/// Entries of an existing Allowed hosts / Health line, read tolerantly for display (`profile_targets`):
+/// notes in `(...)` or `<...>` dropped, then split on `,` and spaces, backticks trimmed. New
+/// values are checked with the stricter `guard_tokens`.
 pub fn host_entries(v: &str) -> Vec<String> {
     let (mut depth, mut cleaned) = (0i32, String::new());
     for ch in v.chars() {
@@ -443,6 +444,17 @@ pub fn host_entries(v: &str) -> Vec<String> {
     }
     cleaned
         .split([',', ' '])
+        .map(|p| p.trim().trim_matches('`'))
+        .filter(|p| !p.is_empty())
+        .map(String::from)
+        .collect()
+}
+
+/// Tokens of a new Allowed hosts / Health value exactly as `guard_browser.py` reads them: split on
+/// commas and whitespace (`[,\s]+`), empties dropped, backticks trimmed. Validation checks every
+/// one, so what is saved is what the hook allows.
+fn guard_tokens(v: &str) -> Vec<String> {
+    v.split(|c: char| c == ',' || c.is_whitespace())
         .map(|p| p.trim().trim_matches('`'))
         .filter(|p| !p.is_empty())
         .map(String::from)
@@ -512,16 +524,23 @@ fn check_preview(i: usize, c: &Change, map: &mut BTreeMap<String, String>) -> Op
     }
     match c.field.as_str() {
         "Allowed hosts" | "Health" => {
-            let entries = host_entries(v);
-            // A lone `none` means "no host", as the reader treats it; mixed with hosts it is refused.
-            let lone_none = entries.len() == 1 && entries[0].eq_ignore_ascii_case("none");
-            for h in entries.iter().filter(|_| !lone_none) {
-                if !host_allowed(h) {
-                    return Some(err(
-                        i,
-                        format!("Host '{h}' is not a staging, test or local host."),
-                        format!("โฮสต์ '{h}' ไม่ใช่โฮสต์สำหรับ staging, test หรือ local"),
-                    ));
+            if let Some(bad) = v.chars().find(|c| matches!(c, '(' | ')' | '<' | '>')) {
+                return Some(err(
+                    i,
+                    format!("Hosts must not contain '{bad}': list hosts only, separated by commas or spaces, no notes."),
+                    format!("ห้ามมี '{bad}' ในรายการโฮสต์ ใส่เฉพาะโฮสต์ คั่นด้วยจุลภาคหรือช่องว่าง ไม่ต้องมีหมายเหตุ"),
+                ));
+            }
+            // A value of exactly `none` means "no host", as the readers treat it.
+            if !v.trim().eq_ignore_ascii_case("none") {
+                for h in guard_tokens(v) {
+                    if !host_allowed(&h) {
+                        return Some(err(
+                            i,
+                            format!("Host '{h}' is not a staging, test or local host."),
+                            format!("โฮสต์ '{h}' ไม่ใช่โฮสต์สำหรับ staging, test หรือ local"),
+                        ));
+                    }
                 }
             }
         }
@@ -841,13 +860,29 @@ mod tests {
         assert!(ok(vec![p("Health", "None")]));
         assert!(!ok(vec![p("Allowed hosts", "none, localhost")]));
         assert!(!ok(vec![p("Health", "localhost none")]));
-        assert!(ok(vec![p("Allowed hosts", "`a.test` (the UAT api) b.test")]));
+        // notes in brackets are refused in a new value (I1): the browser guard does not drop them
+        assert!(!ok(vec![p("Allowed hosts", "`a.test` (the UAT api) b.test")]));
+        assert!(ok(vec![p("Allowed hosts", "`a.test`, b.test")]));
         assert!(!ok(vec![p("Health", "localhost:3000 prod.example.org")]));
         assert!(ok(vec![p("Run", "npm run dev")]));
         assert!(!ok(vec![p("Run", "a\nb")]));
         assert!(!ok(vec![p("Login", "x")]));
         assert!(!ok(vec![p("Data", "real")]));
         assert!(!ok(vec![ch(SettingFile::Preview, "ghost", "Run", "", "x", None)]));
+    }
+
+    #[test]
+    fn host_values_are_split_like_the_browser_guard() {
+        let p = |f: &str, v: &str| ch(SettingFile::Preview, "internal-wiki", f, "", v, None);
+        // guard_browser reads every token of this line, prod.example.com included
+        assert!(!ok(vec![p("Allowed hosts", "dev.test ( prod.example.com")]));
+        assert!(!ok(vec![p("Allowed hosts", "dev.test <prod.example.com>")]));
+        assert!(!ok(vec![p("Allowed hosts", "dev.test ) prod.example.com")]));
+        assert!(!ok(vec![p("Health", "http://localhost:3000 (prod.example.com)")]));
+        assert!(!ok(vec![p("Allowed hosts", "dev.test\tprod.example.com")]), "tabs split too");
+        assert!(ok(vec![p("Allowed hosts", "dev.test\tlocalhost:5173,,uat.example.org")]));
+        assert!(ok(vec![p("Allowed hosts", " NONE ")]));
+        assert!(!ok(vec![p("Allowed hosts", "none none")]));
     }
 
     #[test]
