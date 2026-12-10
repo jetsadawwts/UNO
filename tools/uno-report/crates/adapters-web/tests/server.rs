@@ -633,3 +633,28 @@ fn no_random_source_consumes_nothing() {
     assert!(a2.unlock(&vault, "000000", 10).is_err());
     assert_eq!(a2.unlock(&vault, "000000", 10), Err(adapters_web::UnlockError::Wrong { left: 3 }), "no-random is not counted as a wrong code");
 }
+
+#[tokio::test]
+async fn chunked_body_over_64kb_is_refused() {
+    let l = start().await;
+    let mut c = TcpStream::connect(("127.0.0.1", l.port)).await.unwrap();
+    let head = format!("POST /api/unlock HTTP/1.1\r\nHost: localhost:{p}\r\nConnection: close\r\nOrigin: http://localhost:{p}\r\nX-UNO-Token: {TOKEN}\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n", p = l.port);
+    c.write_all(head.as_bytes()).await.unwrap();
+    let mut parts = vec![r#"{"code":""#.to_string()];
+    parts.extend((0..10).map(|_| "x".repeat(8192)));
+    parts.push(r#""}"#.to_string());
+    for p in &parts {
+        // the server may answer and close before the last chunk; that is fine
+        if c.write_all(format!("{:x}\r\n{p}\r\n", p.len()).as_bytes()).await.is_err() {
+            break;
+        }
+    }
+    let _ = c.write_all(b"0\r\n\r\n").await;
+    let mut buf = Vec::new();
+    let _ = tokio::time::timeout(Duration::from_secs(3), c.read_to_end(&mut buf)).await;
+    let status: Option<u16> = String::from_utf8_lossy(&buf).get(9..12).and_then(|s| s.parse().ok());
+    assert!(status.is_none() || status == Some(413), "got {status:?}");
+    assert!(l.mem.0.lock().unwrap().logs.is_empty(), "the oversized request never reached the code check");
+    let (code, _, b) = unlock_code(&l, "000000").await;
+    assert_eq!((code, b["left"].as_u64()), (401, Some(4)), "no failure was counted for it");
+}
