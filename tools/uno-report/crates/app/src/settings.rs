@@ -1,6 +1,7 @@
 //! Apply a Settings change set: validate everything, check revs, edit in memory, then write.
 use std::collections::BTreeMap;
 
+use domain::totp::sha256_hex;
 use domain::{Change, FieldError, SettingFile};
 
 use crate::ports::{FileRef, SettingsStore, WriteError};
@@ -11,6 +12,8 @@ pub enum ApplyResult {
     Invalid(Vec<FieldError>),
     /// Label of the file that changed since it was read.
     Stale(String),
+    /// A write failed (or was refused). Earlier files were restored unless the message says otherwise.
+    Failed(String),
 }
 
 /// Apply a change set all-or-nothing.
@@ -88,15 +91,34 @@ pub fn apply_changes(
         }
     }
 
+    let originals: BTreeMap<FileRef, String> =
+        touched.iter().map(|f| (f.clone(), store.read(f).unwrap_or_default())).collect();
+    let mut written: Vec<(FileRef, String)> = Vec::new();
     for (f, text) in texts {
         let l = f.label();
-        match store.write(&f, &revs[&l], text) {
-            Ok(()) => {}
-            Err(WriteError::Stale) => return ApplyResult::Stale(l),
-            Err(WriteError::Refused(m)) | Err(WriteError::Io(m)) => {
-                return invalid(0, format!("{l}: {m}"));
+        let failure = match store.write(&f, &revs[&l], text.clone()) {
+            Ok(()) => {
+                written.push((f, text));
+                continue;
             }
+            Err(WriteError::Stale) => ApplyResult::Stale(l),
+            Err(WriteError::Refused(m)) | Err(WriteError::Io(m)) => ApplyResult::Failed(format!("{l}: {m}")),
+        };
+        let mut broken = Vec::new();
+        for (wf, wtext) in written.iter().rev() {
+            let kind = match store.write(wf, &sha256_hex(wtext.as_bytes()), originals[wf].clone()) {
+                Ok(()) => "rollback",
+                Err(_) => {
+                    broken.push(wf.label());
+                    "rollback-failed"
+                }
+            };
+            store.log(serde_json::json!({ "time": today, "kind": kind, "file": wf.label() }));
         }
+        if !broken.is_empty() {
+            return ApplyResult::Failed(format!("rollback failed for {}", broken.join(", ")));
+        }
+        return failure;
     }
 
     for c in changes {
@@ -148,6 +170,7 @@ mod tests {
         logs: RefCell<Vec<serde_json::Value>>,
         /// Simulate a concurrent edit: bump this file's content just before the first write.
         race: RefCell<Option<String>>,
+        fail: RefCell<Option<String>>,
     }
 
     impl Mem {
@@ -178,6 +201,9 @@ mod tests {
                 self.files.borrow_mut().insert(l, "changed\n".into());
             }
             let l = file.label();
+            if self.fail.borrow().as_deref() == Some(l.as_str()) {
+                return Err(WriteError::Io("disk full".into()));
+            }
             if self.revs().get(&l).map(String::as_str) != Some(old_rev) {
                 return Err(WriteError::Stale);
             }
@@ -293,5 +319,23 @@ mod tests {
         assert_eq!(t.matches("Confirmed by").count(), 1, "{t}");
         assert!(t.contains("- Confirmed by: Ann, 2026-12-11\n"));
         assert!(!t.contains("JWT"));
+    }
+
+    #[test]
+    fn failed_second_write_restores_the_first_file() {
+        let m = Mem::new();
+        *m.fail.borrow_mut() = Some("profile:wiki".into());
+        let changes = vec![
+            ch(SettingFile::Registry, "wave", "1", "2", None),
+            ch(SettingFile::Preview, "Run", "npm run dev", "npm start", None),
+        ];
+        let r = apply_changes(&m, &changes, &m.revs(), "JWT", "2026-12-10 09:00");
+        assert!(matches!(r, ApplyResult::Failed(_)), "{r:?}");
+        assert_eq!(m.text("registry"), REG);
+        assert_eq!(m.text("profile:wiki"), PROFILE);
+        let logs = m.logs.borrow();
+        assert_eq!(logs.len(), 1);
+        assert_eq!(logs[0]["kind"], "rollback");
+        assert_eq!(logs[0]["file"], "registry");
     }
 }
