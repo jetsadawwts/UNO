@@ -188,6 +188,7 @@ fn browser_hosts(root: &Path) -> Vec<String> {
     serde_json::from_slice(&out.stdout).unwrap()
 }
 
+#[cfg(unix)]
 #[test]
 fn browser_guard_reads_the_hosts_that_were_saved() {
     let t = Tmp::new();
@@ -262,4 +263,77 @@ fn history_reads_the_newest_lines_first_and_skips_junk() {
     let h = s.history(20);
     assert_eq!(h.len(), 20);
     assert_eq!((h[0]["n"].as_u64(), h[19]["n"].as_u64()), (Some(24), Some(5)));
+}
+
+// ---------- I3: no write follows a planted link ----------
+
+#[cfg(unix)]
+fn mode_of(p: &Path) -> u32 {
+    use std::os::unix::fs::PermissionsExt;
+    fs::metadata(p).unwrap().permissions().mode() & 0o777
+}
+
+#[cfg(unix)]
+#[test]
+fn planted_links_at_temp_like_names_are_never_followed() {
+    use std::os::unix::fs::symlink;
+    let t = Tmp::new();
+    proj(&t);
+    let s = t.store();
+    let victim = t.0.join("victim");
+    fs::write(&victim, "keep me").unwrap();
+    let dir = t.0.join("data/wiki");
+    let pid = std::process::id();
+    for name in [format!(".zones.{pid}.tmp"), format!(".zones.bak.{pid}.tmp"), "zones.bak".to_string()] {
+        symlink(&victim, dir.join(name)).unwrap();
+    }
+    symlink(&victim, t.0.join(format!("data/.settings.json.{pid}.tmp"))).unwrap();
+    let new = "[forbidden]\n.env\nsecrets/**\n\n[review]\n**/auth/**\n".to_string();
+    s.write(&FileRef::Zones("wiki".into()), &rev(ZONES), new.clone()).unwrap();
+    s.set_auto_lock_minutes(5).unwrap();
+    assert_eq!(fs::read_to_string(&victim).unwrap(), "keep me");
+    assert_eq!(fs::read_to_string(dir.join("zones")).unwrap(), new);
+    let bak = dir.join("zones.bak");
+    assert!(!fs::symlink_metadata(&bak).unwrap().file_type().is_symlink(), "the .bak link was replaced, not followed");
+    assert_eq!(fs::read_to_string(&bak).unwrap(), ZONES);
+    assert_eq!(s.auto_lock_minutes(), 5);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_settings_file_that_is_itself_a_link_is_refused() {
+    use std::os::unix::fs::symlink;
+    let t = Tmp::new();
+    proj(&t);
+    let s = t.store();
+    // a link that stays inside the data folder is still refused for writing
+    let dir = t.0.join("data/wiki");
+    fs::rename(dir.join("zones"), dir.join("zones-real")).unwrap();
+    symlink(dir.join("zones-real"), dir.join("zones")).unwrap();
+    let r = s.write(&FileRef::Zones("wiki".into()), &rev(ZONES), "x".into());
+    assert!(matches!(r, Err(WriteError::Refused(_))), "{r:?}");
+    assert_eq!(fs::read_to_string(dir.join("zones-real")).unwrap(), ZONES);
+    // settings.json as a link
+    let other = t.0.join("other.json");
+    fs::write(&other, "{}").unwrap();
+    symlink(&other, t.0.join("data/settings.json")).unwrap();
+    assert!(s.set_auto_lock_minutes(30).is_err());
+    assert_eq!(fs::read_to_string(&other).unwrap(), "{}");
+}
+
+#[cfg(unix)]
+#[test]
+fn bak_and_new_file_keep_the_source_mode() {
+    use std::os::unix::fs::PermissionsExt;
+    let t = Tmp::new();
+    proj(&t);
+    let s = t.store();
+    let f = t.0.join("data/wiki/zones");
+    fs::set_permissions(&f, fs::Permissions::from_mode(0o640)).unwrap();
+    // an old .bak with a wider mode is replaced, mode included
+    fs::write(t.0.join("data/wiki/zones.bak"), "old").unwrap();
+    fs::set_permissions(t.0.join("data/wiki/zones.bak"), fs::Permissions::from_mode(0o666)).unwrap();
+    s.write(&FileRef::Zones("wiki".into()), &rev(ZONES), "[forbidden]\n.env\n".into()).unwrap();
+    assert_eq!(mode_of(&f), 0o640);
+    assert_eq!(mode_of(&t.0.join("data/wiki/zones.bak")), 0o640);
 }

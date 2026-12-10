@@ -1,11 +1,14 @@
 //! Real-filesystem `SettingsStore`: the fixed set of files the Settings page may read and write.
 //! Writes re-read the file, compare its sha256 with the caller's rev, keep the old text in
-//! `<file>.bak`, and replace the file by renaming a temp file from the same folder.
+//! `<file>.bak`, and replace the file by renaming a temp file from the same folder. No write
+//! follows a link: a target that is itself a link is refused, and temp files get an unpredictable
+//! name, `O_CREAT|O_EXCL|O_NOFOLLOW` and the source file's mode.
 use app::ports::{FileRef, SettingsStore, WriteError};
 use domain::totp::sha256_hex;
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::Write;
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 const LOCK_CHOICES: [u32; 3] = [5, 10, 30];
@@ -31,8 +34,23 @@ fn inside(path: &Path, root: &Path) -> bool {
 
 impl FsSettings {
     /// Where the file lives, or why it may not be touched. Never resolves through a symlink that
-    /// leads outside the allowed folder. A symlink that stays inside is resolved to its target.
+    /// leads outside the allowed folder. A symlink that stays inside is resolved to its target
+    /// for reading; `write` refuses it.
     fn path_of(&self, file: &FileRef) -> Result<PathBuf, WriteError> {
+        let (root, path) = self.raw_path(file)?;
+        match fs::symlink_metadata(&path) {
+            Ok(m) if m.file_type().is_symlink() => {
+                if !inside(&path, &root) {
+                    return Err(WriteError::Refused(format!("{} is a link that leads outside {}", path.display(), root.display())));
+                }
+                path.canonicalize().map_err(|e| WriteError::Io(e.to_string()))
+            }
+            _ => Ok(path),
+        }
+    }
+
+    /// The allowed folder and the file's own path, links not resolved.
+    fn raw_path(&self, file: &FileRef) -> Result<(PathBuf, PathBuf), WriteError> {
         let (root, path) = match file {
             FileRef::Registry => {
                 let dir = self.uno.join("registry");
@@ -50,15 +68,7 @@ impl FsSettings {
                 (self.data.clone(), dir.join(leaf))
             }
         };
-        match fs::symlink_metadata(&path) {
-            Ok(m) if m.file_type().is_symlink() => {
-                if !inside(&path, &root) {
-                    return Err(WriteError::Refused(format!("{} is a link that leads outside {}", path.display(), root.display())));
-                }
-                path.canonicalize().map_err(|e| WriteError::Io(e.to_string()))
-            }
-            _ => Ok(path),
-        }
+        Ok((root, path))
     }
 
     fn bytes(&self, file: &FileRef) -> Option<Vec<u8>> {
@@ -70,23 +80,46 @@ impl FsSettings {
     }
 }
 
-/// Temp file in the same folder, then rename. The new file keeps the old file's mode.
-fn replace_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+fn is_link(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink())
+}
+
+fn random_hex() -> std::io::Result<String> {
+    let mut b = [0u8; 12];
+    getrandom::getrandom(&mut b).map_err(|e| std::io::Error::other(format!("no random source: {e}")))?;
+    Ok(b.iter().map(|x| format!("{x:02x}")).collect())
+}
+
+/// The mode of the file at `path` (not followed through a link), or `default` when it is missing.
+fn mode_or(path: &Path, default: u32) -> u32 {
+    fs::symlink_metadata(path).ok().filter(|m| m.file_type().is_file()).map_or(default, |m| m.permissions().mode() & 0o7777)
+}
+
+/// Write `bytes` to a new temp file in `path`'s folder (unpredictable name, created with
+/// `O_EXCL|O_NOFOLLOW`, then given `mode` exactly), then rename it over `path`. The rename
+/// replaces `path` itself: if `path` is a link, the link is replaced, its target is untouched.
+fn replace_file(path: &Path, bytes: &[u8], mode: u32) -> std::io::Result<()> {
     let name = path.file_name().unwrap_or_default().to_string_lossy().to_string();
-    let tmp = path.with_file_name(format!(".{name}.{}.tmp", std::process::id()));
+    let tmp = path.with_file_name(format!(".{name}.{}.tmp", random_hex()?));
+    let mut f = fs::OpenOptions::new().write(true).create_new(true).mode(mode).custom_flags(libc::O_NOFOLLOW).open(&tmp)?;
     let result = (|| {
-        let mut f = fs::File::create(&tmp)?;
         f.write_all(bytes)?;
+        // the umask may have narrowed the mode at creation
+        f.set_permissions(fs::Permissions::from_mode(mode))?;
         f.sync_all()?;
-        if let Ok(m) = fs::metadata(path) {
-            fs::set_permissions(&tmp, m.permissions())?;
-        }
         fs::rename(&tmp, path)
     })();
     if result.is_err() {
         let _ = fs::remove_file(&tmp);
     }
     result
+}
+
+fn refuse_link(path: &Path) -> Result<(), WriteError> {
+    if is_link(path) {
+        return Err(WriteError::Refused(format!("{} is a link; uno-report does not write through links", path.display())));
+    }
+    Ok(())
 }
 
 impl SettingsStore for FsSettings {
@@ -121,7 +154,9 @@ impl SettingsStore for FsSettings {
     }
 
     fn write(&self, file: &FileRef, old_rev: &str, text: String) -> Result<(), WriteError> {
+        refuse_link(&self.raw_path(file)?.1)?;
         let path = self.path_of(file)?;
+        refuse_link(&path)?;
         let current = match fs::read(&path) {
             Ok(b) => b,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err(WriteError::Stale),
@@ -133,8 +168,9 @@ impl SettingsStore for FsSettings {
         let io = |e: std::io::Error| WriteError::Io(format!("{}: {e}", path.display()));
         let name = path.file_name().unwrap_or_default().to_string_lossy().to_string();
         let bak = path.with_file_name(format!("{name}.bak"));
-        replace_file(&bak, &current).map_err(|e| WriteError::Io(format!("{}: {e}", bak.display())))?;
-        replace_file(&path, text.as_bytes()).map_err(io)
+        let mode = mode_or(&path, 0o644);
+        replace_file(&bak, &current, mode).map_err(|e| WriteError::Io(format!("{}: {e}", bak.display())))?;
+        replace_file(&path, text.as_bytes(), mode).map_err(io)
     }
 
     fn read(&self, file: &FileRef) -> Option<String> {
@@ -172,13 +208,16 @@ impl SettingsStore for FsSettings {
             return Err(format!("auto-lock must be one of 5, 10 or 30 minutes, not {m}"));
         }
         let path = self.settings_json();
+        if is_link(&path) {
+            return Err(format!("{} is a link; uno-report does not write through links", path.display()));
+        }
         let mut obj = fs::read_to_string(&path)
             .ok()
             .and_then(|t| serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(&t).ok())
             .unwrap_or_default();
         obj.insert("auto_lock_minutes".into(), m.into());
         fs::create_dir_all(&self.data).map_err(|e| e.to_string())?;
-        replace_file(&path, serde_json::Value::Object(obj).to_string().as_bytes()).map_err(|e| e.to_string())
+        replace_file(&path, serde_json::Value::Object(obj).to_string().as_bytes(), mode_or(&path, 0o600)).map_err(|e| e.to_string())
     }
 }
 

@@ -12,6 +12,8 @@ version = "0.5.50"
 dependencies = [
  "app",
  "domain",
+ "getrandom 0.2.17",
+ "libc",
  "notify",
  "serde_json",
 ]
