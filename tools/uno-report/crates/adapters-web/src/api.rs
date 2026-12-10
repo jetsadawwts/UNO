@@ -27,6 +27,15 @@ fn json_res(code: StatusCode, v: Value) -> Response {
     (code, [(CONTENT_TYPE, "application/json")], v.to_string()).into_response()
 }
 
+/// 413 as soon as the headers declare more than `MAX_BODY` bytes, without waiting for the body.
+pub(crate) async fn declared_size(req: axum::extract::Request, next: axum::middleware::Next) -> Response {
+    let len = req.headers().get(axum::http::header::CONTENT_LENGTH).and_then(|v| v.to_str().ok()).and_then(|v| v.trim().parse::<u64>().ok());
+    if len.is_some_and(|n| n > MAX_BODY as u64) {
+        return plain(StatusCode::PAYLOAD_TOO_LARGE, "too large");
+    }
+    next.run(req).await
+}
+
 fn forbidden() -> Response {
     plain(StatusCode::FORBIDDEN, "forbidden")
 }
@@ -44,7 +53,8 @@ fn guard(port: u16, token: &str, h: &HeaderMap) -> Result<(), Box<Response>> {
     if token.is_empty() || !ct_eq(header(h, "x-uno-token"), token) {
         return Err(Box::new(forbidden()));
     }
-    if !header(h, CONTENT_TYPE).trim_start().to_ascii_lowercase().starts_with("application/json") {
+    let media = header(h, CONTENT_TYPE).split(';').next().unwrap_or("").trim();
+    if !media.eq_ignore_ascii_case("application/json") {
         return Err(Box::new(forbidden()));
     }
     Ok(())
@@ -149,6 +159,7 @@ where
             }
             Err(UnlockError::NotSetUp) => json_res(StatusCode::CONFLICT, json!({"error": "not-set-up"})),
             Err(UnlockError::Wrong { left }) => json_res(StatusCode::UNAUTHORIZED, json!({"left": left})),
+            Err(UnlockError::NoRandom) => json_res(StatusCode::INTERNAL_SERVER_ERROR, json!({"error": "no-random"})),
             Err(UnlockError::Paused { secs }) => json_res(StatusCode::TOO_MANY_REQUESTS, json!({"secs": secs})),
         }
     })

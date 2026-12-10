@@ -10,6 +10,7 @@ const STEP: u64 = 30;
 /// Wrong codes in a row before everyone is paused.
 const MAX_FAILS: u32 = 5;
 const PAUSE_SECS: u64 = 300;
+const PAUSE_MAX: u64 = 24 * 3600;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum UnlockError {
@@ -17,6 +18,8 @@ pub enum UnlockError {
     /// Wrong code; `left` more tries before the pause (0 = the pause has just started).
     Wrong { left: u32 },
     Paused { secs: u64 },
+    /// No random source for the session cookie; nothing was consumed.
+    NoRandom,
 }
 
 #[derive(Default)]
@@ -25,12 +28,15 @@ struct State {
     sessions: Vec<(String, u64)>,
     fails: u32,
     pause_until: u64,
+    /// Length of the last pause; the next one doubles it (0 = none yet). Only a success resets it.
+    pause_len: u64,
     /// Newest TOTP step accepted; a code of this step or an older one is never accepted again.
     last_step: Option<u64>,
 }
 
 pub struct Auth {
     now: fn() -> u64,
+    cookie: fn() -> Option<String>,
     st: Mutex<State>,
 }
 
@@ -48,7 +54,12 @@ fn new_cookie() -> Option<String> {
 
 impl Auth {
     pub fn new(now: fn() -> u64) -> Self {
-        Auth { now, st: Mutex::new(State::default()) }
+        Self::with_cookie_source(now, new_cookie)
+    }
+
+    /// Like `new`, with the cookie generator replaced (tests make it fail).
+    pub fn with_cookie_source(now: fn() -> u64, cookie: fn() -> Option<String>) -> Self {
+        Auth { now, cookie, st: Mutex::new(State::default()) }
     }
 
     fn lock_state(&self) -> std::sync::MutexGuard<'_, State> {
@@ -65,7 +76,12 @@ impl Auth {
             return Err(UnlockError::Paused { secs: st.pause_until - now });
         }
         let code = code.trim();
-        let mut ok = false;
+        // find a match first; nothing is consumed until the cookie exists
+        enum Hit {
+            Totp(u64),
+            Recovery(String),
+        }
+        let mut hit = None;
         if code.len() == 6 && code.bytes().all(|b| b.is_ascii_digit()) {
             let cur = now / STEP;
             for step in [cur, cur.saturating_sub(1)] {
@@ -73,29 +89,38 @@ impl Auth {
                     continue;
                 }
                 if ct_eq(&code_at(&secret, step * STEP), code) {
-                    st.last_step = Some(step);
-                    ok = true;
+                    hit = Some(Hit::Totp(step));
                     break;
                 }
             }
         } else if !code.is_empty() {
             let hash = sha256_hex(code.to_uppercase().as_bytes());
-            ok = vault.recovery_hashes().contains(&hash) && vault.burn_recovery(&hash).is_ok();
+            if vault.recovery_hashes().contains(&hash) {
+                hit = Some(Hit::Recovery(hash));
+            }
         }
-        if ok {
-            if let Some(cookie) = new_cookie() {
+        if let Some(h) = hit {
+            let cookie = (self.cookie)().ok_or(UnlockError::NoRandom)?;
+            let ok = match h {
+                Hit::Totp(step) => {
+                    st.last_step = Some(step);
+                    true
+                }
+                Hit::Recovery(hash) => vault.burn_recovery(&hash).is_ok(),
+            };
+            if ok {
                 st.fails = 0;
+                st.pause_len = 0;
                 st.sessions.retain(|(_, e)| *e > now);
                 st.sessions.push((cookie.clone(), now + u64::from(minutes) * 60));
                 return Ok(cookie);
             }
-            // no random source: refuse rather than hand out a guessable cookie
-            return Err(UnlockError::NotSetUp);
         }
         st.fails += 1;
         if st.fails >= MAX_FAILS {
             st.fails = 0;
-            st.pause_until = now + PAUSE_SECS;
+            st.pause_len = if st.pause_len == 0 { PAUSE_SECS } else { (st.pause_len * 2).min(PAUSE_MAX) };
+            st.pause_until = now + st.pause_len;
             return Err(UnlockError::Wrong { left: 0 });
         }
         Err(UnlockError::Wrong { left: MAX_FAILS - st.fails })

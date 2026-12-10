@@ -90,6 +90,7 @@ where
             .route("/api/unlock", post(api::unlock::<S, M, P, C, F, T, V>))
             .route("/api/lock", post(api::lock::<S, M, P, C, F, T, V>))
             .layer(axum::extract::DefaultBodyLimit::max(api::MAX_BODY))
+            .layer(middleware::from_fn(api::declared_size))
             .route("/", get(page::<S, M, P, C, F, T, V>))
             .route("/version", get(version::<S, M, P, C, F, T, V>))
             .route("/ws", get(socket::<S, M, P, C, F, T, V>))

@@ -330,6 +330,8 @@ async fn post_without_origin_token_or_json_is_403() {
         vec![origin.clone(), ("X-UNO-Token", "wrong".into()), json.clone()],
         vec![origin.clone(), tok.clone()],
         vec![origin.clone(), tok.clone(), ("Content-Type", "text/plain".into())],
+        vec![origin.clone(), tok.clone(), ("Content-Type", "application/jsonx".into())],
+        vec![origin.clone(), tok.clone(), ("Content-Type", "application/json-seq".into())],
     ];
     for (i, h) in cases.iter().enumerate() {
         assert_eq!(raw(l.port, "POST", "/api/unlock", h, body).await.0, 403, "case {i}");
@@ -363,6 +365,10 @@ async fn settings_without_cookie_is_403_and_after_lock_too() {
     assert!(h.contains("set-cookie: uno_s=;") && h.contains("max-age=0"), "{head}");
     assert_eq!(post(&l, "/api/settings", Some(&c), &save_body(&l, WAVE2)).await.0, 403);
     assert_eq!(l.mem.0.lock().unwrap().writes, 0);
+    // the cookie is checked on its own, before the body is looked at
+    assert_eq!(post(&l, "/api/settings", None, "{not json").await.0, 403);
+    assert_eq!(post(&l, "/api/settings", None, r#"{"changes":[],"revs":{},"auto_lock":7}"#).await.0, 403);
+    assert_eq!(l.mem.0.lock().unwrap().lock, 10);
 }
 
 #[tokio::test]
@@ -499,13 +505,26 @@ async fn invalid_change_answers_422_with_index() {
     assert!(l.mem.0.lock().unwrap().reg.contains("wave: 1"));
 }
 
+/// Headers that declare 70 000 bytes, and no body at all.
+async fn declared_big(l: &Live, path: &str, cookie: Option<&str>) -> Option<u16> {
+    let mut c = TcpStream::connect(("127.0.0.1", l.port)).await.unwrap();
+    let mut req = format!("POST {path} HTTP/1.1\r\nHost: localhost:{p}\r\nConnection: close\r\nOrigin: http://localhost:{p}\r\nX-UNO-Token: {TOKEN}\r\nContent-Type: application/json\r\nContent-Length: 70000\r\n", p = l.port);
+    if let Some(c) = cookie {
+        req.push_str(&format!("Cookie: uno_s={c}\r\n"));
+    }
+    req.push_str("\r\n");
+    c.write_all(req.as_bytes()).await.unwrap();
+    let mut buf = Vec::new();
+    let _ = tokio::time::timeout(Duration::from_secs(3), c.read_to_end(&mut buf)).await;
+    String::from_utf8_lossy(&buf).get(9..12).and_then(|s| s.parse().ok())
+}
+
 #[tokio::test]
 async fn body_over_64kb_is_413() {
     let l = start().await;
     let c = unlocked(&l).await;
-    let big = format!(r#"{{"changes":[],"revs":{{}},"pad":"{}"}}"#, "x".repeat(70_000));
-    assert_eq!(post(&l, "/api/settings", Some(&c), &big).await.0, 413);
-    assert_eq!(post(&l, "/api/unlock", None, &big).await.0, 413);
+    assert_eq!(declared_big(&l, "/api/settings", Some(&c)).await, Some(413));
+    assert_eq!(declared_big(&l, "/api/unlock", None).await, Some(413));
     assert_eq!(l.mem.0.lock().unwrap().writes, 0);
 }
 
@@ -536,4 +555,81 @@ async fn a_save_refreshes_open_sockets() {
     let c = unlocked(&l).await;
     assert_eq!(post(&l, "/api/settings", Some(&c), &save_body(&l, WAVE2)).await.0, 200);
     assert!(next_json(&mut s).await["panes"].is_object());
+}
+
+// ---------- escalating pause ----------
+
+static CLOCK_C: AtomicU64 = AtomicU64::new(T0);
+fn clock_c() -> u64 { CLOCK_C.load(Ordering::SeqCst) }
+static CLOCK_D: AtomicU64 = AtomicU64::new(T0);
+fn clock_d() -> u64 { CLOCK_D.load(Ordering::SeqCst) }
+static CLOCK_E: AtomicU64 = AtomicU64::new(T0);
+fn clock_e() -> u64 { CLOCK_E.load(Ordering::SeqCst) }
+
+/// Five wrong codes, then one more attempt that must be paused; returns the `secs` it reports.
+async fn fail_round(l: &Live) -> u64 {
+    for _ in 0..5 {
+        assert_eq!(unlock_code(l, "000000").await.0, 401);
+    }
+    let (code, _, b) = unlock_code(l, "000000").await;
+    assert_eq!(code, 429);
+    b["secs"].as_u64().unwrap()
+}
+
+#[tokio::test]
+async fn pauses_double_after_each_round_of_failures() {
+    let l = start_with(clock_c, true).await;
+    assert_eq!(fail_round(&l).await, 300);
+    CLOCK_C.store(T0 + 300, Ordering::SeqCst);
+    assert_eq!(fail_round(&l).await, 600);
+    CLOCK_C.store(T0 + 900, Ordering::SeqCst);
+    assert_eq!(fail_round(&l).await, 1200);
+    // 429 reports what is left
+    CLOCK_C.store(T0 + 900 + 200, Ordering::SeqCst);
+    assert_eq!(unlock_code(&l, "000000").await.2["secs"].as_u64(), Some(1000));
+    CLOCK_C.store(T0, Ordering::SeqCst);
+}
+
+#[tokio::test]
+async fn pause_is_capped_at_a_day() {
+    let l = start_with(clock_d, true).await;
+    let mut t = T0;
+    let mut last = 0;
+    for _ in 0..14 {
+        CLOCK_D.store(t, Ordering::SeqCst);
+        last = fail_round(&l).await;
+        assert!(last <= 86_400);
+        t += last;
+    }
+    assert_eq!(last, 86_400);
+    CLOCK_D.store(T0, Ordering::SeqCst);
+}
+
+#[tokio::test]
+async fn success_resets_the_pause_length() {
+    let l = start_with(clock_e, true).await;
+    assert_eq!(fail_round(&l).await, 300);
+    CLOCK_E.store(T0 + 300, Ordering::SeqCst);
+    assert_eq!(fail_round(&l).await, 600);
+    CLOCK_E.store(T0 + 900, Ordering::SeqCst);
+    assert_eq!(unlock_code(&l, &code_at(SECRET, T0 + 900)).await.0, 200);
+    assert_eq!(fail_round(&l).await, 300, "back to five minutes");
+    CLOCK_E.store(T0, Ordering::SeqCst);
+}
+
+#[test]
+fn no_random_source_consumes_nothing() {
+    let vault = Vault(Arc::new(Mutex::new((Some(SECRET.to_vec()), vec![sha256_hex(b"ABCDE23456")]))));
+    let a = adapters_web::Auth::with_cookie_source(fixed, || None);
+    assert_eq!(a.unlock(&vault, "ABCDE23456", 10), Err(adapters_web::UnlockError::NoRandom));
+    assert_eq!(vault.recovery_hashes().len(), 1, "the recovery code is still there");
+    let code = code_at(SECRET, T0);
+    assert_eq!(a.unlock(&vault, &code, 10), Err(adapters_web::UnlockError::NoRandom));
+    let b = adapters_web::Auth::new(fixed);
+    assert!(b.unlock(&vault, "ABCDE23456", 10).is_ok());
+    // a fresh Auth shows the TOTP step was never used up on a failed attempt
+    let a2 = adapters_web::Auth::with_cookie_source(fixed, || None);
+    let _ = a2.unlock(&vault, &code, 10);
+    assert!(a2.unlock(&vault, "000000", 10).is_err());
+    assert_eq!(a2.unlock(&vault, "000000", 10), Err(adapters_web::UnlockError::Wrong { left: 3 }), "no-random is not counted as a wrong code");
 }
