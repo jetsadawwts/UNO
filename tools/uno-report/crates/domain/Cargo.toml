@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish = false
-description = "uno-report core: projects, tasks, audit events and the rules that count them. std only."
+description = "uno-report core: projects, tasks, audit events and the rules that count them, settings rules and TOTP codes. Depends on hmac, sha1 and sha2 only."
 
 [dependencies]
 hmac = "0.12"

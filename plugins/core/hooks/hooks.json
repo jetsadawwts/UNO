@@ -134,6 +134,15 @@
         ]
       },
       {
+        "matcher": "Read|Grep|Glob|NotebookRead",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/guard_secrets.py\""
+          }
+        ]
+      },
+      {
         "matcher": "Skill|Task|Agent",
         "hooks": [
           {

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""PreToolUse hook for Bash: a shell command may not read a file that the Read deny rules protect.
+"""PreToolUse hook for Bash (and, for ~/UNO/data/.auth only, Read/Grep/Glob): a shell command may not read a file that the Read deny rules protect.
 
 Claude Code's `Read(...)` deny rules stop the Read tool, not `cat`, `grep`, `head`, `python -c`
 or `git show HEAD:path` run through Bash. This hook closes that gap: it collects the project's
@@ -24,7 +24,12 @@ DEFAULT_PATTERNS = [
     "./.env", "./.env.*", "./**/.env", "./**/.env.*", "./**/secrets/**", "./**/*.pem", "./**/*.key",
     "./**/*.ini", "./**/*.p12", "./**/*credentials*", "./**/kubeconfig*", "./**/*.tfstate*",
     "./**/*.tfvars", "~/.kube/**", "~/.aws/**", "~/.docker/config.json", "~/.ssh/**",
+    "~/UNO/data/.auth/**",
 ]
+# Always denied, in every project (onboarded or not), for the Read tool and for Bash: the Settings
+# tab's authenticator secret and recovery-code hashes (uno-report --setup-auth).
+ABSOLUTE_PATTERNS = ["~/UNO/data/.auth/**"]
+READ_TOOLS = ("Read", "Grep", "Glob", "NotebookRead")
 EXAMPLE_SUFFIXES = (".example", ".sample", ".template", ".dist")
 EXCLUDE_PATHSPEC = re.compile(r"""['"]?:(?:!|\^|\(exclude\))[^\s'"]*['"]?""")
 WORD = re.compile(r"""[^\s'"`;|&<>()=,]+""")
@@ -76,6 +81,9 @@ def candidates(command, cwd):
         if ":" in word and not word.startswith(("http://", "https://")):
             parts.append(word.split(":", 1)[1])
         for p in parts:
+            m = re.match(r"\$(?:HOME|\{HOME\})(?=/|$)", p or "")
+            if m:
+                p = "~" + p[m.end():]
             if not p or p.startswith("$"):
                 continue
             full = os.path.normpath(os.path.join(cwd, os.path.expanduser(p)))
@@ -85,8 +93,8 @@ def candidates(command, cwd):
                     yield hit, os.path.normpath(hit)
 
 
-def check(root, cwd, command):
-    pats = deny_patterns(root)
+def check(root, cwd, command, pats=None):
+    pats = deny_patterns(root) if pats is None else pats
     for shown, full in candidates(command, cwd):
         if full.endswith(EXAMPLE_SUFFIXES):
             continue
@@ -111,23 +119,32 @@ def main():
         event = json.load(sys.stdin)
     except json.JSONDecodeError:
         return 0
-    if event.get("tool_name") != "Bash":
+    tool = event.get("tool_name")
+    if tool != "Bash" and tool not in READ_TOOLS:
         return 0
     root = os.environ.get("CLAUDE_PROJECT_DIR") or event.get("cwd") or os.getcwd()
-    if not os.path.exists(os.path.join(root, ".uno", "zones")):
-        return 0
     cwd = event.get("cwd") or root
-    command = (event.get("tool_input") or {}).get("command", "")
+    tin = event.get("tool_input") or {}
     try:
-        reason = check(root, cwd, command)
+        if tool == "Bash":
+            command = tin.get("command", "")
+            onboarded = os.path.exists(os.path.join(root, ".uno", "zones"))
+            reason = check(root, cwd, command, None if onboarded else ABSOLUTE_PATTERNS)
+        else:
+            command = " ".join(f"'{v}'" for k in ("file_path", "path", "notebook_path")
+                               if isinstance(v := tin.get(k), str) and v)
+            reason = check(root, cwd, command, ABSOLUTE_PATTERNS)
     except Exception:
         return 0
     if not reason:
         return 0
+    if not os.path.isdir(os.path.join(root, ".uno")):
+        print(reason, file=sys.stderr)
+        return 2
     try:
         with open(os.path.join(root, ".uno", "audit.log"), "a", encoding="utf-8") as fh:
             fh.write(json.dumps({"time": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-                                 "session": event.get("session_id"), **who(event), "tool": "Bash", "command": command[:200],
+                                 "session": event.get("session_id"), **who(event), "tool": tool, "command": command[:200],
                                  "action": "blocked", "rule": "secrets"}, ensure_ascii=False) + "\n")
     except OSError:
         pass

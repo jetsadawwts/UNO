@@ -664,6 +664,12 @@ def main():
           hook("guard_browser.py", {"tool_name": "mcp__Claude_Browser__navigate", "tool_input": {"url": "http://localhost:5173"}},
                repo, {"UNO_LEAD_BROWSER": "allow"})[0], 0)
 
+    try:
+        test_guard_secrets_blocks_uno_auth_folder()
+        check("secrets: UNO auth folder denied for Read and Bash", True, True)
+    except AssertionError as e:
+        check("secrets: UNO auth folder denied for Read and Bash", repr(e), True)
+
     shutil.rmtree(tmp, ignore_errors=True)
     failed = [r for r in results if not r[1]]
     for label, ok, got, want in results:
@@ -671,6 +677,40 @@ def main():
             print(f"FAIL {label}: got {got!r}, want {want!r}")
     print(f"UNO hook tests: {len(results) - len(failed)}/{len(results)} passed")
     return 1 if failed else 0
+
+
+def test_guard_secrets_blocks_uno_auth_folder():
+    """~/UNO/data/.auth holds the Settings tab's authenticator secret and recovery hashes: no Read
+    tool call and no shell command may open it, from any project (onboarded or not)."""
+    tmp = tempfile.mkdtemp(prefix="uno-auth-")
+    try:
+        home, proj = os.path.join(tmp, "home"), os.path.join(tmp, "proj")
+        os.makedirs(os.path.join(home, "UNO", "data", ".auth"))
+        os.makedirs(proj)
+        for f in ("totp", "recovery"):
+            open(os.path.join(home, "UNO", "data", ".auth", f), "w").write("x\n")
+        env = {"HOME": home}
+        denied = [
+            {"tool_name": "Read", "tool_input": {"file_path": os.path.join(home, "UNO", "data", ".auth", "totp")}},
+            {"tool_name": "Read", "tool_input": {"file_path": "~/UNO/data/.auth/recovery"}},
+            bash("cat ~/UNO/data/.auth/totp"),
+            bash("cat $HOME/UNO/data/.auth/recovery"),
+            bash("cat ${HOME}/UNO/data/.auth/recovery"),
+        ]
+        allowed = [
+            {"tool_name": "Read", "tool_input": {"file_path": os.path.join(home, "UNO", "data", "manual.md")}},
+            bash("cat ~/UNO/data/manual.md"),
+        ]
+        for onboarded in (False, True):
+            if onboarded:
+                os.makedirs(os.path.join(proj, ".uno"))
+                open(os.path.join(proj, ".uno", "zones"), "w").write("[forbidden]\n[review]\n")
+            for ev in denied:
+                assert hook("guard_secrets.py", dict(ev), proj, env)[0] == 2, (onboarded, ev)
+            for ev in allowed:
+                assert hook("guard_secrets.py", dict(ev), proj, env)[0] == 0, (onboarded, ev)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
 
 
 if __name__ == "__main__":
