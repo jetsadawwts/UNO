@@ -7,6 +7,7 @@ mod model_fit;
 mod project;
 mod queue;
 mod sessions;
+mod settings;
 mod task;
 
 pub use agent::agent_name;
@@ -18,3 +19,7 @@ pub use project::{Project, TokenUse};
 pub use queue::{queue, Group, QueueItem, Why};
 pub use sessions::{open_sessions, parse_time, SESSION_IDLE_SECS};
 pub use task::{clip, is_open, Task, DONE, DROPPED, RECENT_KEEP};
+pub use settings::{
+    edit_preview, edit_registry, edit_zones, host_allowed, read_preview, read_registry, read_zones, validate,
+    Change, FieldError, RegistryEntry, SettingFile, Snapshot,
+};
