@@ -1,4 +1,4 @@
-uno-report [--data DIR] [--out FILE] [--manual FILE] [--open] [--watch MINUTES] [--serve [--port N] [--no-server-checks]] [--version]
+uno-report [--data DIR] [--out FILE] [--manual FILE] [--open] [--watch MINUTES] [--serve [--port N] [--no-server-checks]] [--uno DIR] [--setup-auth] [--version]
 
   default data: ~/UNO/data, out: <data>/uno-report.html
 
@@ -9,3 +9,7 @@ uno-report [--data DIR] [--out FILE] [--manual FILE] [--open] [--watch MINUTES] 
   --serve    live dashboard at http://localhost:8765 (127.0.0.1 only), updates within seconds
 
   --no-server-checks  with --serve: do not check the hosts in the project profiles
+
+  --setup-auth  pair Google Authenticator for the Settings page (QR code + 10 recovery codes), then exit
+
+  --uno DIR  the UNO plugin folder (default ~/UNO/uno)

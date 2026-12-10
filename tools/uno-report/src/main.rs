@@ -20,7 +20,7 @@ use clap::Parser;
 
 use adapters_file::write_atomic;
 use adapters_fs::{check_targets, manual_stamp, read_checks, write_checks, AuditSessions, FsChangeFeed, FsManual, FsStore};
-use adapters_os::{reachable, utc_now, SystemClock};
+use adapters_os::{qr_unicode, random_bytes, reachable, utc_now, OsVault, SystemClock};
 use adapters_web::{render_page, PageMode, Server};
 use app::ports::{ChangeFeed, Clock, ManualSource, SessionProbe};
 
@@ -126,12 +126,14 @@ fn now() -> String {
     LocalClock.now()
 }
 
-const HELP: &str = "uno-report [--data DIR] [--out FILE] [--manual FILE] [--open] [--watch MINUTES] [--serve [--port N] [--no-server-checks]] [--version]\n\
+const HELP: &str = "uno-report [--data DIR] [--out FILE] [--manual FILE] [--open] [--watch MINUTES] [--serve [--port N] [--no-server-checks]] [--uno DIR] [--setup-auth] [--version]\n\
                     \n  default data: ~/UNO/data, out: <data>/uno-report.html\n\
                     \n  manual: <data>/manual.md (English) and <data>/manual.th.md (Thai, optional)\n\
                     \n  --watch N  regenerate every N minutes until stopped (Ctrl+C)\n\
                     \n  --serve    live dashboard at http://localhost:8765 (127.0.0.1 only), updates within seconds\n\
-                    \n  --no-server-checks  with --serve: do not check the hosts in the project profiles";
+                    \n  --no-server-checks  with --serve: do not check the hosts in the project profiles\n\
+                    \n  --setup-auth  pair Google Authenticator for the Settings page (QR code + 10 recovery codes), then exit\n\
+                    \n  --uno DIR  the UNO plugin folder (default ~/UNO/uno)";
 
 /// Flags as in v0.5.12. Values are parsed leniently: a bad `--watch` means no watch, a bad
 /// `--port` means 8765, and unknown arguments are ignored (`ignore_errors`).
@@ -140,6 +142,10 @@ const HELP: &str = "uno-report [--data DIR] [--out FILE] [--manual FILE] [--open
 struct Cli {
     #[arg(long)]
     data: Option<PathBuf>,
+    #[arg(long)]
+    uno: Option<PathBuf>,
+    #[arg(long = "setup-auth")]
+    setup_auth: bool,
     #[arg(long)]
     out: Option<PathBuf>,
     #[arg(long)]
@@ -164,8 +170,8 @@ struct Cli {
 /// dropped (clap stops at the first one), and each flag keeps only its first occurrence
 /// (v0.5.12 read the first value; clap rejects repeats). Value flags take the next argument.
 fn known_args(args: impl Iterator<Item = String>) -> Vec<String> {
-    const VALUE: &[&str] = &["--data", "--out", "--manual", "--watch", "--port"];
-    const SWITCH: &[&str] = &["--open", "--serve", "--no-server-checks", "--help", "-h", "--version", "-V"];
+    const VALUE: &[&str] = &["--data", "--uno", "--out", "--manual", "--watch", "--port"];
+    const SWITCH: &[&str] = &["--open", "--serve", "--no-server-checks", "--setup-auth", "--help", "-h", "--version", "-V"];
     let mut args = args;
     let mut out: Vec<String> = args.next().into_iter().collect();
     let mut seen: Vec<String> = Vec::new();
@@ -186,6 +192,39 @@ fn known_args(args: impl Iterator<Item = String>) -> Vec<String> {
     out
 }
 
+const RECOVERY_ALPHABET: &[u8] = b"ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+
+/// Terminal-only pairing: new secret, QR, one confirming code, then the recovery codes (shown once).
+fn setup_auth(data: &Path) -> Result<(), String> {
+    let account = Command::new("git").args(["config", "user.name"]).output().ok()
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).filter(|n| !n.is_empty()).unwrap_or_else(|| "owner".into());
+    let secret = random_bytes(20)?;
+    let uri = domain::totp::otpauth_uri(&secret, &account);
+    println!("Scan this QR code with Google Authenticator (or add the key by hand):\n\n{}\n", qr_unicode(&uri)?);
+    println!("{uri}\nSecret: {}\n", domain::totp::base32(&secret));
+    print!("Enter the 6-digit code from the app: ");
+    let _ = std::io::Write::flush(&mut std::io::stdout());
+    let mut line = String::new();
+    std::io::stdin().read_line(&mut line).map_err(|e| format!("cannot read the code: {e}"))?;
+    let typed = line.trim();
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    if !(typed.len() == 6 && [now, now.saturating_sub(30)].iter().any(|t| domain::totp::code_at(&secret, *t) == typed)) {
+        return Err("that code does not match; nothing was stored. Run --setup-auth again.".into());
+    }
+    let vault = OsVault { data: data.to_path_buf() };
+    vault.store_secret(&secret)?;
+    let codes: Vec<String> = (0..10).map(|_| {
+        random_bytes(10).map(|b| b.iter().map(|x| RECOVERY_ALPHABET[*x as usize % RECOVERY_ALPHABET.len()] as char).collect())
+    }).collect::<Result<_, _>>()?;
+    vault.store_recovery(&codes.iter().map(|c| domain::totp::sha256_hex(c.as_bytes())).collect::<Vec<_>>())?;
+    println!("\nRecovery codes (shown once; keep them somewhere safe, each works one time):");
+    for c in &codes {
+        println!("  {c}");
+    }
+    println!("\nStored: secret in the vault ({}), recovery code hashes in {}", if cfg!(target_os = "macos") && env::var("UNO_VAULT").as_deref() != Ok("file") { "macOS Keychain" } else { "<data>/.auth/totp" }, data.join(".auth/recovery").display());
+    Ok(())
+}
+
 fn main() {
     let cli = Cli::parse_from(known_args(env::args()));
     if cli.help {
@@ -199,6 +238,13 @@ fn main() {
     let home = env::var("HOME").unwrap_or_default();
     let data = cli.data.unwrap_or_else(|| PathBuf::from(format!("{home}/UNO/data")));
     let out = cli.out.unwrap_or_else(|| data.join("uno-report.html"));
+    if cli.setup_auth {
+        if let Err(e) = setup_auth(&data) {
+            eprintln!("uno-report: {e}");
+            std::process::exit(1);
+        }
+        return;
+    }
     let manual_path = cli.manual.unwrap_or_else(|| data.join("manual.md"));
     let watch: Option<u64> = cli.watch.and_then(|v| v.parse().ok()).filter(|m| *m > 0);
     if cli.serve {

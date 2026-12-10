@@ -86,3 +86,26 @@ fn repeated_switch_stays_on() {
     assert_eq!(r.status.code(), Some(1), "--serve --serve must still serve");
     assert_eq!(run(&["-h", "-h"]).stdout, run(&["--help"]).stdout);
 }
+
+#[test]
+fn setup_auth_refuses_a_wrong_code() {
+    use std::io::Write;
+    use std::process::Stdio;
+    let d = std::env::temp_dir().join(format!("uno-cli-auth-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    let mut c = bin().args(["--data", d.to_str().unwrap(), "--setup-auth"]).env("UNO_VAULT", "file")
+        .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+    c.stdin.take().unwrap().write_all(b"000000\n").unwrap();
+    let r = c.wait_with_output().unwrap();
+    assert!(!r.status.success());
+    assert!(!d.join(".auth/totp").exists());
+    assert!(!d.join(".auth/recovery").exists());
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
+fn help_lists_setup_auth_and_uno() {
+    let h = String::from_utf8_lossy(&run(&["--help"]).stdout).to_string();
+    assert!(h.contains("--setup-auth") && h.contains("--uno"), "{h}");
+}

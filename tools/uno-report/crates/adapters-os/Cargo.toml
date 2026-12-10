@@ -4,7 +4,13 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish = false
-description = "uno-report adapter: the system clock."
+description = "uno-report adapter: the system clock, the server check and the secret vault (Keychain on macOS)."
 
 [dependencies]
 app = { path = "../app" }
+domain = { path = "../domain" }
+getrandom = "0.2"
+qrcode = { version = "0.14", default-features = false }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "3", features = ["apple-native"] }
