@@ -26,6 +26,7 @@ dependencies = [
  "keyring",
  "libc",
  "qrcode",
+ "serde_json",
 ]
 
 [[package]]

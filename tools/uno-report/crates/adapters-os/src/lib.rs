@@ -6,8 +6,10 @@ use std::time::Duration;
 use app::ports::Clock;
 
 mod setup;
+mod state;
 mod vault;
 pub use setup::setup_auth;
+pub use state::FileAuthState;
 pub use vault::{passwd_home, qr_unicode, random_bytes, settings_writable, vault_dir, OsVault};
 
 /// Local time from `date`, as `YYYY-MM-DD HH:MM`; empty when `date` cannot run.

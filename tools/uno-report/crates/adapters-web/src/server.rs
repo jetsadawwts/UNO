@@ -14,7 +14,7 @@ use axum::routing::{get, post};
 use axum::Router;
 use tokio::sync::watch;
 
-use app::ports::{AuthVault, Clock, ManualSource, ProjectStore, SessionProbe, SettingsStore};
+use app::ports::{AuthStateStore, AuthVault, Clock, ManualSource, ProjectStore, SessionProbe, SettingsStore};
 
 use crate::auth::Auth;
 use crate::{api, diff_message, render_page, render_panes, PageMode, Panes};
@@ -51,6 +51,8 @@ pub struct Server<S, M, P, C, F, T, V> {
     /// Then `/api/unlock` and `POST /api/settings` answer 403 `not-default-folders` and the page
     /// shows the settings read-only.
     pub writable: bool,
+    /// Failure count, pause and newest TOTP step, shared by every process (`<vault>/state.json`).
+    pub auth_state: Arc<dyn AuthStateStore + Send + Sync>,
 }
 
 pub(crate) struct Shared<S, M, P, C, F, T, V> {
@@ -86,7 +88,7 @@ where
     /// The routes and checks, without a listener (tests serve it on their own port).
     pub fn router(self) -> Router {
         let port = self.port;
-        let auth = Auth::new(self.unix_now);
+        let auth = Auth::with_state(self.unix_now, self.auth_state.clone());
         let (bump, _) = watch::channel(0u64);
         let shared = Arc::new(Shared { server: self, sockets: AtomicUsize::new(0), auth, bump });
         Router::new()

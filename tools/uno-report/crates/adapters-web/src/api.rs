@@ -173,6 +173,10 @@ where
             Err(UnlockError::Wrong { left }) => json_res(StatusCode::UNAUTHORIZED, json!({"left": left})),
             Err(UnlockError::NoRandom) => json_res(StatusCode::INTERNAL_SERVER_ERROR, json!({"error": "no-random"})),
             Err(UnlockError::Paused { secs }) => json_res(StatusCode::TOO_MANY_REQUESTS, json!({"secs": secs})),
+            Err(UnlockError::State(e)) => {
+                eprintln!("uno-report: unlock state: {e}");
+                json_res(StatusCode::INTERNAL_SERVER_ERROR, json!({"error": "state"}))
+            }
         }
     })
     .await;

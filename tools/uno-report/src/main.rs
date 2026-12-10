@@ -281,11 +281,12 @@ fn main() {
             manual_stamp: move || manual_stamp(&stamp_path),
             changes,
             settings: FsSettings { data: data.clone(), uno: uno.clone() },
-            vault,
             token,
             who: git_user(),
             unix_now,
             writable,
+            auth_state: std::sync::Arc::new(adapters_os::FileAuthState { path: vault.state_path() }),
+            vault,
         };
         let rt = tokio::runtime::Runtime::new().expect("tokio runtime");
         rt.block_on(server.run(cli.open));

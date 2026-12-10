@@ -98,3 +98,34 @@ pub trait AuthVault {
     fn recovery_hashes(&self) -> Vec<String>;
     fn burn_recovery(&self, hash: &str) -> Result<(), String>;
 }
+
+/// Unlock counters shared by every uno-report process of this user (sessions are not in it: they
+/// stay in the memory of the process that made them).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PauseState {
+    /// Wrong codes in a row.
+    pub fails: u32,
+    /// Unix seconds; no 6-digit code is checked before then.
+    pub pause_until: u64,
+    /// Length of the last pause; the next one doubles it (0 = none yet).
+    pub pause_len: u64,
+    /// Newest TOTP step accepted; that step and older ones never work again.
+    pub last_step: Option<u64>,
+}
+
+pub trait AuthStateStore {
+    /// Read the state, let `f` change it and write it back, all under one exclusive lock, so
+    /// two processes never interleave. Err when the state cannot be read or written safely.
+    fn update(&self, f: &mut dyn FnMut(&mut PauseState)) -> Result<(), String>;
+}
+
+/// The state in this process only (tests, and nothing else).
+#[derive(Default)]
+pub struct MemoryAuthState(std::sync::Mutex<PauseState>);
+
+impl AuthStateStore for MemoryAuthState {
+    fn update(&self, f: &mut dyn FnMut(&mut PauseState)) -> Result<(), String> {
+        f(&mut self.0.lock().unwrap_or_else(|e| e.into_inner()));
+        Ok(())
+    }
+}

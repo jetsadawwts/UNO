@@ -102,7 +102,7 @@ async fn start_full(unix_now: fn() -> u64, set_up: bool, writable: bool) -> Live
     let mem = Mem::new();
     let vault = Vault(Arc::new(Mutex::new((set_up.then(|| SECRET.to_vec()), vec![sha256_hex(b"ABCDE23456")]))));
     let s = Server { port, store: store.clone(), manual: Man, sessions: Sess, clock: Clk, data_label: "/d".into(), manual_stamp: stamp as fn() -> String, changes: rx,
-        settings: mem.clone(), vault, token: TOKEN.into(), who: "JWT".into(), unix_now, writable };
+        settings: mem.clone(), vault, token: TOKEN.into(), who: "JWT".into(), unix_now, writable, auth_state: Arc::new(MemoryAuthState::default()) };
     tokio::spawn(async move { axum::serve(listener, s.router()).await.unwrap() });
     Live { port, store, tx, mem }
 }
@@ -266,7 +266,7 @@ async fn root_500_on_store_error() {
     let (_tx, rx) = watch::channel(String::new());
     fn stamp() -> String { String::new() }
     let s = Server { port, store: Bad, manual: Man, sessions: Sess, clock: Clk, data_label: String::new(), manual_stamp: stamp as fn() -> String, changes: rx,
-        settings: Mem::new(), vault: Vault(Arc::new(Mutex::new((None, vec![])))), token: TOKEN.into(), who: "JWT".into(), unix_now: fixed, writable: true };
+        settings: Mem::new(), vault: Vault(Arc::new(Mutex::new((None, vec![])))), token: TOKEN.into(), who: "JWT".into(), unix_now: fixed, writable: true, auth_state: Arc::new(MemoryAuthState::default()) };
     tokio::spawn(async move { axum::serve(listener, s.router()).await.unwrap() });
     let (code, _, body) = http(port, "GET", "/", &format!("localhost:{port}")).await;
     assert_eq!((code, body.as_str()), (500, "cannot read /x: gone"));
@@ -621,6 +621,20 @@ async fn success_resets_the_pause_length() {
     assert_eq!(unlock_code(&l, &code_at(SECRET, T0 + 900)).await.0, 200);
     assert_eq!(fail_round(&l).await, 300, "back to five minutes");
     CLOCK_E.store(T0, Ordering::SeqCst);
+}
+
+static CLOCK_F: AtomicU64 = AtomicU64::new(T0);
+fn clock_f() -> u64 { CLOCK_F.load(Ordering::SeqCst) }
+
+#[tokio::test]
+async fn recovery_code_works_during_a_pause() {
+    let l = start_with(clock_f, true).await;
+    assert_eq!(fail_round(&l).await, 300);
+    assert_eq!(unlock_code(&l, &code_at(SECRET, T0)).await.0, 429, "a 6-digit code still waits");
+    let (code, head, _) = unlock_code(&l, "abcde23456").await;
+    assert_eq!(code, 200, "a valid recovery code gets through the pause");
+    assert!(!cookie_of(&head).is_empty());
+    assert_eq!(unlock_code(&l, "abcde23456").await.0, 401, "burned, and the pause is over");
 }
 
 // ---------- folders other than the defaults: read-only ----------
