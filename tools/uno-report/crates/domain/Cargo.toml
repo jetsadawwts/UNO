@@ -7,3 +7,6 @@ publish = false
 description = "uno-report core: projects, tasks, audit events and the rules that count them. std only."
 
 [dependencies]
+hmac = "0.12"
+sha1 = "0.10"
+sha2 = "0.10"

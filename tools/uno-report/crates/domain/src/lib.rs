@@ -9,6 +9,7 @@ mod queue;
 mod sessions;
 mod settings;
 mod task;
+pub mod totp;
 
 pub use agent::agent_name;
 pub use deliverable::{ledger_counts, Deliverable};
