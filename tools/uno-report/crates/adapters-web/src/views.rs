@@ -122,7 +122,7 @@ pub(crate) fn token_charts(projects: &[&Project]) -> String {
 }
 
 /// Member × model rows of all `projects`, merged, largest first (v0.5.47).
-fn model_rows(projects: &[&Project]) -> Vec<domain::ModelRow> {
+pub(crate) fn model_rows(projects: &[&Project]) -> Vec<domain::ModelRow> {
     let mut rows: BTreeMap<(String, String), domain::ModelRow> = BTreeMap::new();
     for p in projects {
         for m in &p.models {
@@ -287,50 +287,6 @@ pub(crate) fn meta_html(d: &app::Dashboard, data_label: &str, watch: Option<u64>
 }
 
 
-pub(crate) fn settings_dialog(watch: Option<u64>) -> String {
-    let opt = |name: &str, vals: &[(&str, &str, &str)]| -> String {
-        vals.iter().map(|(v, en, th)| format!("<label class=\"opt\"><input type=\"radio\" name=\"{name}\" value=\"{v}\">{}</label>", t(en, th))).collect()
-    };
-    let watch_note = match watch {
-        Some(m) => (format!("This file is being regenerated every {m} min by uno-report --watch."),
-                    format!("ไฟล์นี้ถูกสร้างใหม่ทุก {m} นาทีโดย uno-report --watch")),
-        None => ("New data needs uno-report to run again. Keep it updating with: uno-report --watch 5".to_string(),
-                 "ข้อมูลใหม่จะมาเมื่อรัน uno-report อีกครั้ง ให้อัปเดตต่อเนื่องด้วยคำสั่ง uno-report --watch 5".to_string()),
-    };
-    format!(
-        "<dialog id=\"settings\"><form method=\"dialog\"><div class=\"dh\"><h2>{}{}</h2><button class=\"iconbtn\" value=\"close\" aria-label=\"Close\">{}</button></div>\
-         <fieldset><legend>{}</legend>{}</fieldset>\
-         <fieldset><legend>{}</legend>{}<div class=\"hours\"><label>{}<input type=\"number\" id=\"s-day\" min=\"0\" max=\"23\"></label><label>{}<input type=\"number\" id=\"s-night\" min=\"0\" max=\"23\"></label></div></fieldset>\
-         <fieldset><legend>{}</legend>{}<p class=\"muted small\">{}</p></fieldset>\
-         <fieldset><legend>{}</legend>{}<p class=\"muted small\">{}</p></fieldset>\
-         <fieldset><legend>{}</legend>{}</fieldset>\
-         <fieldset><legend>{}</legend>{}<p class=\"muted small\">{}</p></fieldset>\
-         <fieldset><legend>{}</legend>{}<p class=\"muted small\">{}</p></fieldset>\
-         <div class=\"df\"><button type=\"button\" id=\"s-reset\" class=\"ghost\">{}</button><button value=\"close\" class=\"primary\">{}</button></div></form></dialog>",
-        icon("gear"), t("Settings", "ตั้งค่า"), icon("x"),
-        t("Language", "ภาษา"), opt("s-lang", &[("en", "English", "English"), ("th", "ไทย", "ไทย")]),
-        t("Theme", "รูปแบบการแสดงผล"), opt("s-theme", &[("auto", "Auto (by time)", "อัตโนมัติ (ตามเวลา)"), ("light", "Light", "โหมดสว่าง"), ("dark", "Dark", "โหมดมืด")]),
-        t("Light from (hour)", "โหมดสว่างตั้งแต่ (ชั่วโมง)"), t("Dark from (hour)", "โหมดมืดตั้งแต่ (ชั่วโมง)"),
-        t("Reload the page", "โหลดหน้าใหม่อัตโนมัติ"),
-        opt("s-reload", &[("0", "Off", "ปิด"), ("1", "Every 1 min", "ทุก 1 นาที"), ("5", "Every 5 min", "ทุก 5 นาที"), ("15", "Every 15 min", "ทุก 15 นาที"), ("30", "Every 30 min", "ทุก 30 นาที")]),
-        t(&watch_note.0, &watch_note.1),
-        t("Count the team as working when the last activity is within", "ถือว่าทีมกำลังทำงาน เมื่อมีกิจกรรมล่าสุดภายใน"),
-        opt("s-window", &[("5", "5 min", "5 นาที"), ("15", "15 min", "15 นาที"), ("30", "30 min", "30 นาที"), ("60", "60 min", "60 นาที")]),
-        t("A session counts as open when Claude Code runs in ~/UNO/projects/<project>.", "นับว่าเปิด session เมื่อ Claude Code ทำงานอยู่ใน ~/UNO/projects/<โครงการ>"),
-        t("Start page", "หน้าเริ่มต้น"),
-        opt("s-start", &[("last", "Last viewed", "หน้าที่ดูล่าสุด"), ("all", "Overview", "ภาพรวม")]),
-        t("Live update (uno-report --serve)", "อัปเดตสด (uno-report --serve)"),
-        opt("s-live", &[("2", "Every 2 s", "ทุก 2 วินาที"), ("3", "Every 3 s", "ทุก 3 วินาที"), ("5", "Every 5 s", "ทุก 5 วินาที"), ("10", "Every 10 s", "ทุก 10 วินาที")]),
-        t("Only when opened from http://localhost:8765. The page checks for changes and updates in place.",
-          "ใช้ได้เมื่อเปิดจาก http://localhost:8765 หน้าเว็บจะตรวจการเปลี่ยนแปลงและอัปเดตเองโดยไม่โหลดทั้งหน้า"),
-        t("Server checks in the Office", "การเช็ก Server ในหน้า Office"),
-        opt("s-srv", &[("on", "Show", "แสดง"), ("off", "Hide", "ซ่อน")]),
-        t("uno-report --serve tries a connection to each host in a project profile (Health, else Allowed hosts) every minute. Hide only stops showing it; to stop the checks run uno-report --serve --no-server-checks.",
-          "uno-report --serve ลองเชื่อมต่อทุก host ที่อยู่ใน project profile (Health หรือ Allowed hosts) ทุก 1 นาที การซ่อนแค่ไม่แสดงผล ถ้าจะหยุดเช็กให้รัน uno-report --serve --no-server-checks"),
-        t("Reset to defaults", "คืนค่าเริ่มต้น"), t("Done", "เสร็จสิ้น"))
-}
-
-
 /// How the page will be delivered: a file (optionally regenerated every N minutes) or the live server.
 pub enum PageMode {
     File { watch: Option<u64> },
@@ -339,32 +295,31 @@ pub enum PageMode {
 
 /// The whole page: header, dashboard, office, manual and settings. `token` (live mode only) goes
 /// into `<meta name="uno-token">`, the page's proof for POST requests.
-pub fn render_page(d: &app::Dashboard, m: &app::ports::ManualText, data_label: &str, mode: &PageMode, token: Option<&str>) -> String {
+pub fn render_page(d: &app::Dashboard, m: &app::ports::ManualText, data_label: &str, mode: &PageMode, token: Option<&str>, settings: Option<&domain::Snapshot>) -> String {
     let watch = match mode { PageMode::File { watch } => *watch, PageMode::Live => None };
     let header = format!(
-        "<header><h1>{}UNO <span class=\"ver\">dashboard v{VERSION}</span></h1><nav><button class=\"on\" data-v=\"dash\">{}{}</button><button data-v=\"stats\">{}{}</button><button data-v=\"office\">{}{}</button><button data-v=\"manual\">{}{}</button></nav>\
+        "<header><h1>{}UNO <span class=\"ver\">dashboard v{VERSION}</span></h1><nav><button class=\"on\" data-v=\"dash\">{}{}</button><button data-v=\"stats\">{}{}</button><button data-v=\"office\">{}{}</button><button data-v=\"manual\">{}{}</button><button data-v=\"settings\">{}{}</button></nav>\
          <div class=\"hright\"><span id=\"liveflag\" class=\"pill-btn\" hidden title=\"uno-report --serve\"><i class=\"ld\"></i><span class=\"l-on\">{}</span><span class=\"l-off\">{}</span></span><span id=\"reloadflag\" class=\"pill-btn\" hidden>{}{}</span>\
          <div id=\"lang\" role=\"group\" aria-label=\"Language\"><button data-l=\"en\">EN</button><button data-l=\"th\">TH</button></div>\
          <button id=\"theme\" title=\"Theme\"><span class=\"m-auto\">{}{}</span><span class=\"m-light\">{}{}</span><span class=\"m-dark\">{}{}</span></button>\
-         <button id=\"gear\" class=\"pill-btn\">{}{}</button></div>\
+         </div>\
          <div class=\"meta\" style=\"flex-basis:100%\">{}</div></header>",
-        logo(26), icon("grid"), t("Dashboard", "แดชบอร์ด"), icon("bars"), t("Stats", "สถิติ"), icon("office"), t("Office", "ออฟฟิศ"), icon("book"), t("Manual", "คู่มือการใช้งาน"),
+        logo(26), icon("grid"), t("Dashboard", "แดชบอร์ด"), icon("bars"), t("Stats", "สถิติ"), icon("office"), t("Office", "ออฟฟิศ"), icon("book"), t("Manual", "คู่มือการใช้งาน"), icon("gear"), t("Settings", "ตั้งค่า"),
         t("Live", "สด"), t("Disconnected", "ขาดการเชื่อมต่อ"),
         icon("refresh"), "<span class=\"l-en\">Reload every <b class=\"n\"></b> min</span><span class=\"l-th\">โหลดใหม่ทุก <b class=\"n\"></b> นาที</span>",
         icon("auto"), t("Auto (by time)", "อัตโนมัติ (ตามเวลา)"), icon("sun"), t("Light", "โหมดสว่าง"), icon("moon"), t("Dark", "โหมดมืด"),
-        icon("gear"), t("Settings", "ตั้งค่า"),
         meta_html(d, data_label, watch));
     let page = format!(
         "<!DOCTYPE html><html lang=\"en\" data-lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\
          <title>UNO — Dashboard and Manual</title><script>{}{HEAD_JS}</script><style>{CSS}</style>{}{}</head><body>{header}\
-         <main><div id=\"dash\" class=\"view on\">{}</div><div id=\"stats\" class=\"view\">{}</div><div id=\"office\" class=\"view\">{}</div><div id=\"manual\" class=\"view\">{}</div></main>{}<script>{JS}</script>{}</body></html>",
+         <main><div id=\"dash\" class=\"view on\">{}</div><div id=\"stats\" class=\"view\">{}</div><div id=\"office\" class=\"view\">{}</div><div id=\"manual\" class=\"view\">{}</div><div id=\"settings\" class=\"view\">{}</div></main><script>{JS}{SETTINGS_JS}</script>{}</body></html>",
         if matches!(mode, PageMode::Live) { "window.UNO_LIVE=true;" } else { "" },
         office_style(),
         match (mode, token) {
             (PageMode::Live, Some(t)) => format!("<meta name=\"uno-token\" content=\"{}\">", t.replace(|c: char| !c.is_ascii_alphanumeric(), "")),
             _ => String::new(),
         },
-        dashboard(&d.projects, d.sessions_known), crate::stats::stats_view(&d.projects), office_page(&d.projects.iter().collect::<Vec<_>>()), manual_html(m), settings_dialog(watch),
+        dashboard(&d.projects, d.sessions_known), crate::stats::stats_view(&d.projects), office_page(&d.projects.iter().collect::<Vec<_>>()), manual_html(m), crate::settings_view::settings_view_with_team(settings, mode, token, &d.projects),
         if matches!(mode, PageMode::Live) { format!("<script>{LIVE_JS}</script>") } else { String::new() });
     page
 }

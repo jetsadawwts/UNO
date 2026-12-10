@@ -205,3 +205,20 @@ fn auto_lock_defaults_and_accepts_only_known_values() {
     assert_eq!(s.auto_lock_minutes(), 30);
     assert_eq!(fs::read_to_string(t.0.join("data/settings.json")).unwrap().replace(' ', ""), "{\"auto_lock_minutes\":30}");
 }
+
+#[test]
+fn history_reads_the_newest_lines_first_and_skips_junk() {
+    let t = Tmp::new();
+    let s = t.store();
+    assert!(s.history(20).is_empty(), "no log yet");
+    for i in 0..25 {
+        s.log(serde_json::json!({"n": i}));
+    }
+    let p = t.0.join("data/settings-history.log");
+    let mut text = fs::read_to_string(&p).unwrap();
+    text.push_str("not json\n");
+    fs::write(&p, text).unwrap();
+    let h = s.history(20);
+    assert_eq!(h.len(), 20);
+    assert_eq!((h[0]["n"].as_u64(), h[19]["n"].as_u64()), (Some(24), Some(5)));
+}

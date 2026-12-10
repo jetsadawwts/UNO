@@ -22,7 +22,7 @@ use adapters_file::write_atomic;
 use adapters_fs::{check_targets, FsSettings, manual_stamp, read_checks, write_checks, AuditSessions, FsChangeFeed, FsManual, FsStore};
 use adapters_os::{reachable, utc_now, OsVault, SystemClock};
 use adapters_web::{render_page, PageMode, Server};
-use app::ports::{ChangeFeed, Clock, ManualSource, SessionProbe};
+use app::ports::{ChangeFeed, Clock, ManualSource, SessionProbe, SettingsStore};
 
 /// Test seam: `UNO_REPORT_FAKE_SESSIONS="alpha=1,beta=0"` → fixed counts, `"none"` → lsof unavailable.
 fn fake_sessions(v: &str) -> Option<BTreeMap<String, usize>> {
@@ -51,10 +51,12 @@ impl SessionProbe for LocalSessions {
     }
 }
 
-fn build(data: &Path, out: &Path, manual_path: &Path, watch: Option<u64>) -> Result<usize, String> {
+fn build(data: &Path, uno: &Path, out: &Path, manual_path: &Path, watch: Option<u64>) -> Result<usize, String> {
     let d = app::build_dashboard(&FsStore { root: data.to_path_buf() }, &LocalSessions(data.to_path_buf()), &LocalClock)?;
     let m = FsManual { en_path: manual_path.to_path_buf() }.manual();
-    write_atomic(out, &render_page(&d, &m, &data.display().to_string(), &PageMode::File { watch }, None))?;
+    // The Settings tab shows the files read-only (a file page cannot edit anything).
+    let (snapshot, _) = FsSettings { data: data.to_path_buf(), uno: uno.to_path_buf() }.snapshot();
+    write_atomic(out, &render_page(&d, &m, &data.display().to_string(), &PageMode::File { watch }, None, Some(&snapshot)))?;
     Ok(d.projects.len())
 }
 
@@ -232,6 +234,7 @@ fn main() {
         return;
     }
     let manual_path = cli.manual.unwrap_or_else(|| data.join("manual.md"));
+    let uno = cli.uno.unwrap_or_else(|| PathBuf::from(format!("{home}/UNO/uno")));
     let watch: Option<u64> = cli.watch.and_then(|v| v.parse().ok()).filter(|m| *m > 0);
     if cli.serve {
         let port: u16 = cli.port.and_then(|v| v.parse().ok()).unwrap_or(8765);
@@ -241,7 +244,6 @@ fn main() {
         if !cli.no_server_checks {
             spawn_server_checks(data.clone());
         }
-        let uno = cli.uno.unwrap_or_else(|| PathBuf::from(format!("{home}/UNO/uno")));
         let token = match adapters_os::random_bytes(32) {
             Ok(b) => b.iter().map(|x| format!("{x:02x}")).collect::<String>(),
             Err(e) => {
@@ -258,7 +260,7 @@ fn main() {
             data_label: data.display().to_string(),
             manual_stamp: move || manual_stamp(&stamp_path),
             changes,
-            settings: FsSettings { data: data.clone(), uno },
+            settings: FsSettings { data: data.clone(), uno: uno.clone() },
             vault: OsVault { data: data.clone() },
             token,
             who: git_user(),
@@ -269,7 +271,7 @@ fn main() {
         std::process::exit(0);
     }
 
-    let run = || match build(&data, &out, &manual_path, watch) {
+    let run = || match build(&data, &uno, &out, &manual_path, watch) {
         Ok(n) => println!("uno-report: {} · {n} projects → {}", now(), out.display()),
         Err(e) => eprintln!("uno-report: {e}"),
     };

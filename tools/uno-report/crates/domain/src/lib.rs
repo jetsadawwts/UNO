@@ -21,6 +21,6 @@ pub use queue::{queue, Group, QueueItem, Why};
 pub use sessions::{open_sessions, parse_time, SESSION_IDLE_SECS};
 pub use task::{clip, is_open, Task, DONE, DROPPED, RECENT_KEEP};
 pub use settings::{
-    edit_preview, edit_registry, edit_zones, host_allowed, read_preview, read_registry, read_zones, validate,
+    edit_preview, edit_registry, edit_zones, host_allowed, host_entries, read_preview, read_registry, read_zones, validate,
     Change, FieldError, RegistryEntry, SettingFile, Snapshot,
 };

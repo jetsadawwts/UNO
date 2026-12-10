@@ -85,6 +85,10 @@ pub trait SettingsStore {
     fn read(&self, file: &FileRef) -> Option<String>;
     /// Append one history line (a JSON object); never put a code in it.
     fn log(&self, line: serde_json::Value);
+    /// The newest `n` history lines, newest first (the page shows the last 20).
+    fn history(&self, _n: usize) -> Vec<serde_json::Value> {
+        Vec::new()
+    }
     fn auto_lock_minutes(&self) -> u32;
     fn set_auto_lock_minutes(&self, m: u32) -> Result<(), String>;
 }

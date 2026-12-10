@@ -149,7 +149,7 @@ where
     let r = tokio::task::spawn_blocking(move || {
         let s = &sh.server;
         app::build_dashboard(&s.store, &s.sessions, &s.clock)
-            .map(|d| render_page(&d, &s.manual.manual(), &s.data_label, &PageMode::Live, Some(&s.token)))
+            .map(|d| render_page(&d, &s.manual.manual(), &s.data_label, &PageMode::Live, Some(&s.token), Some(&s.settings.snapshot().0)))
     })
     .await;
     match r {

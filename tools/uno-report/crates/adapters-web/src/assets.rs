@@ -75,15 +75,50 @@ details.more{margin-top:0}details.more summary{cursor:pointer;font-size:13px;col
 .feed li{display:flex;gap:12px;padding:7px 14px;border-bottom:1px solid var(--line);font-size:14px}.feed li:last-child{border-bottom:0}
 .feed .ago{color:var(--muted);width:110px;flex:none}.feed .fp{color:var(--c1);width:170px;flex:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .iconbtn{background:none;border:0;color:var(--fg);cursor:pointer;padding:4px;border-radius:8px}
-dialog#settings{border:1px solid var(--line);border-radius:14px;background:var(--bg);color:var(--fg);padding:0;width:min(520px,92vw)}
-dialog#settings::backdrop{background:rgba(0,0,0,.35)}dialog form{padding:18px 22px}
-.dh{display:flex;align-items:center;justify-content:space-between}.dh h2{margin:0}
-fieldset{border:0;border-top:1px solid var(--line);margin:14px 0 0;padding:12px 0 0}legend{font-weight:600;padding:0 0 6px;font-size:14px}
-.opt{display:inline-flex;align-items:center;gap:6px;margin:4px 14px 4px 0;font-size:14px;cursor:pointer}
-.hours{display:flex;gap:16px;margin-top:8px;font-size:13px;color:var(--muted)}.hours label{display:flex;align-items:center;gap:8px}
-.hours input{width:64px;background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:4px 6px;font:inherit}
-.df{display:flex;justify-content:flex-end;gap:10px;margin-top:18px}
-.df button{font:inherit;border-radius:8px;padding:6px 14px;cursor:pointer;border:1px solid var(--line)}.primary{background:var(--c1);color:#fff;border-color:var(--c1)!important}.ghost{background:var(--card);color:var(--fg)}
+/* settings tab (v0.5.50) */
+.shead h1{margin:0;font-size:28px;font-weight:600}.shead p{margin:4px 0 16px;font-size:14px}
+.slock{display:flex;flex-wrap:wrap;align-items:center;gap:12px 16px;padding:14px 18px;margin-bottom:20px}.slock-t{flex:1 1 320px;min-width:0;display:flex;align-items:center;gap:8px;font-size:14px}.slock-t .ic{color:var(--muted)}
+.slock [data-for]{display:none}.slock[data-state=locked] span[data-for=locked],.slock[data-state=unlocked] span[data-for=unlocked],.slock[data-state=readonly] span[data-for=readonly]{display:inline}
+.slock[data-state=locked] button[data-for=locked],.slock[data-state=unlocked] button[data-for=unlocked]{display:inline-flex}
+.slock[data-state=unlocked]{background:color-mix(in srgb,var(--c2) 10%,var(--card));border-color:color-mix(in srgb,var(--c2) 40%,var(--line))}.ok{color:var(--c2)}
+.sbtn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 18px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--fg);font:inherit;font-weight:500;cursor:pointer}
+.sbtn.dark{background:var(--fg);color:var(--bg);border-color:var(--fg)}.sbtn.ok{background:var(--c2);color:#fff;border-color:var(--c2)}.sbtn:disabled{opacity:.5;cursor:not-allowed}
+.sbtn.ghostd{background:transparent;color:var(--bg);border-color:color-mix(in srgb,var(--bg) 45%,transparent)}.sbtn.light{background:var(--bg);color:var(--fg);border-color:var(--bg);font-weight:600}
+.scols{display:flex;flex-wrap:wrap;gap:24px;align-items:flex-start}.smenu{flex:1 1 200px;max-width:240px;display:flex;flex-direction:column;gap:4px}.spanes{flex:999 1 560px;min-width:0;display:flex;flex-direction:column;gap:20px}
+.smi{display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-height:52px;padding:8px 14px;border-radius:10px;border:0;background:transparent;color:var(--fg);font:inherit;font-size:14px;text-align:left;cursor:pointer}
+.smi small{color:var(--muted);font-size:12px}.smi.on{background:color-mix(in srgb,var(--muted) 16%,var(--card));font-weight:600}
+#settings{padding-bottom:72px}.scard{display:block;padding:20px 22px}.scard-h{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:4px 12px;margin-bottom:12px}.scard-h h2{margin:0}
+.scard code,.srow code,.sdlg code,.smsg code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;background:color-mix(in srgb,var(--muted) 14%,var(--card));padding:1px 6px;border-radius:5px;overflow-wrap:anywhere}
+.sgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:16px}.sgrid.wide{grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr))}
+.sf{display:flex;flex-direction:column;gap:6px;font-size:13px;min-width:0}.sf-l{font-size:13px;margin-top:18px}
+.sf input,.sf select,.sf textarea,.sadd{min-height:44px;padding:0 12px;border:1px solid var(--line);border-radius:9px;background:var(--bg);color:var(--fg);font:inherit;font-size:14px;width:100%;min-width:0}
+.sf textarea{padding:10px 12px;resize:vertical}.sf .mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px}
+.sf input:disabled,.sf select:disabled,.sf textarea:disabled,.sadd:disabled{background:color-mix(in srgb,var(--muted) 10%,var(--card));color:var(--muted);cursor:not-allowed}
+.dirty{outline:2px solid var(--c5);outline-offset:2px;border-radius:10px}.sf.dirty{background:color-mix(in srgb,var(--c5) 10%,var(--card))}
+.slv{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}.slv button{flex:1 1 180px;min-height:56px;text-align:left;padding:8px 14px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--fg);font:inherit;cursor:pointer;display:flex;flex-direction:column}
+.slv button span{font-size:12px;color:var(--muted)}.slv button[aria-pressed=true]{border:2px solid var(--fg);padding:7px 13px}.slv button:disabled{cursor:not-allowed;opacity:.65}
+.shosts{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:6px}.stag{display:inline-flex;align-items:center;min-height:36px;padding:0 4px 0 12px;border-radius:99px;background:color-mix(in srgb,var(--muted) 14%,var(--card));font-size:13px}
+.stag code{background:none!important;padding:0!important;font-size:13px!important}.stx,.szx{border:0;background:none;color:var(--muted);cursor:pointer;font-size:16px;min-width:32px;min-height:32px}.stx:disabled,.szx:disabled{display:none}
+.stag.add,.szi.add{outline:2px solid var(--c5);outline-offset:1px}.stag.rm,.szi.rm{opacity:.55}.stag.rm code,.szi.rm code{text-decoration:line-through}
+.shosts .sadd{border-style:dashed;border-radius:99px;min-height:36px;width:170px}.sadd{border-style:dashed}
+.sproj{display:flex;flex-direction:column;gap:20px}.schips{margin-bottom:16px;align-items:center}
+.szbox{border:1px solid var(--line);border-radius:10px;padding:12px 14px;min-width:0}.szh{display:flex;justify-content:space-between;gap:8px}.szbox .small{margin:2px 0 8px}
+.szl{list-style:none;margin:0 0 8px;padding:0}.szi{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:4px 0;border-top:1px solid var(--line);min-width:0}.szi code{background:none!important;padding:0!important;font-size:13px!important;overflow-wrap:anywhere}.szi.fixed code{color:var(--muted)}
+.srow{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;padding:14px 0;border-top:1px solid var(--line)}.srow-l{flex:1 1 260px;min-width:0;font-size:14px}.srow-l .small{display:block;margin:2px 0 0}
+.seg{display:flex;flex-wrap:wrap;gap:4px;background:color-mix(in srgb,var(--muted) 12%,var(--card));padding:3px;border-radius:10px}
+.seg button{min-height:36px;padding:0 14px;border-radius:8px;border:0;background:transparent;color:var(--muted);font:inherit;font-size:13px;cursor:pointer}.seg button.on{background:var(--card);color:var(--fg);box-shadow:0 1px 2px rgba(0,0,0,.2);font-weight:600}
+.hours{display:flex;flex-wrap:wrap;gap:8px 16px;margin-top:8px;font-size:13px;color:var(--muted)}.hours label{display:flex;align-items:center;gap:8px}.hours input{width:64px;background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:4px 6px;font:inherit}
+.sbox{border:1px solid var(--line);border-radius:10px;padding:12px 14px;min-width:0}.sbox b{display:block;font-size:15px;margin-top:2px}
+.shist{display:flex;flex-wrap:wrap;gap:4px 14px;padding:10px 0;border-top:1px solid var(--line);font-size:14px}.shist .when{width:140px;flex:none;color:var(--muted)}.shist .what{flex:1 1 260px;min-width:0;overflow-wrap:anywhere}
+.sbar{position:fixed;left:0;right:0;bottom:0;z-index:20;background:var(--fg);color:var(--bg);padding:12px 28px;display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center}#s-bart{flex:1 1 260px}
+.smsg{border:1px solid var(--line);border-radius:10px;padding:10px 14px;background:var(--card);margin:0 0 16px;font-size:14px}
+.sdlg{border:1px solid var(--line);border-radius:16px;background:var(--card);color:var(--fg);padding:24px;width:min(420px,calc(100vw - 24px));box-shadow:0 18px 50px rgba(0,0,0,.25)}.sdlg.wide{width:min(620px,calc(100vw - 24px))}.sdlg::backdrop{background:rgba(31,30,28,.5)}
+.sdlg h2{margin:0 0 10px;font-size:18px}.sdlg p{margin:0 0 12px}.sdf{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}#s-cbody{max-height:50vh;overflow:auto}
+.scode{font-family:ui-monospace,SFMono-Regular,Menlo,monospace!important;font-size:26px!important;letter-spacing:12px;text-align:center;min-height:56px!important}.scode.rec{font-size:18px!important;letter-spacing:2px}.scode[aria-invalid=true]{border:2px solid var(--c3)!important}
+.serr{color:var(--c3);font-size:13px;margin:6px 0 0}.sdlg a{color:var(--c1)}
+.scr{border:1px solid var(--line);border-radius:10px;padding:12px 14px;display:flex;flex-direction:column;gap:6px;margin-bottom:10px}.scr-h{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 10px}.scr-d{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:14px}
+.scr-d s{background:color-mix(in srgb,var(--c3) 16%,var(--card));padding:2px 10px;border-radius:6px;overflow-wrap:anywhere}.scr-d .nw{background:color-mix(in srgb,var(--c2) 18%,var(--card));padding:2px 10px;border-radius:6px;overflow-wrap:anywhere}
+@media (max-width:700px){.smenu{max-width:none;flex:1 1 100%;flex-direction:row;flex-wrap:wrap}.smi{flex:1 1 40%}.scode{letter-spacing:8px}.sbar{padding:12px 16px}.shist .when{width:100%}}
 #manual{max-width:860px}#manual table{margin:10px 0}#manual pre{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 14px;overflow:auto}
 #manual code{font-size:13px}#manual h1{font-size:24px}#manual h2{border-top:1px solid var(--line);padding-top:18px}
 main:has(#office.on){max-width:1440px}
@@ -211,17 +246,17 @@ function ages(){tick1();var win=+S('window','15');
   recent=!isNaN(t)&&(Date.now()-t)<win*60000,open=s!=='?'&&+s>0;
   c.classList.remove('working','open','idle');c.classList.add(recent&&s!=='0'?'working':(open?'open':'idle'))})}
 setInterval(ages,30000);
-// settings
-var dlg=document.getElementById('settings');
-document.getElementById('gear').onclick=()=>{syncForm();dlg.showModal()};
-function syncForm(){[['s-lang','lang','en'],['s-theme','theme','auto'],['s-reload','reload','0'],['s-window','window','15'],['s-start','start','last'],['s-live','live','3'],['s-srv','srv','on']].forEach(([n,k,def])=>{
- var v=S(k,def);document.querySelectorAll('input[name="'+n+'"]').forEach(i=>i.checked=i.value===v)});
+// settings: display choices stay in this browser; the part that edits UNO's files is SETTINGS_JS
+var SK={lang:'en',theme:'auto',reload:'0',window:'15',start:'last',live:'3',srv:'on'};
+function syncForm(){document.querySelectorAll('#settings .seg[data-key]').forEach(g=>{var k=g.dataset.key,v=S(k,SK[k]);
+ g.querySelectorAll('button').forEach(b=>{var on=b.dataset.val===v;b.setAttribute('aria-pressed',on);b.classList.toggle('on',on)})});
  document.getElementById('s-day').value=S('day','6');document.getElementById('s-night').value=S('night','18')}
-dlg.addEventListener('change',e=>{var i=e.target,map={'s-lang':'lang','s-theme':'theme','s-reload':'reload','s-window':'window','s-start':'start','s-live':'live','s-srv':'srv'};
- if(map[i.name]){put(map[i.name],i.value)}else if(i.id==='s-day'){put('day',Math.max(0,Math.min(23,+i.value||0)))}else if(i.id==='s-night'){put('night',Math.max(0,Math.min(23,+i.value||0)))}
- setLang(S('lang','en'));window.unoTheme();ages();armReload();if(window.unoLiveArm)window.unoLiveArm();if(window.unoOfficeRead)window.unoOfficeRead()});
+function applyDisplay(){setLang(S('lang','en'));window.unoTheme();ages();armReload();if(window.unoLiveArm)window.unoLiveArm();if(window.unoOfficeRead)window.unoOfficeRead();syncForm()}
+document.querySelectorAll('#settings .seg[data-key] button').forEach(b=>b.onclick=()=>{put(b.parentNode.dataset.key,b.dataset.val);applyDisplay()});
+['s-day','s-night'].forEach(id=>document.getElementById(id).onchange=e=>{put(id==='s-day'?'day':'night',Math.max(0,Math.min(23,+e.target.value||0)));applyDisplay()});
 document.getElementById('s-reset').onclick=()=>{['lang','theme','reload','window','start','day','night','proj','view','live','srv','ofc-open','filter'].forEach(k=>{try{localStorage.removeItem('uno-'+k)}catch(e){}});
  setLang('en');window.unoTheme();syncForm();ages();armReload()};
+syncForm();
 var rt=null;function armReload(){if(rt)clearTimeout(rt);var m=+S('reload','0');var b=document.getElementById('reloadflag');
  b.hidden=!m;if(m){b.querySelectorAll('.n').forEach(x=>x.textContent=m);rt=setTimeout(()=>location.reload(),m*60000)}}
 setLang(S('lang','en'));ages();armReload();
@@ -415,6 +450,182 @@ read();setInterval(read,1000);requestAnimationFrame(step)})();
 "#;
 
 
+/// The Settings tab's editing half (v0.5.50): menu, project chips, then, on a live page with a
+/// token, unlock, change tracking, review and save over `/api`.
+pub(crate) const SETTINGS_JS: &str = r#"
+(function(){var root=document.getElementById('settings');if(!root)return;
+function $(id){return document.getElementById(id)}
+function esc(s){return String(s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
+function B(en,th){return '<span class="l-en">'+esc(en)+'</span><span class="l-th">'+esc(th)+'</span>'}
+function sec(id){root.querySelectorAll('.smi').forEach(b=>{var on=b.dataset.sec===id;b.classList.toggle('on',on);b.setAttribute('aria-current',on)});
+ root.querySelectorAll('[data-pane]').forEach(p=>p.hidden=p.dataset.pane!==id)}
+root.querySelectorAll('.smi').forEach(b=>b.onclick=()=>sec(b.dataset.sec));
+function proj(n){root.querySelectorAll('.schips .chip').forEach(c=>{var on=c.dataset.sp===n;c.classList.toggle('on',on);c.setAttribute('aria-pressed',on)});
+ root.querySelectorAll('.sproj').forEach(p=>p.hidden=p.dataset.proj!==n)}
+root.querySelectorAll('.schips .chip').forEach(c=>c.onclick=()=>proj(c.dataset.sp));
+var TOKEN=((document.querySelector('meta[name="uno-token"]')||{}).content)||'';
+if(!(window.UNO_LIVE&&TOKEN))return;
+var st={unlocked:false,until:0,revs:{},snap:null,pending:[],tm:null,mt:null};
+var FILES={registry:'projects.yaml',preview:'project-profile.md',zones:'zones',auto:'settings.json'};
+async function api(m,u,b){var o={method:m,credentials:'same-origin',headers:{}};
+ if(m==='POST'){o.headers['Content-Type']='application/json';o.headers['X-UNO-Token']=TOKEN;o.body=JSON.stringify(b||{})}
+ var r=await fetch(u,o),j=null;try{j=await r.json()}catch(e){}return {s:r.status,j:j}}
+function fmt(s){return Math.floor(s/60)+':'+('0'+(s%60)).slice(-2)}
+function msg(html){var m=$('s-msg');m.innerHTML=html;m.hidden=false;if(st.mt)clearTimeout(st.mt);st.mt=setTimeout(()=>m.hidden=true,9000)}
+// ---- what is on the page
+function hostEntries(v){var d=0,c='';for(var i=0;i<v.length;i++){var ch=v[i];if(ch==='('||ch==='<')d++;else if(ch===')'||ch==='>')d=Math.max(0,d-1);else if(d===0)c+=ch}
+ return c.split(/[, ]/).map(x=>x.trim().replace(/^`+|`+$/g,'')).filter(x=>x&&x.toLowerCase()!=='none')}
+var PROT=['.uno/zones','.uno/audit.log'];
+function btn(cls){return '<button type="button" class="'+cls+'" aria-label="Remove"'+(st.unlocked?'':' disabled')+'>×</button>'}
+function tag(h,add){return '<span class="stag'+(add?' add':'')+'" data-h="'+esc(h)+'"><code>'+esc(h)+'</code>'+btn('stx')+'</span>'}
+function zitem(p,fixed,add){return '<li class="szi'+(fixed?' fixed':'')+(add?' add':'')+'" data-path="'+esc(p)+'"><code>'+esc(p)+'</code>'+(fixed?'':btn('szx'))+'</li>'}
+function levelRule(){root.querySelectorAll('.sproj').forEach(p=>{var t=p.querySelector('select[data-field=tier]'),l3=p.querySelector('.slv button[data-v=L3]');
+ if(t&&l3)l3.disabled=!st.unlocked||t.value==='sensitive'})}
+function enable(on){root.querySelectorAll('[data-file],[data-auto]').forEach(el=>{
+ if(/^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName))el.disabled=!on;else el.querySelectorAll('button').forEach(b=>b.disabled=!on)});levelRule()}
+function clearErrs(){root.querySelectorAll('.fe').forEach(x=>x.remove())}
+function fill(snap){st.snap=snap;var reg={};snap.registry.forEach(e=>reg[e.name]=e);clearErrs();
+ root.querySelectorAll('[data-file]').forEach(el=>{var f=el.dataset.file,p=el.dataset.project,fd=el.dataset.field,v;
+  if(el.classList.contains('sadd'))return;
+  if(f==='zones'){var z=snap.zones[p];if(!z)return;var list=fd==='forbidden'?z.forbidden:z.review;
+   el.innerHTML=list.map(x=>zitem(x,fd==='forbidden'&&PROT.indexOf(x)>=0)).join('');
+   var n=el.parentNode.querySelector('.szn');if(n)n.textContent=list.length+' path';return}
+  if(f==='registry'){var e=reg[p];if(!e)return;v=e[fd]}else{var m=snap.preview[p];if(!m)return;v=m[fd]}
+  if(v===undefined)return;
+  if(el.classList.contains('shosts')){el.dataset.old=v;el.querySelectorAll('.stag').forEach(x=>x.remove());
+   var inp=el.querySelector('.sadd');hostEntries(v).forEach(h=>inp.insertAdjacentHTML('beforebegin',tag(h)));return}
+  if(el.classList.contains('slv')){el.dataset.old=v;el.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===v));return}
+  if(el.tagName==='SELECT'&&![].some.call(el.options,o=>o.value===v))el.add(new Option(v,v));
+  el.value=v;el.dataset.old=v});
+ enable(st.unlocked);dirty()}
+function revert(){if(st.snap)fill(st.snap);else dirty()}
+// ---- changes
+function pressed(el){var b=el.querySelector('button[aria-pressed=true]');return b?b.dataset.v:''}
+function collect(){var out=[];
+ root.querySelectorAll('[data-file]').forEach(el=>{var f=el.dataset.file,p=el.dataset.project,fd=el.dataset.field;
+  if(el.classList.contains('sadd'))return;
+  if(el.classList.contains('szl')){el.querySelectorAll('li.add,li.rm').forEach(li=>{var path=li.dataset.path,rm=li.classList.contains('rm');
+   out.push({file:f,project:p,field:fd,old:rm?path:'',new:rm?'':path,el:li,need:rm&&fd==='forbidden'?path:''})});return}
+  if(el.classList.contains('shosts')){if(el.querySelector('.stag.add,.stag.rm')){
+   var keep=[].filter.call(el.querySelectorAll('.stag'),t=>!t.classList.contains('rm')).map(t=>t.dataset.h);
+   out.push({file:f,project:p,field:fd,old:el.dataset.old,new:keep.join(', ')||'none',el:el,need:''})}return}
+  var cur=el.classList.contains('slv')?pressed(el):el.value;
+  if(cur!==el.dataset.old)out.push({file:f,project:p,field:fd,old:el.dataset.old,new:cur,el:el,need:(f==='preview'&&fd==='Data'&&cur==='fake')?p:''})});
+ var a=$('s-auto');if(a&&a.value!==a.dataset.old)out.push({auto:true,file:'auto',project:'',field:'auto-lock',old:a.dataset.old,new:a.value,el:a,need:''});
+ return out}
+function plural(n){return n+' change'+(n>1?'s':'')}
+function dirty(){var ch=collect();clearErrs();
+ root.querySelectorAll('.dirty').forEach(x=>x.classList.remove('dirty'));
+ ch.forEach(c=>(c.el.closest('label.sf')||c.el).classList.add('dirty'));
+ var ps=[];ch.forEach(c=>{if(c.project&&ps.indexOf(c.project)<0)ps.push(c.project)});var n=ch.length;
+ $('s-bar').hidden=!n;
+ if(n)$('s-bart').innerHTML=ps.length===1?B(plural(n)+' in '+ps[0]+' · not saved yet','เปลี่ยน '+n+' ค่าใน '+ps[0]+' · ยังไม่ได้บันทึก')
+  :B(plural(n)+' · not saved yet','เปลี่ยน '+n+' ค่า · ยังไม่ได้บันทึก')}
+function addItem(inp){var v=inp.value.trim();if(!v)return;var box=inp.parentNode;
+ if(inp.dataset.file==='zones'){var ul=box.querySelector('.szl');
+  if(![].some.call(ul.querySelectorAll('li:not(.rm)'),li=>li.dataset.path===v))ul.insertAdjacentHTML('beforeend',zitem(v,false,true))}
+ else if(![].some.call(box.querySelectorAll('.stag:not(.rm)'),t=>t.dataset.h===v))inp.insertAdjacentHTML('beforebegin',tag(v,true));
+ inp.value='';dirty()}
+root.addEventListener('click',function(e){var b=e.target.closest('button');if(!b||b.disabled)return;
+ if(b.closest('.slv')){b.parentNode.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x===b));levelRule();dirty();return}
+ if(b.classList.contains('szx')||b.classList.contains('stx')){var it=b.closest('.szi,.stag');if(it.classList.contains('add'))it.remove();else it.classList.toggle('rm');dirty()}});
+function onEdit(e){var t=e.target;if(t.classList.contains('sadd')){if(e.type==='change')addItem(t);return}
+ if(t.matches('[data-file],[data-auto]')){levelRule();dirty()}}
+root.addEventListener('input',onEdit);root.addEventListener('change',onEdit);
+root.addEventListener('keydown',function(e){if(e.key==='Enter'&&e.target.classList.contains('sadd')){e.preventDefault();addItem(e.target)}});
+// ---- lock
+function tickLock(){if(!st.unlocked)return;var s=Math.ceil((st.until-Date.now())/1000);if(s<=0){setLock(0,true);return}$('s-left').textContent=fmt(s)}
+function setLock(secs,expired){var was=st.unlocked,had=was&&collect().length>0;st.unlocked=secs>0;st.until=Date.now()+secs*1000;
+ $('s-lock').dataset.state=st.unlocked?'unlocked':'locked';
+ if(st.tm){clearInterval(st.tm);st.tm=null}
+ if(st.unlocked){tickLock();st.tm=setInterval(tickLock,1000)}
+ enable(st.unlocked);
+ if(was&&!st.unlocked){revert();if(had)msg(B(expired?'Time ran out, locked again. Unsaved changes were dropped.':'Locked. Unsaved changes were dropped.',expired?'หมดเวลา ล็อกอีกครั้งแล้ว ค่าที่ยังไม่บันทึกถูกยกเลิก':'ล็อกแล้ว ค่าที่ยังไม่บันทึกถูกยกเลิก'))}}
+async function lockNow(){try{await api('POST','/api/lock',{})}catch(e){}setLock(0)}
+// ---- security pane
+function fileOf(l){return !l?'':l==='registry'?'projects.yaml':l.indexOf('profile:')===0?'project-profile.md':l.indexOf('zones:')===0?'zones':''}
+function histText(h){if(h.kind==='change'){var a=h.old===''?'+ '+h.new:h.new===''?'− '+h.old:h.old+' → '+h.new;return esc(h.project+' · '+h.field+' '+a)}
+ if(h.kind==='unlock-ok')return B('Unlocked','ปลดล็อกสำเร็จ');if(h.kind==='unlock-fail')return B('Wrong code','ใส่รหัสผิด');
+ if(h.kind==='rollback')return B('A save was rolled back','ย้อนการบันทึก');if(h.kind==='rollback-failed')return B('Rollback failed, check the file','ย้อนกลับไม่สำเร็จ ตรวจไฟล์');return esc(h.kind||'')}
+function paintSec(d){$('s-paired').innerHTML=d.setup?B('Paired','ผูกแล้ว'):B('Not paired yet','ยังไม่ได้ผูก');
+ $('s-recov-left').innerHTML=d.setup?B(d.codes_left+' left',(d.codes_left)+' รหัสที่เหลือ'):'—';
+ var a=$('s-auto');a.value=String(d.auto_lock);a.dataset.old=String(d.auto_lock);
+ var h=(d.history||[]).slice(0,20).map(x=>'<div class="shist"><span class="when">'+esc(x.time||'')+'</span><span class="what">'+histText(x)+'</span>'+(fileOf(x.file)?'<code>'+fileOf(x.file)+'</code>':'')+'</div>').join('');
+ $('s-hist').innerHTML=h||'<p class="muted">'+B('No changes yet','ยังไม่มีประวัติ')+'</p>'}
+async function load(){var r;try{r=await api('GET','/api/settings')}catch(e){return}
+ if(r.s!==200||!r.j)return;var d=r.j;st.revs=d.revs||{};paintSec(d);fill(d.snapshot);setLock(d.unlocked?d.remaining:0)}
+// ---- unlock dialog
+var rec=false;
+function uerr(html){var e=$('s-uerr');e.hidden=!html;e.innerHTML=html||'';$('s-code').setAttribute('aria-invalid',html?'true':'false')}
+function umode(){var c=$('s-code');c.maxLength=rec?24:6;c.setAttribute('inputmode',rec?'text':'numeric');c.classList.toggle('rec',rec);
+ $('s-ulab').innerHTML=rec?B('Recovery code','รหัสสำรอง'):B('6-digit code','รหัส 6 หลัก');$('s-recov').innerHTML=rec?B('the 6-digit code','รหัส 6 หลัก'):B('recovery code','รหัสสำรอง')}
+$('s-unlock').onclick=function(){rec=false;umode();$('s-code').value='';uerr('');$('s-udlg').showModal();$('s-code').focus()};
+$('s-ucancel').onclick=()=>$('s-udlg').close();
+$('s-recov').onclick=function(e){e.preventDefault();rec=!rec;umode();$('s-code').value='';uerr('');$('s-code').focus()};
+$('s-code').oninput=function(){if(!rec)this.value=this.value.replace(/\D/g,'').slice(0,6)};
+$('s-uform').onsubmit=async function(e){e.preventDefault();var code=$('s-code').value.trim();if(!code)return;var go=$('s-ugo');go.disabled=true;var r;
+ try{r=await api('POST','/api/unlock',{code:code})}catch(x){go.disabled=false;uerr(B('Cannot reach the server.','เชื่อมต่อเซิร์ฟเวอร์ไม่ได้'));return}
+ go.disabled=false;var j=r.j||{};
+ if(r.s===200){$('s-udlg').close();await load();return}
+ $('s-code').value='';$('s-code').focus();
+ if(r.s===401)uerr(j.left>0?B('Wrong or expired code · '+j.left+' more '+(j.left>1?'tries':'try')+' before a 5-minute pause','รหัสไม่ถูกต้องหรือหมดเวลาแล้ว · ลองได้อีก '+j.left+' ครั้ง ก่อนพัก 5 นาที')
+  :B('Wrong or expired code · unlocking is paused for a while','รหัสไม่ถูกต้องหรือหมดเวลาแล้ว · พักการปลดล็อกสักครู่'));
+ else if(r.s===429)uerr(B('Too many wrong codes · try again in '+fmt(j.secs||0),'ใส่รหัสผิดหลายครั้ง · ลองใหม่ได้ใน '+fmt(j.secs||0)));
+ else if(r.s===409)uerr(B('Not paired yet. Run uno-report --setup-auth in a Terminal.','ยังไม่ได้ผูกแอป · รัน uno-report --setup-auth ใน Terminal'));
+ else if(r.s===403)uerr(B('This page is out of date. Reload it and try again.','หน้านี้เก่าไปแล้ว · โหลดหน้าใหม่แล้วลองอีกครั้ง'));
+ else uerr(B('Cannot unlock now (HTTP '+r.s+').','ปลดล็อกไม่ได้ในตอนนี้ (HTTP '+r.s+')'))};
+$('s-lockbtn').onclick=lockNow;
+// ---- review and save
+var EFX={autonomy:{L1:['Uno only proposes; you apply the changes','Uno เสนออย่างเดียว คุณเป็นคนลงมือ'],L2:['Uno can open PRs; you still review every PR','Uno เปิด PR ได้เอง คุณยังรีวิวทุก PR'],L3:['Uno merges low-risk changes itself','Uno merge เองเมื่อเสี่ยงต่ำ']}};
+function effect(c){var f=c.field,p=c.project,n=c.new;
+ if(c.auto)return B('The next unlock lasts '+n+' min.','ครั้งหน้าที่ปลดล็อกจะแก้ได้ '+n+' นาที');
+ if(c.file==='registry'){
+  if(f==='autonomy'){var x=EFX.autonomy[n]||['',''];return B(x[0]+' · applies from the next session of '+p,x[1]+' · มีผลกับ session ถัดไปของ '+p)}
+  if(f==='tier')return B('Changes which UNO rules apply to '+p+' (a sensitive tier caps autonomy at L2).','เปลี่ยนกฎที่ UNO ใช้กับ '+p+' (tier sensitive จำกัดที่ L2)');
+  return B('Recorded in the registry; it does not change what members may do.','บันทึกในทะเบียน ไม่เปลี่ยนสิ่งที่สมาชิกทำได้')}
+ if(c.file==='preview'){
+  if(f==='Allowed hosts')return B('doc_capture and Delta may open these hosts.','doc_capture และ Delta เปิด host เหล่านี้ได้');
+  if(f==='Health')return B('The server check tries this address every minute.','ระบบเช็ก Server ลองที่อยู่นี้ทุกนาที');
+  if(f==='Data')return n==='fake'?B('Tells UNO every record in the preview is fake, so tests may use it. Your name and the date are recorded.','บอก UNO ว่าทุกรายการใน preview เป็นข้อมูลปลอม จึงใช้ทดสอบได้ · บันทึกชื่อและวันที่ของคุณ'):B('UNO treats the preview data as real again.','UNO ถือว่าข้อมูลใน preview เป็นข้อมูลจริงอีกครั้ง');
+  return B('Used when members start and open the preview app.','ใช้ตอนสมาชิกเปิดแอปจำลอง')}
+ var add=c.old==='';
+ if(f==='forbidden')return add?B('Members cannot edit this path at all.','สมาชิกแก้ path นี้ไม่ได้เลย'):B('Members can edit this path again.','สมาชิกแก้ path นี้ได้อีกครั้ง');
+ return add?B('Edits here need Epsilon to check them.','การแก้ที่นี่ต้องให้ Epsilon ตรวจ'):B('Edits here no longer need Epsilon.','การแก้ที่นี่ไม่ต้องให้ Epsilon ตรวจแล้ว')}
+function row(c,i){var lab=c.auto?B('Auto-lock after unlock','ล็อกเองหลังปลดล็อก'):'<b>'+esc(c.project)+' · '+esc(c.field)+'</b>';
+ var sfx=c.auto?' min':'';var d='';
+ if(c.old!=='')d+='<s>'+esc(c.old+sfx)+'</s>';if(c.old!==''&&c.new!=='')d+='<span aria-hidden="true">→</span>';
+ d+=c.new!==''?'<span class="nw">'+esc(c.new+sfx)+'</span>':'<span class="muted">'+B('removed','ลบออก')+'</span>';
+ var conf='';if(c.need){var lab2=c.file==='zones'?B('Type the path to confirm removing it from forbidden','พิมพ์ path เพื่อยืนยันการลบออกจาก forbidden'):B('Type the project name to confirm every record is fake','พิมพ์ชื่อโครงการเพื่อยืนยันว่าทุกรายการเป็นข้อมูลปลอม');
+  conf='<label class="sf"><span>'+lab2+'</span><input type="text" class="sconf" data-need="'+esc(c.need)+'" placeholder="'+esc(c.need)+'" autocomplete="off"></label>'}
+ return '<div class="scr" data-i="'+i+'"><div class="scr-h"><span>'+lab+'</span><code>'+FILES[c.file]+'</code></div><div class="scr-d">'+d+'</div><span class="muted small">'+effect(c)+'</span>'+conf+'<p class="serr" hidden></p></div>'}
+function checkConf(){$('s-csave').disabled=![].every.call($('s-cbody').querySelectorAll('.sconf'),i=>i.value===i.dataset.need)}
+function cerr(html){var e=$('s-cerr');e.hidden=!html;e.innerHTML=html||''}
+function review(){var ch=collect();if(!ch.length)return;st.pending=ch;var n=ch.length;
+ $('s-ctitle').innerHTML=B('Save '+plural(n)+'?','บันทึก '+n+' การเปลี่ยนแปลง?');
+ $('s-cbody').innerHTML=ch.map(row).join('');cerr('');checkConf();$('s-cdlg').showModal()}
+function fieldErr(c,html){var host=c.el.closest('.szbox')||c.el.closest('.shosts')||c.el.closest('label.sf')||c.el,p=document.createElement('p');
+ p.className='serr fe';p.setAttribute('role','alert');p.innerHTML=html;if(host.classList.contains('szbox'))host.appendChild(p);else host.insertAdjacentElement('afterend',p)}
+async function save(){var ch=st.pending;if(!ch.length)return;var go=$('s-csave');go.disabled=true;cerr('');
+ var conf={};[].forEach.call($('s-cbody').querySelectorAll('.sconf'),i=>conf[i.closest('.scr').dataset.i]=i.value);
+ var body={changes:[],revs:st.revs},map=[],hasAuto=false;
+ ch.forEach((c,i)=>{if(c.auto){body.auto_lock=+c.new;hasAuto=true;return}
+  var o={file:c.file,project:c.project,field:c.field,old:c.old,new:c.new};if(c.need)o.confirm=conf[i];map.push(i);body.changes.push(o)});
+ var r;try{r=await api('POST','/api/settings',body)}catch(e){cerr(B('Cannot reach the server. Nothing was saved.','เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ ยังไม่ได้บันทึกอะไร'));checkConf();return}
+ var j=r.j||{};
+ if(r.s===200){$('s-cdlg').close();var n=(j.saved||0)+(hasAuto?1:0);await load();msg(B('Saved '+plural(n)+'.','บันทึกแล้ว '+n+' ค่า'));return}
+ if(r.s===422){if(j.errors){j.errors.forEach(er=>{var c=ch[map[er.index]];if(!c)return;var h=B(er.en,er.th);fieldErr(c,h);
+   var p=$('s-cbody').querySelector('.scr[data-i="'+map[er.index]+'"] .serr');if(p){p.innerHTML=h;p.hidden=false}});
+   cerr(B('Some values were refused. Go back, fix them and review again.','มีบางค่าไม่ผ่าน กลับไปแก้แล้วตรวจอีกครั้ง'))}
+  else cerr(esc(j.error||'Refused'));checkConf();return}
+ if(r.s===409){$('s-cdlg').close();await load();msg(B('"'+(FILES[(j.stale||'').split(':')[0]]||j.stale)+'" changed on disk while you were editing. The page shows the new values; your changes were not saved.','ไฟล์ "'+(FILES[(j.stale||'').split(':')[0]]||j.stale)+'" ถูกแก้ระหว่างที่คุณแก้ หน้านี้โหลดค่าใหม่แล้ว การเปลี่ยนของคุณยังไม่ได้บันทึก'));return}
+ if(r.s===403){$('s-cdlg').close();st.unlocked=false;setLock(0);msg(B('The unlock ended or this page is out of date. Unlock again.','หมดเวลาปลดล็อก หรือหน้านี้เก่าไป · ปลดล็อกใหม่'));return}
+ cerr(B('Save failed (HTTP '+r.s+'). Nothing was written.','บันทึกไม่สำเร็จ (HTTP '+r.s+') ยังไม่ได้เขียนอะไร')+(j.error?' '+esc(j.error):''));checkConf()}
+$('s-review').onclick=review;$('s-discard').onclick=revert;$('s-cback').onclick=()=>$('s-cdlg').close();$('s-csave').onclick=save;
+$('s-cbody').addEventListener('input',checkConf);
+var nav=document.querySelector('nav button[data-v="settings"]');if(nav)nav.addEventListener('click',()=>{if(!collect().length)load()});
+load()})();
+"#;
+
 /// Live page only (`uno-report --serve`): pane updates over `/ws`; polling `/version` while the
 /// socket is down, reconnecting after 1, 2, 4 … 30 s. Runs after `JS` and uses its functions.
 pub(crate) const LIVE_JS: &str = r#"
@@ -429,7 +640,7 @@ function restore(k){bindDyn();setLang(D.dataset.lang);showP(k.cur,true);
  document.querySelectorAll('details[data-k]').forEach(d=>{if(k.opened.includes(d.dataset.k))d.open=true});ages()}
 async function refresh(){var k=keep();
  var h=await (await fetch('/',{cache:'no-store'})).text();var doc=new DOMParser().parseFromString(h,'text/html');
- ['dash','stats','ofc-data','manual'].forEach(id=>{var n=doc.getElementById(id);if(n)document.getElementById(id).innerHTML=n.innerHTML});
+ ['dash','stats','ofc-data','manual','s-team'].forEach(id=>{var n=doc.getElementById(id);if(n)document.getElementById(id).innerHTML=n.innerHTML});
  var m=doc.querySelector('header .meta');if(m)document.querySelector('header .meta').innerHTML=m.innerHTML;
  restore(k);flash()}
 var first=true;

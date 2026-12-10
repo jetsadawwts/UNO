@@ -111,6 +111,8 @@ where
             "unlocked": remaining.is_some(),
             "remaining": remaining.unwrap_or(0),
             "setup": s.vault.secret().is_some(),
+            "codes_left": s.vault.recovery_hashes().len(),
+            "history": s.settings.history(20),
             "auto_lock": s.settings.auto_lock_minutes(),
         })
     })

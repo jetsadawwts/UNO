@@ -11,6 +11,7 @@ mod panes;
 mod project_page;
 mod stats;
 mod server;
+mod settings_view;
 mod views;
 
 pub(crate) use assets::*;
@@ -21,4 +22,5 @@ pub use manual::manual_html;
 pub use panes::{diff_message, render_panes, Panes};
 pub use auth::{Auth, UnlockError};
 pub use server::Server;
+pub use settings_view::settings_view;
 pub use views::{render_page, PageMode};

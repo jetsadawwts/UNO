@@ -8,6 +8,7 @@ fn run(args: &[&str]) -> Output {
         .args(args)
         .env("UNO_REPORT_FAKE_NOW", "2026-01-15 09:30")
         .env("UNO_REPORT_FAKE_SESSIONS", "alpha=1,beta=0")
+        .env("HOME", "/nonexistent")
         .output()
         .unwrap()
 }
@@ -20,7 +21,8 @@ fn fixture() -> PathBuf {
 fn golden_file_output_matches() {
     let out = std::env::temp_dir().join(format!("uno-golden-{}.html", std::process::id()));
     let data = fixture();
-    let o = run(&["--data", data.to_str().unwrap(), "--out", out.to_str().unwrap()]);
+    let uno = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/uno");
+    let o = run(&["--data", data.to_str().unwrap(), "--uno", uno.to_str().unwrap(), "--out", out.to_str().unwrap()]);
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     let got = std::fs::read_to_string(&out).unwrap().replace(data.to_str().unwrap(), "<DATA>")
         .replace(concat!("dashboard v", env!("CARGO_PKG_VERSION")), "dashboard v<VERSION>");

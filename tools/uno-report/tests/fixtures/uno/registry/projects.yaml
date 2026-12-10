@@ -1,0 +1,17 @@
+# Fixture registry for the golden page (read-only).
+projects:
+  - name: alpha
+    owner: JWT
+    tier: internal          # open | internal | sensitive
+    wave: 1
+    autonomy: L1
+    onboarding: done
+    notes: "fixture project"
+
+  - name: beta
+    owner: JWT
+    tier: sensitive
+    wave: 2
+    autonomy: L2
+    onboarding: review
+    notes: ""

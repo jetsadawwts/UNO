@@ -14,7 +14,7 @@ pub struct Panes {
     pub meta: String,
 }
 
-/// Pane ids: `psel` (picker options), `all`, `p0`…, `ofc-data` (Office data), `manual` — the same HTML `render_page` emits.
+/// Pane ids: `psel` (picker options), `all`, `p0`…, `ofc-data` (Office data), `manual`, `s-team` (Settings team table) — the same HTML `render_page` emits.
 pub fn render_panes(d: &app::Dashboard, m: &ManualText, data_label: &str) -> Panes {
     let mut panes = BTreeMap::new();
     panes.insert("psel".to_string(), psel_options(&d.projects));
@@ -25,6 +25,7 @@ pub fn render_panes(d: &app::Dashboard, m: &ManualText, data_label: &str) -> Pan
     panes.insert("stats".to_string(), crate::stats::stats_view(&d.projects));
     panes.insert("ofc-data".to_string(), crate::office(&d.projects.iter().collect::<Vec<_>>()));
     panes.insert("manual".to_string(), manual_html(m));
+    panes.insert("s-team".to_string(), crate::settings_view::team_table(&d.projects));
     Panes { panes, meta: meta_html(d, data_label, None) }
 }
 
@@ -69,13 +70,13 @@ mod tests {
     fn pane_ids_are_psel_all_projects_manual() {
         let p = render_panes(&dash(2, "2026-01-01T00:00"), &man(), "/d");
         let ids: Vec<_> = p.panes.keys().map(String::as_str).collect();
-        assert_eq!(ids, ["all", "manual", "ofc-data", "p0", "p1", "psel", "stats"]);
+        assert_eq!(ids, ["all", "manual", "ofc-data", "p0", "p1", "psel", "s-team", "stats"]);
     }
 
     #[test]
     fn panes_match_page() {
         let d = dash(2, "2026-01-01T00:00");
-        let page = crate::render_page(&d, &man(), "/d", &crate::PageMode::Live, None);
+        let page = crate::render_page(&d, &man(), "/d", &crate::PageMode::Live, None, None);
         let p = render_panes(&d, &man(), "/d");
         for (id, html) in &p.panes {
             assert!(page.contains(html.as_str()), "pane {id} not in page");
@@ -90,7 +91,7 @@ mod tests {
         let p = render_panes(&dash(1, "2026-01-01T00:00"), &man(), "/d");
         let v = json(&diff_message("abc", None, &p));
         assert_eq!(v["sig"], "abc");
-        assert_eq!(v["panes"].as_object().unwrap().len(), 6, "all, p0, psel, stats, ofc-data, manual");
+        assert_eq!(v["panes"].as_object().unwrap().len(), 7, "all, p0, psel, stats, ofc-data, manual, s-team");
         assert!(v["meta"].is_string());
         assert!(v.get("reload").is_none());
     }

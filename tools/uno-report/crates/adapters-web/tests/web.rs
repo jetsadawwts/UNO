@@ -28,7 +28,7 @@ impl Clock for Clk {
 #[test]
 fn file_page_has_no_live_flag_and_watch_note() {
     let d = app::build_dashboard(&Store, &Sess(None), &Clk).unwrap();
-    let page = render_page(&d, &Man.manual(), "/d", &PageMode::File { watch: Some(5) }, None);
+    let page = render_page(&d, &Man.manual(), "/d", &PageMode::File { watch: Some(5) }, None, None);
     assert!(!page.contains("window.UNO_LIVE=true;"));
     assert!(page.contains("regenerated every 5 min"));
 }
@@ -36,7 +36,7 @@ fn file_page_has_no_live_flag_and_watch_note() {
 #[test]
 fn sessions_unknown_panel() {
     let d = app::build_dashboard(&Store, &Sess(None), &Clk).unwrap();
-    let page = render_page(&d, &Man.manual(), "/d", &PageMode::Live, None);
+    let page = render_page(&d, &Man.manual(), "/d", &PageMode::Live, None, None);
     assert!(page.contains("data-sessions=\"?\""));
     assert!(page.contains("? open session(s)"));
 }
@@ -44,7 +44,7 @@ fn sessions_unknown_panel() {
 #[test]
 fn sessions_known_panel() {
     let d: Dashboard = app::build_dashboard(&Store, &Sess(Some(BTreeMap::from([("alpha".into(), 2)]))), &Clk).unwrap();
-    let page = render_page(&d, &Man.manual(), "/d", &PageMode::Live, None);
+    let page = render_page(&d, &Man.manual(), "/d", &PageMode::Live, None, None);
     assert!(page.contains("data-sessions=\"2\""));
 }
 
@@ -79,35 +79,35 @@ fn records_without_full_time_do_not_panic() {
         fn stamp(&self) -> String { String::new() }
     }
     let d = app::build_dashboard(&Odd, &Sess(None), &Clk).unwrap();
-    let page = render_page(&d, &Man.manual(), "/d", &PageMode::Live, None);
+    let page = render_page(&d, &Man.manual(), "/d", &PageMode::Live, None, None);
     assert!(page.contains("alpha"));
 }
 
 #[test]
 fn live_page_has_socket_script() {
     let d = app::build_dashboard(&Store, &Sess(None), &Clk).unwrap();
-    let page = render_page(&d, &Man.manual(), "/d", &PageMode::Live, None);
+    let page = render_page(&d, &Man.manual(), "/d", &PageMode::Live, None, None);
     assert!(page.contains("new WebSocket") && page.contains("/ws"));
     assert!(page.contains("fetch('/version'"), "polling stays as the fallback");
-    let file = render_page(&d, &Man.manual(), "/d", &PageMode::File { watch: None }, None);
+    let file = render_page(&d, &Man.manual(), "/d", &PageMode::File { watch: None }, None, None);
     assert!(!file.contains("new WebSocket"));
 }
 
 #[test]
 fn stats_tab_filter_chips_and_hidden_picker_are_wired() {
     let d = app::build_dashboard(&Store, &Sess(None), &Clk).unwrap();
-    let page = render_page(&d, &Man.manual(), "/d", &PageMode::Live, None);
+    let page = render_page(&d, &Man.manual(), "/d", &PageMode::Live, None, None);
     assert!(page.contains("data-v=\"stats\"") && page.contains("<div id=\"stats\" class=\"view\">"), "Stats tab");
     assert!(!page.contains("class=\"pbar\""), "the old back bar is gone");
     assert!(page.contains("<select id=\"psel\" hidden"), "picker kept for Office and live updates, hidden");
     assert!(page.contains("put('filter',f)") && page.contains("S('filter','*')") && page.contains("function filter("), "filter chips remember their choice");
-    assert!(page.contains("['dash','stats','ofc-data','manual']"), "a full refresh also refills the Stats tab");
+    assert!(page.contains("['dash','stats','ofc-data','manual','s-team']"), "a full refresh also refills the Stats tab");
 }
 
 #[test]
 fn page_script_keeps_choices_and_old_css_is_gone() {
     let d = app::build_dashboard(&Store, &Sess(None), &Clk).unwrap();
-    let page = render_page(&d, &Man.manual(), "/d", &PageMode::Live, None);
+    let page = render_page(&d, &Man.manual(), "/d", &PageMode::Live, None, None);
     assert!(page.contains("function filter(f,save)") && page.contains("if(save)put('filter',f)"), "a fallback never overwrites the saved choice");
     assert!(page.contains("details[data-k]"), "open <details> are remembered by key, not position");
     assert!(page.contains("aria-selected") && page.contains("aria-pressed") && page.contains("ArrowRight"), "tab and toggle state for screen readers and keys");
@@ -115,4 +115,124 @@ fn page_script_keeps_choices_and_old_css_is_gone() {
     assert!(page.contains("'.livecard,.pcard'"), "live lines on cards age like the team panel's");
     assert!(!page.contains(".pbar") && !page.contains("tr.go"), "old back bar and summary-table rules are gone");
     assert!(page.contains("details.more{margin-top:0}"), "a folded list sits right under the rows, without the old 22 px gap");
+}
+
+// ---- Settings tab (Task 7)
+
+fn snap() -> domain::Snapshot {
+    let entry = |name: &str, tier: &str, autonomy: &str| domain::RegistryEntry {
+        name: name.into(), tier: tier.into(), wave: "1".into(), owner: "JWT".into(), autonomy: autonomy.into(),
+        onboarding: "done".into(), notes: "x <b>".into(),
+    };
+    let mut s = domain::Snapshot { registry: vec![entry("alpha", "internal", "L1"), entry("beta", "sensitive", "L2")], ..Default::default() };
+    let pv: BTreeMap<String, String> = [("Run", "npm run dev"), ("Health", "http://localhost:5173/health"), ("Allowed hosts", "localhost, staging.alpha.test"), ("Data", "none")]
+        .into_iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+    s.preview.insert("alpha".into(), pv);
+    s.zones.insert("alpha".into(), (vec![".env*".into(), "infra/prod/**".into()], vec!["src/auth/**".into()]));
+    s
+}
+
+fn settings_page(mode: &PageMode, token: Option<&str>, s: Option<&domain::Snapshot>) -> String {
+    let d = app::build_dashboard(&Store, &Sess(None), &Clk).unwrap();
+    render_page(&d, &Man.manual(), "/d", mode, token, s)
+}
+
+/// The Settings view of a page: from its `<div id="settings"` to the script that follows.
+fn settings_part(page: &str) -> &str {
+    let from = page.find("<div id=\"settings\" class=\"view\">").expect("settings view");
+    let rest = &page[from..];
+    &rest[..rest.find("<script>").unwrap_or(rest.len())]
+}
+
+#[test]
+fn settings_tab_replaces_the_gear_dialog() {
+    let page = settings_page(&PageMode::Live, Some("abc"), Some(&snap()));
+    assert!(!page.contains("<dialog id=\"settings\"") && !page.contains("id=\"gear\""), "the gear dialog is gone");
+    assert!(page.contains("<button data-v=\"settings\">"), "nav button");
+    assert!(page.contains("<div id=\"settings\" class=\"view\">"), "view");
+    let v = settings_part(&page);
+    for sec in ["display", "project", "team", "security"] {
+        assert!(v.contains(&format!("data-sec=\"{sec}\"")), "menu {sec}");
+    }
+    assert!(v.contains("inputmode=\"numeric\"") && v.contains("autocomplete=\"one-time-code\"") && v.contains("maxlength=\"6\""), "one numeric code input");
+    assert!(v.contains("ตรวจแล้วบันทึก") && v.contains("ยกเลิก"), "bottom bar");
+    assert!(v.contains("alpha") && v.contains("beta"), "project chips");
+    assert!(v.contains("x &lt;b&gt;"), "values are escaped");
+}
+
+#[test]
+fn file_mode_settings_are_read_only_and_say_how_to_edit() {
+    let page = settings_page(&PageMode::File { watch: None }, None, Some(&snap()));
+    let v = settings_part(&page);
+    assert!(v.contains("แก้ได้เมื่อเปิดผ่าน uno-report --serve") && v.contains("Editing needs uno-report --serve"));
+    assert!(!v.contains("id=\"s-unlock\""), "no unlock button");
+    assert!(v.contains("data-state=\"readonly\""));
+    for tag in v.split('<').filter(|t| t.starts_with("input") || t.starts_with("select") || t.starts_with("textarea") || t.starts_with("button")) {
+        if tag.contains("data-file=") {
+            assert!(tag.contains(" disabled"), "editable control must be disabled: <{tag}");
+        }
+    }
+    // unreadable store: the page still renders, with a note
+    let none = settings_page(&PageMode::File { watch: None }, None, None);
+    assert!(settings_part(&none).contains("อ่านค่าตั้งค่าไม่ได้"));
+}
+
+#[test]
+fn every_editable_control_names_its_file_and_field() {
+    let page = settings_page(&PageMode::Live, Some("abc"), Some(&snap()));
+    let v = settings_part(&page);
+    let (mut n, mut files) = (0, std::collections::BTreeSet::new());
+    for tag in v.split('<').filter(|t| t.starts_with("input") || t.starts_with("select") || t.starts_with("textarea")) {
+        if !tag.contains("data-file=") { continue }
+        n += 1;
+        assert!(tag.contains("data-project=\"") && tag.contains("data-field=\""), "<{tag}");
+        assert!(tag.contains(" disabled"), "locked until unlocked: <{tag}");
+        files.insert(tag.split("data-file=\"").nth(1).unwrap().split('"').next().unwrap().to_string());
+    }
+    assert!(n >= 8, "{n} controls");
+    assert!(files.contains("registry") && files.contains("preview"), "{files:?}");
+    // groups and lists carry the same three attributes
+    assert!(v.contains("class=\"slv\" data-file=\"registry\" data-project=\"alpha\" data-field=\"autonomy\" data-old=\"L1\""), "autonomy group");
+    assert!(v.contains("data-file=\"zones\" data-project=\"alpha\" data-field=\"forbidden\""), "zones");
+    assert!(v.contains("data-file=\"preview\" data-project=\"alpha\" data-field=\"Allowed hosts\""), "hosts");
+    assert!(v.contains("staging.alpha.test") && v.contains("infra/prod/**") && v.contains("src/auth/**"));
+    assert!(v.contains("projects.yaml") && v.contains("project-profile.md") && v.contains("zones"), "each card shows its file");
+}
+
+#[test]
+fn live_mode_page_carries_a_token_meta_and_file_mode_does_not() {
+    let live = settings_page(&PageMode::Live, Some("ab12"), Some(&snap()));
+    assert!(live.contains("<meta name=\"uno-token\" content=\"ab12\">"));
+    assert!(live.contains("X-UNO-Token") && live.contains("/api/unlock") && live.contains("/api/settings") && live.contains("/api/lock"));
+    assert!(settings_part(&live).contains("id=\"s-unlock\"") && settings_part(&live).contains("data-state=\"locked\""));
+    let file = settings_page(&PageMode::File { watch: None }, None, Some(&snap()));
+    assert!(!file.contains("uno-token\" content"));
+}
+
+#[test]
+fn display_keys_are_the_old_local_storage_keys() {
+    let page = settings_page(&PageMode::File { watch: Some(5) }, None, Some(&snap()));
+    let v = settings_part(&page);
+    for k in ["lang", "theme", "reload", "window", "start", "live", "srv"] {
+        assert!(v.contains(&format!("class=\"seg\" data-key=\"{k}\" data-ls=\"uno-{k}\"")), "{k}");
+    }
+    assert!(v.contains("id=\"s-day\"") && v.contains("id=\"s-night\""), "theme hours");
+    assert!(v.contains("regenerated every 5 min"), "watch note");
+    assert!(page.contains("function put(k,v){try{localStorage.setItem('uno-'+k,v)}catch(e){}}"), "same writer");
+    for dead in ["name=\"s-lang\"", "id=\"s-reset\"\" "] {
+        assert!(!v.contains(dead), "{dead}");
+    }
+    assert!(v.contains("id=\"s-reset\""), "reset to defaults stays");
+}
+
+#[test]
+fn team_table_lists_twelve_members_read_only() {
+    let page = settings_page(&PageMode::Live, Some("abc"), Some(&snap()));
+    let team = page.split("id=\"s-team\"").nth(1).expect("team pane").split("</table>").next().unwrap();
+    for m in ["Alpha", "Beta", "Gamma", "Delta", "Epsilon", "Zeta", "Eta", "Theta", "Iota", "Kappa", "Lambda", "Mu"] {
+        assert!(team.contains(&format!("<td>{m}</td>")), "{m}");
+    }
+    assert_eq!(team.matches("<tr data-member=").count(), 12, "twelve members, not Uno");
+    assert!(!team.contains("<select") && !team.contains("<input"), "read-only this release");
+    assert!(page.contains("แก้ได้ใน v0.5.51") && page.contains("Editable in v0.5.51"));
 }

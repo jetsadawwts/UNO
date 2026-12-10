@@ -431,7 +431,7 @@ pub fn host_allowed(h: &str) -> bool {
 
 /// Entries of an Allowed hosts / Health line, split like the reader (`profile_targets`): notes in
 /// `(...)` or `<...>` dropped, then split on `,` and spaces, backticks trimmed.
-fn host_entries(v: &str) -> Vec<String> {
+pub fn host_entries(v: &str) -> Vec<String> {
     let (mut depth, mut cleaned) = (0i32, String::new());
     for ch in v.chars() {
         match ch {

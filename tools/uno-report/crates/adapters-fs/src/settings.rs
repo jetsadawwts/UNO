@@ -152,6 +152,11 @@ impl SettingsStore for FsSettings {
         }
     }
 
+    fn history(&self, n: usize) -> Vec<serde_json::Value> {
+        let text = fs::read_to_string(self.data.join("settings-history.log")).unwrap_or_default();
+        text.lines().rev().filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok()).take(n).collect()
+    }
+
     fn auto_lock_minutes(&self) -> u32 {
         fs::read_to_string(self.settings_json())
             .ok()

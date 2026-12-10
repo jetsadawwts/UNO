@@ -198,7 +198,7 @@ async fn first_message_has_all_panes() {
     let mut s = ws(l.port, None).await.unwrap();
     let v = next_json(&mut s).await;
     let keys: Vec<_> = v["panes"].as_object().unwrap().keys().cloned().collect();
-    assert_eq!(keys, ["all", "manual", "ofc-data", "p0", "psel", "stats"]);
+    assert_eq!(keys, ["all", "manual", "ofc-data", "p0", "psel", "s-team", "stats"]);
     assert_eq!(v["sig"].as_str().unwrap().len(), 16);
 }
 
@@ -537,6 +537,8 @@ async fn get_settings_works_locked_and_shows_no_secret() {
     let v: serde_json::Value = serde_json::from_str(&body).unwrap();
     assert_eq!((v["unlocked"].clone(), v["setup"].clone(), v["auto_lock"].clone()), (false.into(), true.into(), 10.into()));
     assert_eq!(v["snapshot"]["registry"][0]["name"], "wiki");
+    assert_eq!(v["codes_left"], 1, "how many recovery codes remain, never the codes");
+    assert!(v["history"].is_array());
     assert_eq!(v["revs"]["registry"], l.mem.rev());
     for secret in [TOKEN.to_string(), sha256_hex(b"ABCDE23456"), String::from_utf8_lossy(SECRET).to_string(), "recovery".into()] {
         assert!(!body.contains(&secret), "{secret} leaked: {body}");
