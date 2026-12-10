@@ -67,8 +67,8 @@
 | ไฟล์ | ที่อยู่ | ค่าที่แก้ได้ |
 |---|---|---|
 | ทะเบียน | `<uno>/registry/projects.yaml` (`<uno>` = `--uno DIR`, ค่าเริ่มต้น `~/UNO/uno`) | `tier`, `wave`, `owner`, `autonomy`, `onboarding`, `notes` ของรายการที่ `name` ตรง |
-| Preview | `~/UNO/projects/<name>/.uno/project-profile.md` ส่วน `## Preview` | `Run`, `URL`, `Main pages`, `Allowed hosts`, `Health`, `Data` (+ `Confirmed by` เมื่อเปลี่ยนเป็น fake) |
-| Zones | `~/UNO/projects/<name>/.uno/zones` | บรรทัด path ใน `[forbidden]` และ `[review]` |
+| Preview | `<data>/<name>/project-profile.md` ส่วน `## Preview` (`.uno` ของโครงการเป็น symlink มาที่นี่) | `Run`, `URL`, `Main pages`, `Allowed hosts`, `Health`, `Data` (+ `Confirmed by` เมื่อเปลี่ยนเป็น fake) |
+| Zones | `<data>/<name>/zones` | บรรทัด path ใน `[forbidden]` และ `[review]` |
 | โมเดล | `~/UNO/data/team-models.json` | `{ "<agent id>": "inherit" \| "opus" \| "sonnet" \| "haiku" }` |
 | ตั้งค่า | `~/UNO/data/settings.json` | เวลาล็อกเอง |
 
