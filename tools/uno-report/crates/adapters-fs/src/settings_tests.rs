@@ -216,6 +216,31 @@ fn browser_guard_reads_the_hosts_that_were_saved() {
     assert!(!domain::validate(&[bypass], &snap).is_empty());
 }
 
+#[cfg(unix)]
+#[test]
+fn zones_are_read_the_same_by_the_page_and_the_hook() {
+    let t = Tmp::new();
+    proj(&t);
+    let messy = "# top\n  [ Forbidden ]  \n  .env  \n\t.uno/zones\n\n[review]\n**/auth/**\n[other]\nnot-a-zone\n[FORBIDDEN]\nsecrets/**\n[x\n  # note\n";
+    fs::write(t.0.join("data/wiki/zones"), messy).unwrap();
+    let root = t.0.join("proj");
+    fs::create_dir_all(&root).unwrap();
+    std::os::unix::fs::symlink(t.0.join("data/wiki"), root.join(".uno")).unwrap();
+    let hook = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../plugins/core/hooks");
+    let out = std::process::Command::new("python3")
+        .arg("-c")
+        .arg("import sys, json; sys.path.insert(0, sys.argv[1]); import guard_zones; print(json.dumps(guard_zones.load_zones(sys.argv[2])))")
+        .arg(&hook)
+        .arg(&root)
+        .output()
+        .expect("python3");
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let (f, r) = t.store().snapshot().0.zones["wiki"].clone();
+    assert_eq!(serde_json::json!(f), v["forbidden"]);
+    assert_eq!(serde_json::json!(r), v["review"]);
+}
+
 #[test]
 fn history_is_appended_as_json_lines() {
     let t = Tmp::new();

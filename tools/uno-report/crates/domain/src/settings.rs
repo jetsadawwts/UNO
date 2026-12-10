@@ -315,27 +315,44 @@ pub fn read_preview(text: &str) -> Option<BTreeMap<String, String>> {
 
 // ---------- zones ----------
 
-/// `(header line, one past the last line)` of `[section]`.
-fn zone_range(lines: &[String], section: &str) -> Result<(usize, usize), String> {
+/// The section name of a header line, read like `guard_zones.load_zones`: the stripped line starts
+/// with `[` and ends with `]`; the name inside is trimmed and lowercased (`[ Forbidden ]` is `forbidden`).
+fn zone_header(line: &str) -> Option<String> {
+    let t = line.trim();
+    (t.len() >= 2 && t.starts_with('[') && t.ends_with(']')).then(|| t[1..t.len() - 1].trim().to_lowercase())
+}
+
+/// `(header line, one past the last line)` of every copy of `[section]`, in file order (the hook
+/// merges repeated sections, so edits look at all of them).
+fn zone_ranges(lines: &[String], section: &str) -> Result<Vec<(usize, usize)>, String> {
     if section != "forbidden" && section != "review" {
         return Err(format!("unknown zone section '{section}'"));
     }
-    let head = format!("[{section}]");
-    let h = lines
-        .iter()
-        .position(|l| l.trim() == head)
-        .ok_or_else(|| format!("no {head} section in zones"))?;
-    let end = lines
-        .iter()
-        .enumerate()
-        .skip(h + 1)
-        .find(|(_, l)| l.trim_start().starts_with('['))
-        .map_or(lines.len(), |(i, _)| i);
-    Ok((h, end))
+    let mut out = Vec::new();
+    let mut open: Option<usize> = None;
+    for (i, l) in lines.iter().enumerate() {
+        if let Some(name) = zone_header(l) {
+            if let Some(h) = open.take() {
+                out.push((h, i));
+            }
+            if name == section {
+                open = Some(i);
+            }
+        }
+    }
+    if let Some(h) = open {
+        out.push((h, lines.len()));
+    }
+    if out.is_empty() {
+        return Err(format!("no [{section}] section in zones"));
+    }
+    Ok(out)
 }
 
+/// A path line: not blank and not a `#` comment once stripped.
 fn is_path(l: &str) -> bool {
-    !is_blank(l) && !l.trim_start().starts_with('#')
+    let t = l.trim();
+    !t.is_empty() && !t.starts_with('#')
 }
 
 fn path_problem(p: &str) -> Option<(&'static str, &'static str)> {
@@ -358,37 +375,43 @@ fn path_problem(p: &str) -> Option<(&'static str, &'static str)> {
 
 pub fn edit_zones(text: &str, section: &str, remove: Option<&str>, add: Option<&str>) -> Result<String, String> {
     let (mut lines, eol) = split_lines(text);
-    let (h, end) = zone_range(&lines, section)?;
-    let mut end = end;
+    let ranges = zone_ranges(&lines, section)?;
+    let paths_in = |ranges: &[(usize, usize)]| -> Vec<usize> {
+        ranges.iter().flat_map(|&(h, e)| h + 1..e).collect()
+    };
     if let Some(r) = remove {
+        let r = r.trim();
         if section == "forbidden" && PROTECTED.contains(&r) {
             return Err(format!("'{r}' can never leave [forbidden]"));
         }
-        let i = (h + 1..end)
-            .find(|&i| is_path(&lines[i]) && lines[i] == r)
+        let i = paths_in(&ranges)
+            .into_iter()
+            .find(|&i| is_path(&lines[i]) && lines[i].trim() == r)
             .ok_or_else(|| format!("'{r}' is not in [{section}]"))?;
         lines.remove(i);
-        end -= 1;
     }
     if let Some(a) = add {
         if let Some((en, _)) = path_problem(a) {
             return Err(en.to_string());
         }
-        if (h + 1..end).any(|i| is_path(&lines[i]) && lines[i] == a) {
+        let ranges = zone_ranges(&lines, section)?;
+        if paths_in(&ranges).into_iter().any(|i| is_path(&lines[i]) && lines[i].trim() == a) {
             return Err(format!("'{a}' is already in [{section}]"));
         }
+        let (h, end) = *ranges.last().expect("zone_ranges is never empty");
         let at = (h + 1..end).rev().find(|&i| is_path(&lines[i])).unwrap_or(h);
         lines.insert(at + 1, a.to_string());
     }
     Ok(lines.join(eol))
 }
 
-/// `(forbidden, review)` paths.
+/// `(forbidden, review)` paths, read like `guard_zones.load_zones`: stripped lines, repeated
+/// sections merged, comments and other sections left out.
 pub fn read_zones(text: &str) -> (Vec<String>, Vec<String>) {
     let (lines, _) = split_lines(text);
     let paths = |s: &str| -> Vec<String> {
-        zone_range(&lines, s)
-            .map(|(h, e)| lines[h + 1..e].iter().filter(|l| is_path(l)).cloned().collect())
+        zone_ranges(&lines, s)
+            .map(|rs| rs.iter().flat_map(|&(h, e)| lines[h + 1..e].iter()).filter(|l| is_path(l)).map(|l| l.trim().to_string()).collect())
             .unwrap_or_default()
     };
     (paths("forbidden"), paths("review"))
@@ -598,7 +621,7 @@ fn check_zone(i: usize, c: &Change, zones: &mut (Vec<String>, Vec<String>)) -> O
             None
         }
         (false, true) => {
-            if forbidden && PROTECTED.contains(&c.old.as_str()) {
+            if forbidden && PROTECTED.contains(&c.old.trim()) {
                 return Some(err(
                     i,
                     format!("'{}' can never leave [forbidden].", c.old),
@@ -784,6 +807,46 @@ mod tests {
         assert!(edit_zones(t, "other", None, Some("x")).is_err());
         let real = edit_zones(REAL_ZONES, "forbidden", Some(".uno/zones"), None);
         assert!(real.is_err());
+    }
+
+    /// Read like guard_zones.load_zones: lines stripped, headers trimmed and lowercased,
+    /// repeated sections merged, unknown sections skipped (M3).
+    const MESSY_ZONES: &str = "# top\n  [ Forbidden ]  \n  .env  \n\t.uno/zones\n\n[review]\n**/auth/**\n[other]\nnot-a-zone\n[FORBIDDEN]\nsecrets/**\n[x\n  # note\n";
+
+    #[test]
+    fn zones_are_read_like_the_hook() {
+        let (f, r) = read_zones(MESSY_ZONES);
+        assert_eq!(f, [".env", ".uno/zones", "secrets/**", "[x"]);
+        assert_eq!(r, ["**/auth/**"]);
+    }
+
+    #[test]
+    fn zones_edits_find_lines_in_any_copy_of_the_section() {
+        let out = edit_zones(MESSY_ZONES, "forbidden", Some("secrets/**"), None).unwrap();
+        assert_eq!(read_zones(&out).0, [".env", ".uno/zones", "[x"]);
+        let out = edit_zones(MESSY_ZONES, "forbidden", Some(".env"), None).unwrap();
+        assert!(!out.contains(".env"), "the indented line is removed: {out}");
+        assert!(edit_zones(MESSY_ZONES, "forbidden", None, Some("secrets/**")).is_err(), "already in the second copy");
+        assert!(edit_zones(MESSY_ZONES, "forbidden", Some(".uno/zones"), None).is_err(), "protected, even indented");
+        assert!(edit_zones(MESSY_ZONES, "forbidden", Some(" .uno/zones "), None).is_err());
+        let out = edit_zones(MESSY_ZONES, "review", None, Some("a/**")).unwrap();
+        assert_eq!(read_zones(&out).1, ["**/auth/**", "a/**"]);
+        let out = edit_zones(MESSY_ZONES, "forbidden", None, Some("b/**")).unwrap();
+        assert!(read_zones(&out).0.contains(&"b/**".to_string()), "{out}");
+    }
+
+    #[test]
+    fn protected_lines_compare_trimmed_text() {
+        let mut s = snap();
+        s.zones.insert("internal-wiki".into(), read_zones(MESSY_ZONES));
+        let z = |old: &str| ch(SettingFile::Zones, "internal-wiki", "forbidden", old, "", Some(old));
+        assert!(!validate(&[z(" .uno/zones ")], &s).is_empty());
+        assert!(!validate(&[z(".uno/zones\t")], &s).is_empty());
+        assert!(validate(&[z("secrets/**")], &s).is_empty());
+        // even a list that kept the spaces never lets a protected line go
+        s.zones.insert("internal-wiki".into(), (vec![" .uno/zones".into(), ".uno/audit.log\t".into()], vec![]));
+        assert!(!validate(&[z(" .uno/zones")], &s).is_empty());
+        assert!(!validate(&[z(".uno/audit.log\t")], &s).is_empty());
     }
 
     fn snap() -> Snapshot {
