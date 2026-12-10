@@ -1,5 +1,7 @@
 //! HTML views, charts, assets and the local live server.
+mod api;
 mod assets;
+mod auth;
 mod charts;
 mod home;
 mod html;
@@ -17,5 +19,6 @@ pub(crate) use html::*;
 pub(crate) use office::*;
 pub use manual::manual_html;
 pub use panes::{diff_message, render_panes, Panes};
+pub use auth::{Auth, UnlockError};
 pub use server::Server;
 pub use views::{render_page, PageMode};

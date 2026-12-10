@@ -35,6 +35,7 @@ dependencies = [
  "axum",
  "domain",
  "futures-util",
+ "getrandom 0.2.17",
  "pulldown-cmark",
  "serde_json",
  "tokio",

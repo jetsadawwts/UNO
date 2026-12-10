@@ -1,11 +1,13 @@
 //! The live server over real sockets: HTTP rules and the pane-diff WebSocket.
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use adapters_web::Server;
 use app::ports::*;
-use domain::{AuditRecord, Task};
+use domain::totp::{code_at, sha256_hex};
+use domain::{AuditRecord, Snapshot, Task};
 use futures_util::{SinkExt, StreamExt};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
@@ -33,17 +35,72 @@ impl SessionProbe for Sess { fn open_sessions(&self) -> Option<BTreeMap<String, 
 struct Clk;
 impl Clock for Clk { fn now(&self) -> String { "2026-01-15 09:30".into() } }
 
-struct Live { port: u16, store: Store, tx: watch::Sender<String> }
+const SECRET: &[u8] = b"12345678901234567890";
+const T0: u64 = 1_700_000_000;
+const TOKEN: &str = "tok0123456789abcdef";
+const REG: &str = "projects:\n  - name: wiki\n    tier: internal\n    wave: 1\n    autonomy: L1\n    notes: \"\"\n";
+
+/// In-memory settings files, shared with the test so it can look at what was written.
+#[derive(Clone, Default)]
+struct Mem(Arc<Mutex<MemInner>>);
+#[derive(Default)]
+struct MemInner { reg: String, writes: usize, logs: Vec<serde_json::Value>, lock: u32 }
+impl Mem {
+    fn new() -> Self { let m = Mem::default(); m.0.lock().unwrap().reg = REG.into(); m.0.lock().unwrap().lock = 10; m }
+    fn rev(&self) -> String { sha256_hex(self.0.lock().unwrap().reg.as_bytes()) }
+}
+impl SettingsStore for Mem {
+    fn snapshot(&self) -> (Snapshot, BTreeMap<String, String>) {
+        let s = Snapshot { registry: domain::read_registry(&self.0.lock().unwrap().reg), ..Default::default() };
+        (s, BTreeMap::from([("registry".to_string(), self.rev())]))
+    }
+    fn write(&self, file: &FileRef, old_rev: &str, text: String) -> Result<(), WriteError> {
+        if *file != FileRef::Registry || old_rev != self.rev() { return Err(WriteError::Stale); }
+        let mut g = self.0.lock().unwrap();
+        g.reg = text;
+        g.writes += 1;
+        Ok(())
+    }
+    fn read(&self, file: &FileRef) -> Option<String> { (*file == FileRef::Registry).then(|| self.0.lock().unwrap().reg.clone()) }
+    fn log(&self, line: serde_json::Value) { self.0.lock().unwrap().logs.push(line); }
+    fn auto_lock_minutes(&self) -> u32 { self.0.lock().unwrap().lock }
+    fn set_auto_lock_minutes(&self, m: u32) -> Result<(), String> { self.0.lock().unwrap().lock = m; Ok(()) }
+}
+
+#[derive(Clone)]
+struct Vault(Arc<Mutex<VaultInner>>);
+type VaultInner = (Option<Vec<u8>>, Vec<String>);
+impl AuthVault for Vault {
+    fn secret(&self) -> Option<Vec<u8>> { self.0.lock().unwrap().0.clone() }
+    fn recovery_hashes(&self) -> Vec<String> { self.0.lock().unwrap().1.clone() }
+    fn burn_recovery(&self, hash: &str) -> Result<(), String> {
+        let mut g = self.0.lock().unwrap();
+        let before = g.1.len();
+        g.1.retain(|h| h != hash);
+        if g.1.len() == before { Err("not found".into()) } else { Ok(()) }
+    }
+}
+
+fn fixed() -> u64 { T0 }
+
+struct Live { port: u16, store: Store, tx: watch::Sender<String>, mem: Mem }
 
 async fn start() -> Live {
+    start_with(fixed, true).await
+}
+
+async fn start_with(unix_now: fn() -> u64, set_up: bool) -> Live {
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let store = Store(Arc::new(Mutex::new((1, "2026-01-01T00:00".into()))));
     let (tx, rx) = watch::channel("s0".to_string());
     fn stamp() -> String { "m".into() }
-    let s = Server { port, store: store.clone(), manual: Man, sessions: Sess, clock: Clk, data_label: "/d".into(), manual_stamp: stamp as fn() -> String, changes: rx };
+    let mem = Mem::new();
+    let vault = Vault(Arc::new(Mutex::new((set_up.then(|| SECRET.to_vec()), vec![sha256_hex(b"ABCDE23456")]))));
+    let s = Server { port, store: store.clone(), manual: Man, sessions: Sess, clock: Clk, data_label: "/d".into(), manual_stamp: stamp as fn() -> String, changes: rx,
+        settings: mem.clone(), vault, token: TOKEN.into(), who: "JWT".into(), unix_now };
     tokio::spawn(async move { axum::serve(listener, s.router()).await.unwrap() });
-    Live { port, store, tx }
+    Live { port, store, tx, mem }
 }
 
 /// Raw HTTP/1.1 request; returns (status code, head, body).
@@ -204,8 +261,279 @@ async fn root_500_on_store_error() {
     let port = listener.local_addr().unwrap().port();
     let (_tx, rx) = watch::channel(String::new());
     fn stamp() -> String { String::new() }
-    let s = Server { port, store: Bad, manual: Man, sessions: Sess, clock: Clk, data_label: String::new(), manual_stamp: stamp as fn() -> String, changes: rx };
+    let s = Server { port, store: Bad, manual: Man, sessions: Sess, clock: Clk, data_label: String::new(), manual_stamp: stamp as fn() -> String, changes: rx,
+        settings: Mem::new(), vault: Vault(Arc::new(Mutex::new((None, vec![])))), token: TOKEN.into(), who: "JWT".into(), unix_now: fixed };
     tokio::spawn(async move { axum::serve(listener, s.router()).await.unwrap() });
     let (code, _, body) = http(port, "GET", "/", &format!("localhost:{port}")).await;
     assert_eq!((code, body.as_str()), (500, "cannot read /x: gone"));
+}
+
+// ---------- /api ----------
+
+/// Raw request with extra headers and a body; returns (status, head, body).
+async fn raw(port: u16, method: &str, path: &str, headers: &[(&str, String)], body: &str) -> (u16, String, String) {
+    let mut c = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+    let mut req = format!("{method} {path} HTTP/1.1\r\nHost: localhost:{port}\r\nConnection: close\r\nContent-Length: {}\r\n", body.len());
+    for (k, v) in headers {
+        req.push_str(&format!("{k}: {v}\r\n"));
+    }
+    req.push_str("\r\n");
+    let _ = c.write_all(req.as_bytes()).await;
+    let _ = c.write_all(body.as_bytes()).await;
+    let mut buf = Vec::new();
+    let _ = c.read_to_end(&mut buf).await;
+    let text = String::from_utf8_lossy(&buf).to_string();
+    let (head, body) = text.split_once("\r\n\r\n").unwrap_or((&text, ""));
+    (head[9..12].parse().unwrap(), head.to_string(), body.to_string())
+}
+
+/// POST with the Origin, token and content type a real page sends.
+async fn post(l: &Live, path: &str, cookie: Option<&str>, body: &str) -> (u16, String, serde_json::Value) {
+    let mut h = vec![("Origin", format!("http://localhost:{}", l.port)), ("X-UNO-Token", TOKEN.into()), ("Content-Type", "application/json".into())];
+    if let Some(c) = cookie {
+        h.push(("Cookie", format!("uno_s={c}")));
+    }
+    let (code, head, b) = raw(l.port, "POST", path, &h, body).await;
+    (code, head, serde_json::from_str(&b).unwrap_or(serde_json::Value::Null))
+}
+
+async fn unlock_code(l: &Live, code: &str) -> (u16, String, serde_json::Value) {
+    post(l, "/api/unlock", None, &format!(r#"{{"code":"{code}"}}"#)).await
+}
+
+fn cookie_of(head: &str) -> String {
+    let line = head.lines().find(|x| x.to_lowercase().starts_with("set-cookie:")).expect("no Set-Cookie");
+    line.split_once(':').unwrap().1.trim().strip_prefix("uno_s=").unwrap().split(';').next().unwrap().to_string()
+}
+
+async fn unlocked(l: &Live) -> String {
+    let (code, head, _) = unlock_code(l, &code_at(SECRET, T0)).await;
+    assert_eq!(code, 200);
+    cookie_of(&head)
+}
+
+fn save_body(l: &Live, changes: &str) -> String {
+    format!(r#"{{"changes":{changes},"revs":{{"registry":"{}"}}}}"#, l.mem.rev())
+}
+const WAVE2: &str = r#"[{"file":"registry","project":"wiki","field":"wave","old":"1","new":"2"}]"#;
+
+#[tokio::test]
+async fn post_without_origin_token_or_json_is_403() {
+    let l = start().await;
+    let origin = ("Origin", format!("http://localhost:{}", l.port));
+    let tok = ("X-UNO-Token", TOKEN.to_string());
+    let json = ("Content-Type", "application/json".to_string());
+    let body = r#"{"code":"000000"}"#;
+    let cases: Vec<Vec<(&str, String)>> = vec![
+        vec![tok.clone(), json.clone()],
+        vec![origin.clone(), json.clone()],
+        vec![origin.clone(), ("X-UNO-Token", "wrong".into()), json.clone()],
+        vec![origin.clone(), tok.clone()],
+        vec![origin.clone(), tok.clone(), ("Content-Type", "text/plain".into())],
+    ];
+    for (i, h) in cases.iter().enumerate() {
+        assert_eq!(raw(l.port, "POST", "/api/unlock", h, body).await.0, 403, "case {i}");
+        assert_eq!(raw(l.port, "POST", "/api/lock", h, "").await.0, 403, "lock case {i}");
+        assert_eq!(raw(l.port, "POST", "/api/settings", h, body).await.0, 403, "settings case {i}");
+    }
+    assert!(l.mem.0.lock().unwrap().logs.is_empty(), "a refused request must not even reach the code check");
+    assert_eq!(unlock_code(&l, &code_at(SECRET, T0)).await.0, 200, "no failure was counted either");
+}
+
+#[tokio::test]
+async fn post_with_foreign_origin_is_403() {
+    let l = start().await;
+    for o in ["https://evil.example", &format!("http://localhost:{}.evil.example", l.port), &format!("http://localhost:{}/", l.port), "null", &format!("https://localhost:{}", l.port)] {
+        let h = [("Origin", o.to_string()), ("X-UNO-Token", TOKEN.into()), ("Content-Type", "application/json".into())];
+        assert_eq!(raw(l.port, "POST", "/api/unlock", &h, &format!(r#"{{"code":"{}"}}"#, code_at(SECRET, T0))).await.0, 403, "{o}");
+    }
+    let h = [("Origin", format!("http://127.0.0.1:{}", l.port)), ("X-UNO-Token", TOKEN.into()), ("Content-Type", "application/json; charset=utf-8".into())];
+    assert_eq!(raw(l.port, "POST", "/api/unlock", &h, &format!(r#"{{"code":"{}"}}"#, code_at(SECRET, T0))).await.0, 200);
+}
+
+#[tokio::test]
+async fn settings_without_cookie_is_403_and_after_lock_too() {
+    let l = start().await;
+    assert_eq!(post(&l, "/api/settings", None, &save_body(&l, WAVE2)).await.0, 403);
+    assert_eq!(post(&l, "/api/settings", Some(&"0".repeat(64)), &save_body(&l, WAVE2)).await.0, 403);
+    let c = unlocked(&l).await;
+    let (code, head, _) = post(&l, "/api/lock", Some(&c), "").await;
+    assert_eq!(code, 204);
+    let h = head.to_lowercase();
+    assert!(h.contains("set-cookie: uno_s=;") && h.contains("max-age=0"), "{head}");
+    assert_eq!(post(&l, "/api/settings", Some(&c), &save_body(&l, WAVE2)).await.0, 403);
+    assert_eq!(l.mem.0.lock().unwrap().writes, 0);
+}
+
+#[tokio::test]
+async fn unlock_sets_a_strict_cookie_and_saves() {
+    let l = start().await;
+    let (code, head, body) = unlock_code(&l, &code_at(SECRET, T0)).await;
+    assert_eq!((code, body["remaining"].as_u64()), (200, Some(600)));
+    let c = cookie_of(&head);
+    assert_eq!(c.len(), 64);
+    assert!(head.contains("HttpOnly; SameSite=Strict; Path=/; Max-Age=600"), "{head}");
+    let (code, _, b) = post(&l, "/api/settings", Some(&c), &save_body(&l, WAVE2)).await;
+    assert_eq!((code, b["saved"].as_u64()), (200, Some(1)), "{b}");
+    assert!(l.mem.0.lock().unwrap().reg.contains("wave: 2"));
+    let logs = l.mem.0.lock().unwrap().logs.clone();
+    assert_eq!(logs[0]["kind"], "unlock-ok");
+    assert!(!logs.iter().any(|x| x.to_string().contains(&code_at(SECRET, T0))), "a code is never logged");
+    // auto_lock alone, and an unknown value
+    let (code, _, _) = post(&l, "/api/settings", Some(&c), r#"{"changes":[],"revs":{},"auto_lock":30}"#).await;
+    assert_eq!((code, l.mem.0.lock().unwrap().lock), (200, 30));
+    let (code, _, _) = post(&l, "/api/settings", Some(&c), r#"{"changes":[],"revs":{},"auto_lock":7}"#).await;
+    assert_eq!((code, l.mem.0.lock().unwrap().lock), (422, 30));
+    assert_eq!(post(&l, "/api/settings", Some(&c), "{not json").await.0, 400);
+}
+
+static CLOCK_A: AtomicU64 = AtomicU64::new(T0);
+fn clock_a() -> u64 { CLOCK_A.load(Ordering::SeqCst) }
+
+#[tokio::test]
+async fn cookie_expires_after_auto_lock() {
+    let l = start_with(clock_a, true).await;
+    let c = unlocked(&l).await;
+    CLOCK_A.store(T0 + 599, Ordering::SeqCst);
+    let (code, _, _) = post(&l, "/api/settings", Some(&c), &save_body(&l, WAVE2)).await;
+    assert_eq!(code, 200, "still inside 10 minutes");
+    // no sliding: the save above did not extend it
+    CLOCK_A.store(T0 + 600, Ordering::SeqCst);
+    let (code, _, _) = post(&l, "/api/settings", Some(&c), &save_body(&l, r#"[{"file":"registry","project":"wiki","field":"wave","old":"2","new":"3"}]"#)).await;
+    assert_eq!(code, 403);
+    let (_, _, g) = (0, 0, get_json(&l, "/api/settings", Some(&c)).await);
+    assert_eq!(g["unlocked"], false);
+    CLOCK_A.store(T0, Ordering::SeqCst);
+}
+
+async fn get_json(l: &Live, path: &str, cookie: Option<&str>) -> serde_json::Value {
+    let h: Vec<(&str, String)> = cookie.map(|c| vec![("Cookie", format!("uno_s={c}"))]).unwrap_or_default();
+    serde_json::from_str(&raw(l.port, "GET", path, &h, "").await.2).unwrap()
+}
+
+#[tokio::test]
+async fn unlock_accepts_current_and_previous_step_once() {
+    let l = start().await;
+    let prev = code_at(SECRET, T0 - 30);
+    let cur = code_at(SECRET, T0);
+    let old = code_at(SECRET, T0 - 60);
+    assert_eq!(unlock_code(&l, &old).await.0, 401, "two steps back is too old");
+    assert_eq!(unlock_code(&l, &prev).await.0, 200);
+    assert_eq!(unlock_code(&l, &prev).await.0, 401, "never twice");
+    assert_eq!(unlock_code(&l, &cur).await.0, 200);
+    assert_eq!(unlock_code(&l, &cur).await.0, 401, "never twice");
+    assert_eq!(unlock_code(&l, &prev).await.0, 401, "an older step after a newer one stays refused");
+    let kinds: Vec<String> = l.mem.0.lock().unwrap().logs.iter().map(|x| x["kind"].as_str().unwrap().to_string()).collect();
+    assert_eq!(kinds, ["unlock-fail", "unlock-ok", "unlock-fail", "unlock-ok", "unlock-fail", "unlock-fail"]);
+    assert!(l.mem.0.lock().unwrap().logs.iter().all(|x| x.as_object().unwrap().len() == 2), "time and kind only");
+}
+
+#[tokio::test]
+async fn recovery_code_works_once() {
+    let l = start().await;
+    assert_eq!(unlock_code(&l, " abcde23456 ").await.0, 200, "trimmed, case-insensitive");
+    assert_eq!(unlock_code(&l, "ABCDE23456").await.0, 401);
+    assert_eq!(unlock_code(&l, "ZZZZZ99999").await.0, 401);
+}
+
+static CLOCK_B: AtomicU64 = AtomicU64::new(T0);
+fn clock_b() -> u64 { CLOCK_B.load(Ordering::SeqCst) }
+
+#[tokio::test]
+async fn five_wrong_codes_pause_five_minutes() {
+    let l = start_with(clock_b, true).await;
+    for left in [4, 3, 2, 1, 0] {
+        let (code, _, b) = unlock_code(&l, "000000").await;
+        assert_eq!((code, b["left"].as_u64()), (401, Some(left)));
+    }
+    let (code, _, b) = unlock_code(&l, &code_at(SECRET, T0)).await;
+    assert_eq!((code, b["secs"].as_u64()), (429, Some(300)), "even the right code waits");
+    CLOCK_B.store(T0 + 299, Ordering::SeqCst);
+    assert_eq!(unlock_code(&l, &code_at(SECRET, T0 + 299)).await.0, 429);
+    CLOCK_B.store(T0 + 300, Ordering::SeqCst);
+    assert_eq!(unlock_code(&l, &code_at(SECRET, T0 + 300)).await.0, 200);
+    let paused_logs = l.mem.0.lock().unwrap().logs.len();
+    assert_eq!(paused_logs, 6, "5 failures and 1 success; paused answers are not logged");
+    CLOCK_B.store(T0, Ordering::SeqCst);
+}
+
+#[tokio::test]
+async fn a_success_resets_the_failure_count() {
+    let l = start().await;
+    for _ in 0..4 {
+        unlock_code(&l, "000000").await;
+    }
+    assert_eq!(unlock_code(&l, &code_at(SECRET, T0)).await.0, 200);
+    let (code, _, b) = unlock_code(&l, "000000").await;
+    assert_eq!((code, b["left"].as_u64()), (401, Some(4)));
+}
+
+#[tokio::test]
+async fn unlock_before_setup_is_409() {
+    let l = start_with(fixed, false).await;
+    let (code, _, b) = unlock_code(&l, "123456").await;
+    assert_eq!((code, b["error"].as_str()), (409, Some("not-set-up")));
+    assert_eq!(get_json(&l, "/api/settings", None).await["setup"], false);
+}
+
+#[tokio::test]
+async fn stale_rev_answers_409() {
+    let l = start().await;
+    let c = unlocked(&l).await;
+    let body = format!(r#"{{"changes":{WAVE2},"revs":{{"registry":"deadbeef"}}}}"#);
+    let (code, _, b) = post(&l, "/api/settings", Some(&c), &body).await;
+    assert_eq!((code, b["stale"].as_str()), (409, Some("registry")));
+    assert_eq!(l.mem.0.lock().unwrap().writes, 0);
+}
+
+#[tokio::test]
+async fn invalid_change_answers_422_with_index() {
+    let l = start().await;
+    let c = unlocked(&l).await;
+    let two = r#"[{"file":"registry","project":"wiki","field":"wave","old":"1","new":"2"},{"file":"registry","project":"wiki","field":"tier","old":"internal","new":"bogus"}]"#;
+    let (code, _, b) = post(&l, "/api/settings", Some(&c), &save_body(&l, two)).await;
+    assert_eq!(code, 422, "{b}");
+    assert_eq!(b["errors"][0]["index"], 1);
+    assert!(b["errors"][0]["en"].is_string() && b["errors"][0]["th"].is_string());
+    assert_eq!(l.mem.0.lock().unwrap().writes, 0, "all or nothing");
+    assert!(l.mem.0.lock().unwrap().reg.contains("wave: 1"));
+}
+
+#[tokio::test]
+async fn body_over_64kb_is_413() {
+    let l = start().await;
+    let c = unlocked(&l).await;
+    let big = format!(r#"{{"changes":[],"revs":{{}},"pad":"{}"}}"#, "x".repeat(70_000));
+    assert_eq!(post(&l, "/api/settings", Some(&c), &big).await.0, 413);
+    assert_eq!(post(&l, "/api/unlock", None, &big).await.0, 413);
+    assert_eq!(l.mem.0.lock().unwrap().writes, 0);
+}
+
+#[tokio::test]
+async fn get_settings_works_locked_and_shows_no_secret() {
+    let l = start().await;
+    let (code, head, body) = http(l.port, "GET", "/api/settings", &format!("localhost:{}", l.port)).await;
+    assert_eq!(code, 200);
+    assert!(head.to_lowercase().contains("cache-control: no-store"));
+    let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!((v["unlocked"].clone(), v["setup"].clone(), v["auto_lock"].clone()), (false.into(), true.into(), 10.into()));
+    assert_eq!(v["snapshot"]["registry"][0]["name"], "wiki");
+    assert_eq!(v["revs"]["registry"], l.mem.rev());
+    for secret in [TOKEN.to_string(), sha256_hex(b"ABCDE23456"), String::from_utf8_lossy(SECRET).to_string(), "recovery".into()] {
+        assert!(!body.contains(&secret), "{secret} leaked: {body}");
+    }
+    assert_eq!(http(l.port, "GET", "/api/settings", "evil.example").await.0, 403);
+    let c = unlocked(&l).await;
+    let v = get_json(&l, "/api/settings", Some(&c)).await;
+    assert_eq!((v["unlocked"].clone(), v["remaining"].clone()), (true.into(), 600.into()));
+}
+
+#[tokio::test]
+async fn a_save_refreshes_open_sockets() {
+    let l = start().await;
+    let mut s = ws(l.port, None).await.unwrap();
+    next_json(&mut s).await;
+    let c = unlocked(&l).await;
+    assert_eq!(post(&l, "/api/settings", Some(&c), &save_body(&l, WAVE2)).await.0, 200);
+    assert!(next_json(&mut s).await["panes"].is_object());
 }

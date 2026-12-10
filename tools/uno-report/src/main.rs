@@ -19,7 +19,7 @@ use std::time::Duration;
 use clap::Parser;
 
 use adapters_file::write_atomic;
-use adapters_fs::{check_targets, manual_stamp, read_checks, write_checks, AuditSessions, FsChangeFeed, FsManual, FsStore};
+use adapters_fs::{check_targets, FsSettings, manual_stamp, read_checks, write_checks, AuditSessions, FsChangeFeed, FsManual, FsStore};
 use adapters_os::{reachable, utc_now, OsVault, SystemClock};
 use adapters_web::{render_page, PageMode, Server};
 use app::ports::{ChangeFeed, Clock, ManualSource, SessionProbe};
@@ -54,7 +54,7 @@ impl SessionProbe for LocalSessions {
 fn build(data: &Path, out: &Path, manual_path: &Path, watch: Option<u64>) -> Result<usize, String> {
     let d = app::build_dashboard(&FsStore { root: data.to_path_buf() }, &LocalSessions(data.to_path_buf()), &LocalClock)?;
     let m = FsManual { en_path: manual_path.to_path_buf() }.manual();
-    write_atomic(out, &render_page(&d, &m, &data.display().to_string(), &PageMode::File { watch }))?;
+    write_atomic(out, &render_page(&d, &m, &data.display().to_string(), &PageMode::File { watch }, None))?;
     Ok(d.projects.len())
 }
 
@@ -192,12 +192,21 @@ fn known_args(args: impl Iterator<Item = String>) -> Vec<String> {
     out
 }
 
+/// `git config user.name`, or `owner`.
+fn git_user() -> String {
+    Command::new("git").args(["config", "user.name"]).output().ok()
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).filter(|n| !n.is_empty()).unwrap_or_else(|| "owner".into())
+}
+
+fn unix_now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
 /// Terminal-only pairing (see `adapters_os::setup_auth`).
 fn run_setup_auth(data: &Path) -> Result<(), String> {
     use std::io::IsTerminal;
-    let account = Command::new("git").args(["config", "user.name"]).output().ok()
-        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).filter(|n| !n.is_empty()).unwrap_or_else(|| "owner".into());
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let account = git_user();
+    let now = unix_now();
     let tty = std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
     adapters_os::setup_auth(tty, &mut std::io::stdin().lock(), &mut std::io::stdout(), &OsVault { data: data.to_path_buf() }, now, &account, &adapters_os::random_bytes)
 }
@@ -232,6 +241,14 @@ fn main() {
         if !cli.no_server_checks {
             spawn_server_checks(data.clone());
         }
+        let uno = cli.uno.unwrap_or_else(|| PathBuf::from(format!("{home}/UNO/uno")));
+        let token = match adapters_os::random_bytes(32) {
+            Ok(b) => b.iter().map(|x| format!("{x:02x}")).collect::<String>(),
+            Err(e) => {
+                eprintln!("uno-report: {e}");
+                std::process::exit(1);
+            }
+        };
         let server = Server {
             port,
             store: FsStore { root: data.clone() },
@@ -241,6 +258,11 @@ fn main() {
             data_label: data.display().to_string(),
             manual_stamp: move || manual_stamp(&stamp_path),
             changes,
+            settings: FsSettings { data: data.clone(), uno },
+            vault: OsVault { data: data.clone() },
+            token,
+            who: git_user(),
+            unix_now,
         };
         let rt = tokio::runtime::Runtime::new().expect("tokio runtime");
         rt.block_on(server.run(cli.open));

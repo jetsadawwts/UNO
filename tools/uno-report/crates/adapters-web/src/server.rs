@@ -10,13 +10,14 @@ use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE, HOST, ORIGIN, REFERRER_POL
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum::Router;
 use tokio::sync::watch;
 
-use app::ports::{Clock, ManualSource, ProjectStore, SessionProbe};
+use app::ports::{AuthVault, Clock, ManualSource, ProjectStore, SessionProbe, SettingsStore};
 
-use crate::{diff_message, render_page, render_panes, PageMode, Panes};
+use crate::auth::Auth;
+use crate::{api, diff_message, render_page, render_panes, PageMode, Panes};
 
 /// Most WebSocket connections open at once; the next one gets 503.
 const MAX_SOCKETS: usize = 8;
@@ -24,7 +25,7 @@ const PING_EVERY: Duration = Duration::from_secs(20);
 
 /// Binds 127.0.0.1 only. Every route refuses a Host header that is not this machine (so another
 /// site cannot read the data through DNS rebinding); `/ws` also refuses a foreign Origin.
-pub struct Server<S, M, P, C, F> {
+pub struct Server<S, M, P, C, F, T, V> {
     pub port: u16,
     pub store: S,
     pub manual: M,
@@ -36,11 +37,24 @@ pub struct Server<S, M, P, C, F> {
     pub manual_stamp: F,
     /// Latest signature from the watcher; every change makes each socket send its pane diff.
     pub changes: watch::Receiver<String>,
+    /// Settings files (read for `GET /api/settings`, written by `POST /api/settings`).
+    pub settings: T,
+    /// Authenticator secret and recovery codes.
+    pub vault: V,
+    /// Per-run page token (`X-UNO-Token` on every POST); only the live page carries it.
+    pub token: String,
+    /// Name written into history and `Confirmed by` lines (git user.name, read once at start).
+    pub who: String,
+    /// Unix seconds; a seam so tests can move time.
+    pub unix_now: fn() -> u64,
 }
 
-struct Shared<S, M, P, C, F> {
-    server: Server<S, M, P, C, F>,
+pub(crate) struct Shared<S, M, P, C, F, T, V> {
+    pub(crate) server: Server<S, M, P, C, F, T, V>,
     sockets: AtomicUsize,
+    pub(crate) auth: Auth,
+    /// Bumped after a save so every open socket refreshes.
+    pub(crate) bump: watch::Sender<u64>,
 }
 
 /// Frees a socket slot when the connection task ends, however it ends.
@@ -51,28 +65,36 @@ impl Drop for Slot<'_> {
     }
 }
 
-fn plain(code: StatusCode, body: &'static str) -> Response {
+pub(crate) fn plain(code: StatusCode, body: &'static str) -> Response {
     (code, [(CONTENT_TYPE, "text/plain")], body).into_response()
 }
 
-impl<S, M, P, C, F> Server<S, M, P, C, F>
+impl<S, M, P, C, F, T, V> Server<S, M, P, C, F, T, V>
 where
     S: ProjectStore + Send + Sync + 'static,
     M: ManualSource + Send + Sync + 'static,
     P: SessionProbe + Send + Sync + 'static,
     C: Clock + Send + Sync + 'static,
     F: Fn() -> String + Send + Sync + 'static,
+    T: SettingsStore + Send + Sync + 'static,
+    V: AuthVault + Send + Sync + 'static,
 {
     /// The routes and checks, without a listener (tests serve it on their own port).
     pub fn router(self) -> Router {
         let port = self.port;
-        let shared = Arc::new(Shared { server: self, sockets: AtomicUsize::new(0) });
+        let auth = Auth::new(self.unix_now);
+        let (bump, _) = watch::channel(0u64);
+        let shared = Arc::new(Shared { server: self, sockets: AtomicUsize::new(0), auth, bump });
         Router::new()
-            .route("/", get(page::<S, M, P, C, F>))
-            .route("/version", get(version::<S, M, P, C, F>))
-            .route("/ws", get(socket::<S, M, P, C, F>))
+            .route("/api/settings", get(api::get_settings::<S, M, P, C, F, T, V>).post(api::post_settings::<S, M, P, C, F, T, V>))
+            .route("/api/unlock", post(api::unlock::<S, M, P, C, F, T, V>))
+            .route("/api/lock", post(api::lock::<S, M, P, C, F, T, V>))
+            .layer(axum::extract::DefaultBodyLimit::max(api::MAX_BODY))
+            .route("/", get(page::<S, M, P, C, F, T, V>))
+            .route("/version", get(version::<S, M, P, C, F, T, V>))
+            .route("/ws", get(socket::<S, M, P, C, F, T, V>))
             .fallback(|| async { plain(StatusCode::NOT_FOUND, "not found") })
-            .method_not_allowed_fallback(|| async { plain(StatusCode::METHOD_NOT_ALLOWED, "GET only") })
+            .method_not_allowed_fallback(|| async { plain(StatusCode::METHOD_NOT_ALLOWED, "method not allowed") })
             .with_state(shared)
             .layer(middleware::from_fn(move |req: Request, next: Next| host_check(port, req, next)))
     }
@@ -111,20 +133,22 @@ async fn host_check(port: u16, req: Request, next: Next) -> Response {
     res
 }
 
-type St<S, M, P, C, F> = State<Arc<Shared<S, M, P, C, F>>>;
+type St<S, M, P, C, F, T, V> = State<Arc<Shared<S, M, P, C, F, T, V>>>;
 
-async fn page<S, M, P, C, F>(State(sh): St<S, M, P, C, F>) -> Response
+async fn page<S, M, P, C, F, T, V>(State(sh): St<S, M, P, C, F, T, V>) -> Response
 where
     S: ProjectStore + Send + Sync + 'static,
     M: ManualSource + Send + Sync + 'static,
     P: SessionProbe + Send + Sync + 'static,
     C: Clock + Send + Sync + 'static,
     F: Fn() -> String + Send + Sync + 'static,
+    T: SettingsStore + Send + Sync + 'static,
+    V: AuthVault + Send + Sync + 'static,
 {
     let r = tokio::task::spawn_blocking(move || {
         let s = &sh.server;
         app::build_dashboard(&s.store, &s.sessions, &s.clock)
-            .map(|d| render_page(&d, &s.manual.manual(), &s.data_label, &PageMode::Live))
+            .map(|d| render_page(&d, &s.manual.manual(), &s.data_label, &PageMode::Live, Some(&s.token)))
     })
     .await;
     match r {
@@ -134,13 +158,15 @@ where
     }
 }
 
-async fn version<S, M, P, C, F>(State(sh): St<S, M, P, C, F>) -> Response
+async fn version<S, M, P, C, F, T, V>(State(sh): St<S, M, P, C, F, T, V>) -> Response
 where
     S: ProjectStore + Send + Sync + 'static,
     M: ManualSource + Send + Sync + 'static,
     P: SessionProbe + Send + Sync + 'static,
     C: Clock + Send + Sync + 'static,
     F: Fn() -> String + Send + Sync + 'static,
+    T: SettingsStore + Send + Sync + 'static,
+    V: AuthVault + Send + Sync + 'static,
 {
     let sig = tokio::task::spawn_blocking(move || {
         let s = &sh.server;
@@ -151,13 +177,15 @@ where
     ([(CONTENT_TYPE, "text/plain")], sig).into_response()
 }
 
-async fn socket<S, M, P, C, F>(State(sh): St<S, M, P, C, F>, headers: HeaderMap, up: WebSocketUpgrade) -> Response
+async fn socket<S, M, P, C, F, T, V>(State(sh): St<S, M, P, C, F, T, V>, headers: HeaderMap, up: WebSocketUpgrade) -> Response
 where
     S: ProjectStore + Send + Sync + 'static,
     M: ManualSource + Send + Sync + 'static,
     P: SessionProbe + Send + Sync + 'static,
     C: Clock + Send + Sync + 'static,
     F: Fn() -> String + Send + Sync + 'static,
+    T: SettingsStore + Send + Sync + 'static,
+    V: AuthVault + Send + Sync + 'static,
 {
     let port = sh.server.port;
     if let Some(o) = headers.get(ORIGIN) {
@@ -179,13 +207,15 @@ where
 }
 
 /// Render the panes and the current signature off the async threads.
-async fn snapshot<S, M, P, C, F>(sh: &Arc<Shared<S, M, P, C, F>>) -> Option<(String, Panes)>
+async fn snapshot<S, M, P, C, F, T, V>(sh: &Arc<Shared<S, M, P, C, F, T, V>>) -> Option<(String, Panes)>
 where
     S: ProjectStore + Send + Sync + 'static,
     M: ManualSource + Send + Sync + 'static,
     P: SessionProbe + Send + Sync + 'static,
     C: Clock + Send + Sync + 'static,
     F: Fn() -> String + Send + Sync + 'static,
+    T: SettingsStore + Send + Sync + 'static,
+    V: AuthVault + Send + Sync + 'static,
 {
     let sh = sh.clone();
     tokio::task::spawn_blocking(move || {
@@ -201,15 +231,18 @@ where
 
 /// One socket: full panes on connect, then only the panes that changed. Client messages are
 /// read (so pings and closes work) and otherwise dropped.
-async fn live<S, M, P, C, F>(mut ws: WebSocket, sh: Arc<Shared<S, M, P, C, F>>)
+async fn live<S, M, P, C, F, T, V>(mut ws: WebSocket, sh: Arc<Shared<S, M, P, C, F, T, V>>)
 where
     S: ProjectStore + Send + Sync + 'static,
     M: ManualSource + Send + Sync + 'static,
     P: SessionProbe + Send + Sync + 'static,
     C: Clock + Send + Sync + 'static,
     F: Fn() -> String + Send + Sync + 'static,
+    T: SettingsStore + Send + Sync + 'static,
+    V: AuthVault + Send + Sync + 'static,
 {
     let mut changes = sh.server.changes.clone();
+    let mut bumped = sh.bump.subscribe();
     let mut last: Option<Panes> = None;
     let mut ping = tokio::time::interval(PING_EVERY);
     ping.tick().await;
@@ -227,6 +260,12 @@ where
         }
         tokio::select! {
             r = changes.changed() => {
+                if r.is_err() {
+                    return;
+                }
+                send_now = true;
+            }
+            r = bumped.changed() => {
                 if r.is_err() {
                     return;
                 }

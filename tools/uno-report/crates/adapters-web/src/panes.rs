@@ -75,7 +75,7 @@ mod tests {
     #[test]
     fn panes_match_page() {
         let d = dash(2, "2026-01-01T00:00");
-        let page = crate::render_page(&d, &man(), "/d", &crate::PageMode::Live);
+        let page = crate::render_page(&d, &man(), "/d", &crate::PageMode::Live, None);
         let p = render_panes(&d, &man(), "/d");
         for (id, html) in &p.panes {
             assert!(page.contains(html.as_str()), "pane {id} not in page");

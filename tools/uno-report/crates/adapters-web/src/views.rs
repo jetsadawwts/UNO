@@ -337,8 +337,9 @@ pub enum PageMode {
     Live,
 }
 
-/// The whole page: header, dashboard, office, manual and settings.
-pub fn render_page(d: &app::Dashboard, m: &app::ports::ManualText, data_label: &str, mode: &PageMode) -> String {
+/// The whole page: header, dashboard, office, manual and settings. `token` (live mode only) goes
+/// into `<meta name="uno-token">`, the page's proof for POST requests.
+pub fn render_page(d: &app::Dashboard, m: &app::ports::ManualText, data_label: &str, mode: &PageMode, token: Option<&str>) -> String {
     let watch = match mode { PageMode::File { watch } => *watch, PageMode::Live => None };
     let header = format!(
         "<header><h1>{}UNO <span class=\"ver\">dashboard v{VERSION}</span></h1><nav><button class=\"on\" data-v=\"dash\">{}{}</button><button data-v=\"stats\">{}{}</button><button data-v=\"office\">{}{}</button><button data-v=\"manual\">{}{}</button></nav>\
@@ -355,10 +356,14 @@ pub fn render_page(d: &app::Dashboard, m: &app::ports::ManualText, data_label: &
         meta_html(d, data_label, watch));
     let page = format!(
         "<!DOCTYPE html><html lang=\"en\" data-lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\
-         <title>UNO — Dashboard and Manual</title><script>{}{HEAD_JS}</script><style>{CSS}</style>{}</head><body>{header}\
+         <title>UNO — Dashboard and Manual</title><script>{}{HEAD_JS}</script><style>{CSS}</style>{}{}</head><body>{header}\
          <main><div id=\"dash\" class=\"view on\">{}</div><div id=\"stats\" class=\"view\">{}</div><div id=\"office\" class=\"view\">{}</div><div id=\"manual\" class=\"view\">{}</div></main>{}<script>{JS}</script>{}</body></html>",
         if matches!(mode, PageMode::Live) { "window.UNO_LIVE=true;" } else { "" },
         office_style(),
+        match (mode, token) {
+            (PageMode::Live, Some(t)) => format!("<meta name=\"uno-token\" content=\"{}\">", t.replace(|c: char| !c.is_ascii_alphanumeric(), "")),
+            _ => String::new(),
+        },
         dashboard(&d.projects, d.sessions_known), crate::stats::stats_view(&d.projects), office_page(&d.projects.iter().collect::<Vec<_>>()), manual_html(m), settings_dialog(watch),
         if matches!(mode, PageMode::Live) { format!("<script>{LIVE_JS}</script>") } else { String::new() });
     page
