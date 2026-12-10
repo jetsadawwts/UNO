@@ -199,7 +199,7 @@ fn run_setup_auth(data: &Path) -> Result<(), String> {
         .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).filter(|n| !n.is_empty()).unwrap_or_else(|| "owner".into());
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
     let tty = std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
-    adapters_os::setup_auth(tty, &mut std::io::stdin().lock(), &mut std::io::stdout(), &OsVault { data: data.to_path_buf() }, now, &account)
+    adapters_os::setup_auth(tty, &mut std::io::stdin().lock(), &mut std::io::stdout(), &OsVault { data: data.to_path_buf() }, now, &account, &adapters_os::random_bytes)
 }
 
 fn main() {

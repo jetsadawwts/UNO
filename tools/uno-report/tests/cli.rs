@@ -99,6 +99,9 @@ fn setup_auth_refuses_without_a_terminal() {
     c.stdin.take().unwrap().write_all(b"000000\n").unwrap();
     let r = c.wait_with_output().unwrap();
     assert!(!r.status.success());
+    let all = format!("{}{}", String::from_utf8_lossy(&r.stdout), String::from_utf8_lossy(&r.stderr));
+    assert!(all.contains("Terminal"), "{all}");
+    assert!(!String::from_utf8_lossy(&r.stdout).contains("Secret"));
     assert!(!d.join(".auth/totp").exists());
     assert!(!d.join(".auth/recovery").exists());
     let _ = std::fs::remove_dir_all(&d);

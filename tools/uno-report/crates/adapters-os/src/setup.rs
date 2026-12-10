@@ -4,7 +4,7 @@ use std::io::{BufRead, Write};
 use app::ports::AuthVault;
 use domain::totp::{base32, code_at, otpauth_uri, sha256_hex};
 
-use crate::vault::{qr_unicode, random_bytes};
+use crate::vault::qr_unicode;
 use crate::OsVault;
 
 const RECOVERY_ALPHABET: &[u8] = b"ABCDEFGHJKMNPQRSTUVWXYZ23456789";
@@ -24,8 +24,8 @@ fn ask(input: &mut dyn BufRead, out: &mut dyn Write, prompt: &str) -> Result<Str
     Ok(line.trim().to_string())
 }
 
-/// The whole flow. `is_tty` must be true for both stdin and stdout; `now` is unix seconds.
-pub fn setup_auth(is_tty: bool, input: &mut dyn BufRead, out: &mut dyn Write, vault: &OsVault, now: u64, account: &str) -> Result<(), String> {
+/// The whole flow. `random` is the byte source (the OS in production). `is_tty` must be true for both stdin and stdout; `now` is unix seconds.
+pub fn setup_auth(is_tty: bool, input: &mut dyn BufRead, out: &mut dyn Write, vault: &OsVault, now: u64, account: &str, random: &dyn Fn(usize) -> Result<Vec<u8>, String>) -> Result<(), String> {
     if !is_tty {
         return Err("--setup-auth must be run by you in a Terminal (stdin and stdout must be a terminal); nothing was changed.".into());
     }
@@ -37,7 +37,7 @@ pub fn setup_auth(is_tty: bool, input: &mut dyn BufRead, out: &mut dyn Write, va
             return Err("that code does not match the current pairing; nothing was changed.".into());
         }
     }
-    let secret = random_bytes(20)?;
+    let secret = random(20)?;
     let uri = otpauth_uri(&secret, account);
     writeln!(out, "Scan this QR code with Google Authenticator (or add the key by hand):\n\n{}\n", qr_unicode(&uri)?).map_err(io)?;
     writeln!(out, "{uri}\nSecret: {}\n", base32(&secret)).map_err(io)?;
@@ -46,7 +46,7 @@ pub fn setup_auth(is_tty: bool, input: &mut dyn BufRead, out: &mut dyn Write, va
         return Err("that code does not match; nothing was stored. Run --setup-auth again.".into());
     }
     let codes: Vec<String> = (0..10).map(|_| {
-        random_bytes(10).map(|b| b.iter().map(|x| RECOVERY_ALPHABET[*x as usize % RECOVERY_ALPHABET.len()] as char).collect())
+        random(10).map(|b| b.iter().map(|x| RECOVERY_ALPHABET[*x as usize % RECOVERY_ALPHABET.len()] as char).collect())
     }).collect::<Result<_, _>>()?;
     let hashes: Vec<String> = codes.iter().map(|c| sha256_hex(c.as_bytes())).collect();
     vault.store_secret(&secret)?;
@@ -78,15 +78,28 @@ mod tests {
         OsVault { data: d }
     }
     const NOW: u64 = 1_800_000_000;
+    /// Deterministic byte source: every call returns different bytes; call 1 is the secret.
+    fn fixed() -> impl Fn(usize) -> Result<Vec<u8>, String> {
+        seeded(0)
+    }
+    fn seeded(seed: usize) -> impl Fn(usize) -> Result<Vec<u8>, String> {
+        let c = std::cell::Cell::new(0usize);
+        move |n| {
+            let k = c.get();
+            c.set(k + 1);
+            Ok((0..n).map(|i| ((k + 1) * (i + 3) * 41 + (k + seed * 977) * (k + 7) * 53 + i * i * 29 + seed * 211 + 5) as u8).collect())
+        }
+    }
     fn run(v: &OsVault, tty: bool, input: &str, now: u64) -> (Result<(), String>, String) {
+        run_with(v, tty, input, now, &fixed())
+    }
+    fn run_with(v: &OsVault, tty: bool, input: &str, now: u64, random: &dyn Fn(usize) -> Result<Vec<u8>, String>) -> (Result<(), String>, String) {
         let mut out = Vec::new();
-        let r = setup_auth(tty, &mut Cursor::new(input.as_bytes().to_vec()), &mut out, v, now, "owner");
+        let r = setup_auth(tty, &mut Cursor::new(input.as_bytes().to_vec()), &mut out, v, now, "owner", random);
         (r, String::from_utf8_lossy(&out).to_string())
     }
-    /// Pair with a code computed from the printed secret.
+    /// Seed the vault with a known pairing and one recovery code (`ABCDE23456`).
     fn pair(v: &OsVault) -> Vec<u8> {
-        // The secret is random: run the flow with a reader that answers after seeing it is impossible,
-        // so seed the vault directly instead.
         let s = b"12345678901234567890".to_vec();
         v.store_secret(&s).unwrap();
         v.store_recovery(&[sha256_hex(b"ABCDE23456")]).unwrap();
@@ -139,5 +152,51 @@ mod tests {
         assert!(r.unwrap_err().contains("nothing was stored"));
         assert!(out.contains("Secret:"));
         assert!(v.recovery_hashes().is_empty(), "the used recovery code is burned");
+    }
+
+    fn recovery_codes(out: &str) -> Vec<String> {
+        out.lines().filter(|l| l.starts_with("  ") && l.trim().len() == 10).map(|l| l.trim().to_string()).collect()
+    }
+
+    #[test]
+    fn first_pairing_stores_secret_and_ten_hashes() {
+        let v = tmp("success");
+        let secret = fixed()(20).unwrap();
+        let (r, out) = run(&v, true, &format!("{}\n", code_at(&secret, NOW)), NOW);
+        r.unwrap();
+        assert_eq!(v.secret().unwrap(), secret);
+        let codes = recovery_codes(&out);
+        assert_eq!(codes.len(), 10, "{out}");
+        let mut hashes: Vec<String> = codes.iter().map(|c| sha256_hex(c.as_bytes())).collect();
+        assert_eq!(v.recovery_hashes(), hashes);
+        hashes.sort();
+        hashes.dedup();
+        assert_eq!(hashes.len(), 10, "codes are distinct");
+        assert!(codes.iter().all(|c| c.bytes().all(|b| RECOVERY_ALPHABET.contains(&b))));
+    }
+
+    #[test]
+    fn printed_recovery_code_passes_the_gate_and_repair_replaces_everything() {
+        let v = tmp("rotate");
+        let secret = fixed()(20).unwrap();
+        let (r, out) = run(&v, true, &format!("{}\n", code_at(&secret, NOW)), NOW);
+        r.unwrap();
+        let old_hashes = v.recovery_hashes();
+        let used = recovery_codes(&out)[3].clone();
+        // New pairing from a different random source (different seed).
+        let probe = seeded(1);
+        let new_secret = probe(20).unwrap();
+        let r2 = seeded(1);
+        assert_ne!(new_secret, secret);
+        // Typed in lowercase: the gate uppercases before hashing.
+        let input = format!("{}\n{}\n", used.to_lowercase(), code_at(&new_secret, NOW));
+        let (r, out2) = run_with(&v, true, &input, NOW, &r2);
+        r.unwrap();
+        assert_eq!(v.secret().unwrap(), new_secret);
+        let new_hashes = v.recovery_hashes();
+        assert_eq!(new_hashes.len(), 10);
+        assert!(new_hashes.iter().all(|h| !old_hashes.contains(h)), "no old hash survives a re-pair");
+        assert!(!new_hashes.contains(&sha256_hex(used.as_bytes())));
+        assert_eq!(recovery_codes(&out2).len(), 10);
     }
 }
