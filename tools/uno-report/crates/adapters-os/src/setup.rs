@@ -38,6 +38,7 @@ pub fn setup_auth(is_tty: bool, input: &mut dyn BufRead, out: &mut dyn Write, va
         return Err("an earlier pairing is still here (recovery codes or the unlock state) but its secret is missing, so a new pairing cannot be checked against it; nothing was changed. \
                     If you removed it on purpose, delete by hand the Keychain items \"uno-report\" and the folder ~/UNO/data/.auth (macOS; elsewhere only the folder), then run --setup-auth again.".into());
     }
+    let first = old.is_none();
     if let Some(old) = old {
         let typed = ask(input, out, "Enter a current code from the app, or a recovery code: ")?;
         let hash = sha256_hex(typed.to_uppercase().as_bytes());
@@ -60,9 +61,14 @@ pub fn setup_auth(is_tty: bool, input: &mut dyn BufRead, out: &mut dyn Write, va
     let hashes: Vec<String> = codes.iter().map(|c| sha256_hex(c.as_bytes())).collect();
     // a fresh state signed with the new secret first, so the first unlock is not paused
     crate::FileAuthState { path: vault.state_path() }.update(&mut |st| *st = PauseState::fresh(&secret))?;
-    vault.store_secret(&secret)?;
-    if let Err(e) = vault.store_recovery(&hashes) {
-        let _ = vault.store_recovery(&[]);
+    let stored = vault.store_secret(&secret).and_then(|_| vault.store_recovery(&hashes));
+    if let Err(e) = stored {
+        if first {
+            // leave nothing that looks like a pairing, so --setup-auth can simply run again
+            vault.forget_pairing();
+        } else {
+            let _ = vault.store_recovery(&[]);
+        }
         return Err(e);
     }
     writeln!(out, "\nRecovery codes (shown once; keep them somewhere safe, each works one time):").map_err(io)?;
@@ -146,6 +152,32 @@ mod tests {
         assert!(r.unwrap_err().contains("by hand"));
         assert!(!out.contains("Secret:"));
         assert!(v.secret().is_none());
+    }
+
+    #[test]
+    fn a_failed_first_pairing_leaves_no_marker_and_can_be_retried() {
+        let v = tmp("failed-first");
+        // `totp` is a folder, so storing the secret fails after the state was written
+        std::fs::create_dir_all(v.dir().join("totp")).unwrap();
+        let secret = fixed()(20).unwrap();
+        let (r, _) = run(&v, true, &format!("{}\n", code_at(&secret, NOW)), NOW);
+        assert!(r.is_err());
+        assert!(!v.has_pairing_marker(), "no state or recovery file is left behind");
+        std::fs::remove_dir(v.dir().join("totp")).unwrap();
+        let (r, _) = run(&v, true, &format!("{}\n", code_at(&secret, NOW)), NOW);
+        r.unwrap();
+        assert_eq!(v.secret().unwrap(), secret);
+    }
+
+    #[test]
+    fn a_failed_recovery_store_on_first_pairing_removes_the_secret_too() {
+        let v = tmp("failed-recovery");
+        std::fs::create_dir_all(v.dir().join("recovery")).unwrap();
+        let secret = fixed()(20).unwrap();
+        let (r, _) = run(&v, true, &format!("{}\n", code_at(&secret, NOW)), NOW);
+        assert!(r.is_err());
+        assert!(v.secret().is_none(), "no secret without recovery codes");
+        assert!(!v.state_path().exists());
     }
 
     #[test]

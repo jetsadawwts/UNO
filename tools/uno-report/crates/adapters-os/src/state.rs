@@ -62,8 +62,10 @@ impl AuthStateStore for FileAuthState {
             .map_err(|e| format!("cannot open {shown}: {e}"))?;
         lock_exclusive(file.as_raw_fd()).map_err(|e| format!("cannot lock {shown}: {e}"))?;
         file.set_permissions(fs::Permissions::from_mode(0o600)).map_err(|e| format!("cannot protect {shown}: {e}"))?;
-        let mut text = String::new();
-        file.read_to_string(&mut text).map_err(|e| format!("cannot read {shown}: {e}"))?;
+        let mut bytes = Vec::new();
+        file.read_to_end(&mut bytes).map_err(|e| format!("cannot read {shown}: {e}"))?;
+        // bytes that are not text read like junk: an unsigned state (the 24 h pause applies)
+        let text = String::from_utf8(bytes).unwrap_or_default();
         let before = parse(&text);
         let mut st = before.clone();
         f(&mut st);

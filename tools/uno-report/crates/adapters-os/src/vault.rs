@@ -117,6 +117,19 @@ impl OsVault {
         self.write_private("recovery", text.as_bytes())
     }
 
+    /// Remove everything a pairing leaves (secret, recovery hashes, state). Only for a first
+    /// pairing that failed half-way; errors are ignored (the parts may not exist).
+    pub fn forget_pairing(&self) {
+        #[cfg(target_os = "macos")]
+        if self.keychain {
+            keychain::delete(keychain::TOTP);
+            keychain::delete(keychain::RECOVERY);
+        }
+        for name in ["totp", "recovery", "state.json"] {
+            let _ = fs::remove_file(self.dir.join(name));
+        }
+    }
+
     /// True when something of an earlier pairing is still here (recovery hashes or the pause
     /// state), whether or not the secret itself is.
     pub fn has_pairing_marker(&self) -> bool {
@@ -211,6 +224,11 @@ mod keychain {
     }
     pub fn get(account: &str) -> Option<String> {
         keyring::Entry::new(SERVICE, account).ok()?.get_password().ok()
+    }
+    pub fn delete(account: &str) {
+        if let Ok(e) = keyring::Entry::new(SERVICE, account) {
+            let _ = e.delete_credential();
+        }
     }
 }
 

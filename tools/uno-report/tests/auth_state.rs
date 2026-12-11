@@ -175,3 +175,16 @@ fn setup_writes_a_signed_state_so_the_first_unlock_works() {
     let a = Auth::with_state(fixed, Arc::new(FileAuthState { path: v.state_path() }));
     assert!(a.unlock(&v, &code_at(&secret, T0), 10).is_ok(), "the first unlock after pairing is not paused");
 }
+
+#[test]
+fn a_state_that_is_not_text_is_treated_as_unsigned() {
+    let t = tmp("bytes");
+    std::fs::create_dir_all(t.0.join(".auth")).unwrap();
+    std::fs::write(t.0.join(".auth/state.json"), [0xffu8, 0xfe]).unwrap();
+    let v = vault();
+    let a = Auth::with_state(fixed, state(&t));
+    assert_eq!(a.unlock(&v, &code_at(SECRET, T0), 10), Err(UnlockError::Paused { secs: DAY }));
+    assert!(a.unlock(&v, RECOVERY, 10).is_ok(), "a recovery code still gets in");
+    let saved = std::fs::read_to_string(t.0.join(".auth/state.json")).unwrap();
+    assert!(saved.contains("\"mac\""), "{saved}");
+}
