@@ -568,9 +568,10 @@ $('s-uform').onsubmit=async function(e){e.preventDefault();var code=$('s-code').
  go.disabled=false;var j=r.j||{};
  if(r.s===200){$('s-udlg').close();await load();return}
  $('s-code').value='';$('s-code').focus();
- if(r.s===401)uerr(j.left>0?B('Wrong or expired code · '+j.left+' more '+(j.left>1?'tries':'try')+' before a 5-minute pause','รหัสไม่ถูกต้องหรือหมดเวลาแล้ว · ลองได้อีก '+j.left+' ครั้ง ก่อนพัก 5 นาที')
-  :B('Wrong or expired code · unlocking is paused for a while','รหัสไม่ถูกต้องหรือหมดเวลาแล้ว · พักการปลดล็อกสักครู่'));
- else if(r.s===429)uerr(B('Too many wrong codes · try again in '+fmt(j.secs||0),'ใส่รหัสผิดหลายครั้ง · ลองใหม่ได้ใน '+fmt(j.secs||0)));
+ if(r.s===401)uerr(j.left>0?B('Wrong or expired code · '+j.left+' more '+(j.left>1?'tries':'try')+' before a pause (5 min the first time, doubling each time up to 24 h)','รหัสไม่ถูกต้องหรือหมดเวลาแล้ว · ลองได้อีก '+j.left+' ครั้ง ก่อนพัก (ครั้งแรก 5 นาที แล้วเพิ่มเป็นสองเท่าทุกครั้ง สูงสุด 24 ชั่วโมง)')
+  :B('Wrong or expired code · unlocking is paused · a recovery code still works','รหัสไม่ถูกต้องหรือหมดเวลาแล้ว · พักการปลดล็อก · รหัสสำรองยังใช้ได้'));
+ else if(r.s===429)uerr(B('Too many wrong codes · try again in '+fmt(j.secs||0)+' · a recovery code still works now','ใส่รหัสผิดหลายครั้ง · ลองใหม่ได้ใน '+fmt(j.secs||0)+' · ตอนนี้ใช้รหัสสำรองได้'));
+ else if(r.s===403&&j.error==='not-default-folders')uerr(B('Editing works only when --data and --uno are the default folders (~/UNO/data, ~/UNO/uno).','แก้ค่าได้เฉพาะเมื่อ --data และ --uno เป็นโฟลเดอร์ปกติ (~/UNO/data, ~/UNO/uno)'));
  else if(r.s===409)uerr(B('Not paired yet. Run uno-report --setup-auth in a Terminal.','ยังไม่ได้ผูกแอป · รัน uno-report --setup-auth ใน Terminal'));
  else if(r.s===403)uerr(B('This page is out of date. Reload it and try again.','หน้านี้เก่าไปแล้ว · โหลดหน้าใหม่แล้วลองอีกครั้ง'));
  else uerr(B('Cannot unlock now (HTTP '+r.s+').','ปลดล็อกไม่ได้ในตอนนี้ (HTTP '+r.s+')'))};

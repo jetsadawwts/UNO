@@ -224,8 +224,8 @@ fn security_section(editable: bool) -> String {
         t("For when the phone is away · each works once", "ใช้ตอนมือถือไม่อยู่ ใช้ได้รหัสละครั้ง"),
         t("Lock again after unlocking", "ล็อกเองหลังปลดล็อก"),
         t("To pair a new phone or issue a new set of recovery codes, run", "ผูกมือถือใหม่หรือออกรหัสสำรองชุดใหม่: รัน"),
-        t("in a Terminal on this machine (the page cannot do it, so nobody can pair their own device through a browser). 5 wrong codes pause unlocking for 5 minutes.",
-          "ใน Terminal เครื่องนี้ (หน้าเว็บทำไม่ได้ เพื่อไม่ให้ใครผูกเครื่องตัวเองผ่าน browser) · ใส่ผิด 5 ครั้งพัก 5 นาที"),
+        t("in a Terminal on this machine (the page cannot do it, so nobody can pair their own device through a browser). 5 wrong codes pause unlocking: 5 minutes the first time, and the pause doubles each time, up to 24 h. Recovery codes still work during a pause.",
+          "ใน Terminal เครื่องนี้ (หน้าเว็บทำไม่ได้ เพื่อไม่ให้ใครผูกเครื่องตัวเองผ่าน browser) · ใส่ผิด 5 ครั้งพักการปลดล็อก ครั้งแรก 5 นาที แล้วเพิ่มเป็นสองเท่าทุกครั้ง สูงสุด 24 ชั่วโมง · ระหว่างพัก รหัสสำรองยังใช้ได้"),
         t("Edit history", "ประวัติการแก้"))
 }
 

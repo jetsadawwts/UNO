@@ -236,3 +236,14 @@ fn team_table_lists_twelve_members_read_only() {
     assert!(!team.contains("<select") && !team.contains("<input"), "read-only this release");
     assert!(page.contains("แก้ได้ใน v0.5.51") && page.contains("Editable in v0.5.51"));
 }
+
+#[test]
+fn pause_copy_says_it_doubles_and_recovery_codes_still_work() {
+    let page = settings_page(&PageMode::Live, Some("abc"), Some(&snap()));
+    let view = settings_part(&page);
+    assert!(view.contains("doubles each time") && view.contains("up to 24 h"), "English pause rule");
+    assert!(view.contains("Recovery codes still work during a pause"));
+    assert!(view.contains("เพิ่มเป็นสองเท่า") && view.contains("รหัสสำรองยังใช้ได้"), "Thai pause rule");
+    assert!(!view.contains("pause unlocking for 5 minutes."), "the flat 5-minute claim is gone");
+    assert!(!page.contains("before a 5-minute pause"), "the unlock dialog script no longer says 5 minutes flat");
+}
