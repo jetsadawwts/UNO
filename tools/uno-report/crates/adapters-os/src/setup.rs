@@ -3,7 +3,7 @@
 //! pairing, and a vault that lost only its secret is refused until the owner clears it by hand.
 use std::io::{BufRead, Write};
 
-use app::ports::AuthVault;
+use app::ports::{AuthStateStore, AuthVault, PauseState};
 use domain::totp::{base32, code_at, otpauth_uri, sha256_hex};
 
 use crate::vault::qr_unicode;
@@ -36,7 +36,7 @@ pub fn setup_auth(is_tty: bool, input: &mut dyn BufRead, out: &mut dyn Write, va
         // The secret is gone but the rest of a pairing is still here: someone removed only the
         // secret. Re-pairing would skip the old-pairing gate, so the owner clears it by hand.
         return Err("an earlier pairing is still here (recovery codes or the unlock state) but its secret is missing, so a new pairing cannot be checked against it; nothing was changed. \
-                    If you removed it on purpose, delete the Keychain items \"uno-report\" (macOS) or the folder ~/UNO/data/.auth by hand, then run --setup-auth again.".into());
+                    If you removed it on purpose, delete by hand the Keychain items \"uno-report\" and the folder ~/UNO/data/.auth (macOS; elsewhere only the folder), then run --setup-auth again.".into());
     }
     if let Some(old) = old {
         let typed = ask(input, out, "Enter a current code from the app, or a recovery code: ")?;
@@ -58,6 +58,8 @@ pub fn setup_auth(is_tty: bool, input: &mut dyn BufRead, out: &mut dyn Write, va
         random(10).map(|b| b.iter().map(|x| RECOVERY_ALPHABET[*x as usize % RECOVERY_ALPHABET.len()] as char).collect())
     }).collect::<Result<_, _>>()?;
     let hashes: Vec<String> = codes.iter().map(|c| sha256_hex(c.as_bytes())).collect();
+    // a fresh state signed with the new secret first, so the first unlock is not paused
+    crate::FileAuthState { path: vault.state_path() }.update(&mut |st| *st = PauseState::fresh(&secret))?;
     vault.store_secret(&secret)?;
     if let Err(e) = vault.store_recovery(&hashes) {
         let _ = vault.store_recovery(&[]);
@@ -129,6 +131,7 @@ mod tests {
         let (r, out) = run(&v, true, "000000\n", NOW);
         let e = r.unwrap_err();
         assert!(e.contains("uno-report") && e.contains("~/UNO/data/.auth") && e.contains("by hand"), "{e}");
+        assert!(e.contains("\"uno-report\" and the folder ~/UNO/data/.auth"), "on macOS both must go: {e}");
         assert!(!out.contains("Secret:"), "no new secret may be shown: {out}");
         assert!(v.secret().is_none());
         assert_eq!(v.recovery_hashes().len(), 1, "nothing was changed");

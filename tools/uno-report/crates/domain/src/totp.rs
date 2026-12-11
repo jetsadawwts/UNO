@@ -57,6 +57,13 @@ pub fn otpauth_uri(secret: &[u8], account: &str) -> String {
     )
 }
 
+/// HMAC-SHA256 of `msg` under `key`.
+pub fn hmac_sha256(key: &[u8], msg: &[u8]) -> Vec<u8> {
+    let mut mac = Hmac::<Sha256>::new_from_slice(key).expect("hmac accepts any key length");
+    mac.update(msg);
+    mac.finalize().into_bytes().to_vec()
+}
+
 /// Lowercase hex SHA-256.
 pub fn sha256_hex(b: &[u8]) -> String {
     Sha256::digest(b).iter().map(|x| format!("{x:02x}")).collect()
@@ -66,6 +73,12 @@ pub fn sha256_hex(b: &[u8]) -> String {
 mod tests {
     use super::*;
     const S: &[u8] = b"12345678901234567890";
+
+    #[test]
+    fn hmac_sha256_rfc4231_case_2() {
+        let h: String = hmac_sha256(b"Jefe", b"what do ya want for nothing?").iter().map(|x| format!("{x:02x}")).collect();
+        assert_eq!(h, "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843");
+    }
 
     #[test]
     fn rfc6238_vectors() {

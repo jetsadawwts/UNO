@@ -1,4 +1,4 @@
-//! The unlock counters in `<vault>/state.json` (mode 0600, folder 0700), shared by every
+//! The unlock counters in `<vault>/state.json` (with their mac; `Auth` checks and writes it) (mode 0600, folder 0700), shared by every
 //! uno-report process of this user. Each update holds an exclusive `flock` on the file from the
 //! read to the write, so two servers (or a restart) never lose or reset a failure.
 use std::fs;
@@ -22,11 +22,12 @@ fn parse(text: &str) -> PauseState {
         pause_until: n("pause_until").unwrap_or(0),
         pause_len: n("pause_len").unwrap_or(0),
         last_step: n("last_step"),
+        mac: v.get("mac").and_then(Value::as_str).unwrap_or("").to_string(),
     }
 }
 
 fn render(s: &PauseState) -> String {
-    json!({"fails": s.fails, "pause_until": s.pause_until, "pause_len": s.pause_len, "last_step": s.last_step}).to_string()
+    json!({"fails": s.fails, "pause_until": s.pause_until, "pause_len": s.pause_len, "last_step": s.last_step, "mac": s.mac}).to_string()
 }
 
 /// Exclusive lock on `fd` until the file is closed (retries when a signal interrupts the wait).
@@ -139,7 +140,7 @@ mod tests {
     fn junk_reads_as_a_fresh_state() {
         assert_eq!(parse("not json"), PauseState::default());
         assert_eq!(parse(""), PauseState::default());
-        let s = PauseState { fails: 2, pause_until: 9, pause_len: 300, last_step: Some(7) };
+        let s = PauseState { fails: 2, pause_until: 9, pause_len: 300, last_step: Some(7), mac: "ab".into() };
         assert_eq!(parse(&render(&s)), s);
     }
 }

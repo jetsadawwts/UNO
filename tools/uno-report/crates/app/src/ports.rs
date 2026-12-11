@@ -111,12 +111,50 @@ pub struct PauseState {
     pub pause_len: u64,
     /// Newest TOTP step accepted; that step and older ones never work again.
     pub last_step: Option<u64>,
+    /// Hex HMAC-SHA256 of the other fields (`canonical`) under a key derived from the TOTP
+    /// secret; empty when missing. A state without a valid mac is not trusted (fail closed).
+    pub mac: String,
+}
+
+impl PauseState {
+    /// The signed text: the other fields as JSON, keys sorted, no spaces.
+    pub fn canonical(&self) -> String {
+        let step = self.last_step.map_or("null".to_string(), |s| s.to_string());
+        format!("{{\"fails\":{},\"last_step\":{step},\"pause_len\":{},\"pause_until\":{}}}", self.fails, self.pause_len, self.pause_until)
+    }
+
+    /// Hex HMAC-SHA256(HMAC-SHA256(secret, "uno-report state v1"), canonical).
+    pub fn mac_for(&self, secret: &[u8]) -> String {
+        let key = domain::totp::hmac_sha256(secret, b"uno-report state v1");
+        domain::totp::hmac_sha256(&key, self.canonical().as_bytes()).iter().map(|x| format!("{x:02x}")).collect()
+    }
+
+    pub fn sign(&mut self, secret: &[u8]) {
+        self.mac = self.mac_for(secret);
+    }
+
+    /// True when `mac` matches (compared through digests, so the time does not show where they differ).
+    pub fn is_signed_by(&self, secret: &[u8]) -> bool {
+        let (a, b) = (domain::totp::sha256_hex(self.mac.as_bytes()), domain::totp::sha256_hex(self.mac_for(secret).as_bytes()));
+        !self.mac.is_empty() && a.bytes().zip(b.bytes()).fold(0u8, |d, (p, q)| d | (p ^ q)) == 0
+    }
+
+    /// No failures, no pause, signed with `secret` (what `--setup-auth` writes).
+    pub fn fresh(secret: &[u8]) -> Self {
+        let mut s = PauseState::default();
+        s.sign(secret);
+        s
+    }
 }
 
 pub trait AuthStateStore {
     /// Read the state, let `f` change it and write it back, all under one exclusive lock, so
     /// two processes never interleave. Err when the state cannot be read or written safely.
     fn update(&self, f: &mut dyn FnMut(&mut PauseState)) -> Result<(), String>;
+    /// True when the state can be changed outside this process (a file), so its mac is checked.
+    fn signed(&self) -> bool {
+        true
+    }
 }
 
 /// The state in this process only (tests, and nothing else).
@@ -127,5 +165,9 @@ impl AuthStateStore for MemoryAuthState {
     fn update(&self, f: &mut dyn FnMut(&mut PauseState)) -> Result<(), String> {
         f(&mut self.0.lock().unwrap_or_else(|e| e.into_inner()));
         Ok(())
+    }
+    /// Process memory cannot be edited by another program: no mac needed.
+    fn signed(&self) -> bool {
+        false
     }
 }

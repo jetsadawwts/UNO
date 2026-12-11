@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 
 use adapters_os::FileAuthState;
 use adapters_web::{Auth, UnlockError};
-use app::ports::{AuthStateStore, AuthVault};
+use app::ports::{AuthStateStore, AuthVault, PauseState};
 use domain::totp::{code_at, sha256_hex};
 
 const SECRET: &[u8] = b"12345678901234567890";
@@ -45,13 +45,22 @@ fn tmp(tag: &str) -> Tmp {
 fn state(t: &Tmp) -> Arc<dyn AuthStateStore + Send + Sync> {
     Arc::new(FileAuthState { path: t.0.join(".auth/state.json") })
 }
+/// A fresh state signed with `secret`, as `--setup-auth` leaves it.
+fn seed_with(t: &Tmp, secret: &[u8]) {
+    state(t).update(&mut |st| *st = PauseState::fresh(secret)).unwrap();
+}
+fn seeded(tag: &str) -> Tmp {
+    let t = tmp(tag);
+    seed_with(&t, SECRET);
+    t
+}
 fn fixed() -> u64 {
     T0
 }
 
 #[test]
 fn the_pause_survives_a_restart() {
-    let t = tmp("restart");
+    let t = seeded("restart");
     let v = vault();
     let a = Auth::with_state(fixed, state(&t));
     for _ in 0..5 {
@@ -65,7 +74,7 @@ fn the_pause_survives_a_restart() {
 
 #[test]
 fn two_servers_share_one_failure_count() {
-    let t = tmp("shared");
+    let t = seeded("shared");
     let v = vault();
     let (a, b) = (Auth::with_state(fixed, state(&t)), Auth::with_state(fixed, state(&t)));
     assert_eq!(a.unlock(&v, "000000", 10), Err(UnlockError::Wrong { left: 4 }));
@@ -78,7 +87,7 @@ fn two_servers_share_one_failure_count() {
 
 #[test]
 fn a_code_used_by_one_server_is_refused_by_the_other() {
-    let t = tmp("replay");
+    let t = seeded("replay");
     let v = vault();
     let (a, b) = (Auth::with_state(fixed, state(&t)), Auth::with_state(fixed, state(&t)));
     let code = code_at(SECRET, T0);
@@ -88,7 +97,7 @@ fn a_code_used_by_one_server_is_refused_by_the_other() {
 
 #[test]
 fn a_recovery_code_works_during_a_pause_and_resets_it() {
-    let t = tmp("recovery");
+    let t = seeded("recovery");
     let v = vault();
     let a = Auth::with_state(fixed, state(&t));
     for _ in 0..5 {
@@ -100,4 +109,69 @@ fn a_recovery_code_works_during_a_pause_and_resets_it() {
     assert!(v.recovery_hashes().is_empty(), "and is burned");
     let b = Auth::with_state(fixed, state(&t));
     assert_eq!(b.unlock(&v, "000000", 10), Err(UnlockError::Wrong { left: 4 }), "the counters were reset for everyone");
+}
+
+// ---------- extra round: the state file is signed and fails closed ----------
+
+const DAY: u64 = 24 * 3600;
+
+#[test]
+fn a_missing_state_pauses_six_digit_codes_for_a_day() {
+    let t = tmp("missing");
+    let v = vault();
+    let a = Auth::with_state(fixed, state(&t));
+    assert_eq!(a.unlock(&v, &code_at(SECRET, T0), 10), Err(UnlockError::Paused { secs: DAY }));
+}
+
+#[test]
+fn a_corrupt_or_unsigned_state_pauses_six_digit_codes() {
+    for (tag, text) in [("junk", "not json"), ("plain", "{\"fails\":0}")] {
+        let t = tmp(tag);
+        std::fs::create_dir_all(t.0.join(".auth")).unwrap();
+        std::fs::write(t.0.join(".auth/state.json"), text).unwrap();
+        let a = Auth::with_state(fixed, state(&t));
+        assert_eq!(a.unlock(&vault(), &code_at(SECRET, T0), 10), Err(UnlockError::Paused { secs: DAY }), "{tag}");
+    }
+}
+
+#[test]
+fn a_recovery_code_still_unlocks_and_leaves_a_signed_state() {
+    for (tag, text) in [("rec-missing", None), ("rec-plain", Some("{\"fails\":0}"))] {
+        let t = tmp(tag);
+        if let Some(text) = text {
+            std::fs::create_dir_all(t.0.join(".auth")).unwrap();
+            std::fs::write(t.0.join(".auth/state.json"), text).unwrap();
+        }
+        let v = vault();
+        let a = Auth::with_state(fixed, state(&t));
+        assert!(a.unlock(&v, RECOVERY, 10).is_ok(), "{tag}");
+        let saved = std::fs::read_to_string(t.0.join(".auth/state.json")).unwrap();
+        assert!(saved.contains("\"mac\""), "{tag}: {saved}");
+        // a new process trusts the rewritten state: the right code works
+        let b = Auth::with_state(fixed, state(&t));
+        assert!(b.unlock(&v, &code_at(SECRET, T0), 10).is_ok(), "{tag}");
+    }
+}
+
+#[test]
+fn a_state_signed_with_another_secret_is_rejected() {
+    let t = tmp("foreign");
+    seed_with(&t, b"another secret 12345");
+    let a = Auth::with_state(fixed, state(&t));
+    assert_eq!(a.unlock(&vault(), &code_at(SECRET, T0), 10), Err(UnlockError::Paused { secs: DAY }));
+}
+
+#[test]
+fn setup_writes_a_signed_state_so_the_first_unlock_works() {
+    use std::io::Cursor;
+    let t = tmp("setup");
+    let v = adapters_os::OsVault::at(t.0.join(".auth"));
+    let random = |n: usize| -> Result<Vec<u8>, String> { Ok((0..n).map(|i| (i * 37 + 11) as u8).collect()) };
+    let secret = random(20).unwrap();
+    let mut out = Vec::new();
+    let input = format!("{}\n", code_at(&secret, T0));
+    adapters_os::setup_auth(true, &mut Cursor::new(input.into_bytes()), &mut out, &v, T0, "owner", &random).unwrap();
+    assert!(std::fs::read_to_string(v.state_path()).unwrap().contains("\"mac\""));
+    let a = Auth::with_state(fixed, Arc::new(FileAuthState { path: v.state_path() }));
+    assert!(a.unlock(&v, &code_at(&secret, T0), 10).is_ok(), "the first unlock after pairing is not paused");
 }

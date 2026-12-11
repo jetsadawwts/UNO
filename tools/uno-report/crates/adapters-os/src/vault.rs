@@ -106,11 +106,11 @@ impl OsVault {
 
     /// Replace the recovery hashes (one per line).
     pub fn store_recovery(&self, hashes: &[String]) -> Result<(), String> {
-        let mut text = hashes.join("\n");
         #[cfg(target_os = "macos")]
         if self.keychain {
-            return keychain::set(keychain::RECOVERY, &text);
+            return keychain::set(keychain::RECOVERY, &encode_recovery(hashes));
         }
+        let mut text = hashes.join("\n");
         if !text.is_empty() {
             text.push('\n');
         }
@@ -150,9 +150,9 @@ impl AuthVault for OsVault {
     fn recovery_hashes(&self) -> Vec<String> {
         #[cfg(target_os = "macos")]
         if self.keychain {
-            return keychain::get(keychain::RECOVERY).map(|t| lines(&t)).unwrap_or_default();
+            return keychain::get(keychain::RECOVERY).map(|t| decode_recovery(&t)).unwrap_or_default();
         }
-        fs::read_to_string(self.dir.join("recovery")).map(|t| lines(&t)).unwrap_or_default()
+        fs::read_to_string(self.dir.join("recovery")).map(|t| decode_recovery(&t)).unwrap_or_default()
     }
 
     fn burn_recovery(&self, hash: &str) -> Result<(), String> {
@@ -166,8 +166,16 @@ impl AuthVault for OsVault {
     }
 }
 
-fn lines(t: &str) -> Vec<String> {
-    t.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect()
+/// Keychain text for the recovery hashes: newline-joined, or `-` for none (an empty Keychain
+/// password may be refused).
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))] // used by the macOS Keychain backend and tests
+pub(crate) fn encode_recovery(hashes: &[String]) -> String {
+    if hashes.is_empty() { "-".into() } else { hashes.join("\n") }
+}
+
+/// Recovery hashes from stored text; blank lines and the `-` sentinel are not hashes.
+pub(crate) fn decode_recovery(t: &str) -> Vec<String> {
+    t.lines().map(str::trim).filter(|l| !l.is_empty() && *l != "-").map(String::from).collect()
 }
 
 /// RFC 4648 base32 text (no padding needed) → bytes.
@@ -257,6 +265,16 @@ mod tests {
         assert_eq!(mode(&t.0.join(".auth")), 0o700);
         assert_eq!(mode(&t.0.join(".auth/totp")), 0o600);
         assert_eq!(mode(&t.0.join(".auth/recovery")), 0o600);
+    }
+
+    #[test]
+    fn recovery_text_is_never_empty_and_the_sentinel_reads_as_no_codes() {
+        assert_eq!(encode_recovery(&[]), "-");
+        assert_eq!(encode_recovery(&["aa".into(), "bb".into()]), "aa\nbb");
+        assert!(decode_recovery("-").is_empty());
+        assert!(decode_recovery("").is_empty());
+        assert_eq!(decode_recovery("aa\n-\n bb \n"), vec!["aa".to_string(), "bb".to_string()]);
+        assert_eq!(decode_recovery(&encode_recovery(&["cc".into()])), vec!["cc".to_string()]);
     }
 
     #[test]

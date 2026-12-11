@@ -2,7 +2,8 @@
 //! pause after repeated failures. The failure count, the pause and the newest accepted TOTP step
 //! live in an `AuthStateStore` (in production `<vault>/state.json`, shared by every process under
 //! an exclusive file lock), so restarting uno-report or starting a second one resets nothing.
-//! Sessions stay in this process. A check and its effect (a session, a burned recovery code, the
+//! The file is signed (HMAC keyed from the TOTP secret): a missing, unreadable or edited state
+//! counts as a 24-hour pause, which only a recovery code gets through. Sessions stay in this process. A check and its effect (a session, a burned recovery code, the
 //! replay mark) happen under both locks, so they cannot interleave with another attempt.
 use std::sync::{Arc, Mutex};
 
@@ -81,8 +82,19 @@ impl Auth {
         let now = (self.now)();
         let mut sessions = self.lock_sessions();
         let mut result = Err(UnlockError::NoRandom);
+        let signed = self.state.signed();
         self.state
-            .update(&mut |st| result = self.attempt(st, &mut sessions, vault, &secret, code.trim(), now, minutes))
+            .update(&mut |st| {
+                if signed && !st.is_signed_by(&secret) {
+                    // missing, unreadable, edited or from another pairing: fail closed (a
+                    // recovery code still gets through)
+                    *st = PauseState { pause_until: now + PAUSE_MAX, pause_len: PAUSE_MAX, ..PauseState::default() };
+                }
+                result = self.attempt(st, &mut sessions, vault, &secret, code.trim(), now, minutes);
+                if signed {
+                    st.sign(&secret);
+                }
+            })
             .map_err(UnlockError::State)?;
         result
     }
