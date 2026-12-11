@@ -70,8 +70,13 @@ impl OsVault {
         let _ = fs::remove_file(&tmp);
         let mut f = fs::OpenOptions::new().write(true).create_new(true).mode(0o600).custom_flags(libc::O_NOFOLLOW).open(&tmp)
             .map_err(|e| format!("cannot write {}: {e}", tmp.display()))?;
-        f.write_all(bytes).and_then(|_| f.sync_all()).map_err(|e| format!("cannot write {}: {e}", tmp.display()))?;
-        fs::rename(&tmp, dir.join(name)).map_err(|e| format!("cannot write {}: {e}", dir.join(name).display()))
+        let done = f.write_all(bytes).and_then(|_| f.sync_all()).map_err(|e| format!("cannot write {}: {e}", tmp.display()))
+            .and_then(|_| fs::rename(&tmp, dir.join(name)).map_err(|e| format!("cannot write {}: {e}", dir.join(name).display())));
+        if done.is_err() {
+            // never leave the secret or the hashes in a stray temp file
+            let _ = fs::remove_file(&tmp);
+        }
+        done
     }
 
     /// Store the TOTP secret (Keychain on macOS, else `<dir>/totp`).
@@ -125,7 +130,7 @@ impl OsVault {
             keychain::delete(keychain::TOTP);
             keychain::delete(keychain::RECOVERY);
         }
-        for name in ["totp", "recovery", "state.json"] {
+        for name in ["totp", "recovery", "state.json", ".totp.tmp", ".recovery.tmp"] {
             let _ = fs::remove_file(self.dir.join(name));
         }
     }
@@ -293,6 +298,21 @@ mod tests {
         assert!(decode_recovery("").is_empty());
         assert_eq!(decode_recovery("aa\n-\n bb \n"), vec!["aa".to_string(), "bb".to_string()]);
         assert_eq!(decode_recovery(&encode_recovery(&["cc".into()])), vec!["cc".to_string()]);
+    }
+
+    #[test]
+    fn a_failed_rename_leaves_no_plaintext_tmp() {
+        let t = Tmp::new();
+        let v = OsVault::at(t.0.join(".auth"));
+        // `totp` is a non-empty folder, so renaming the temp file over it fails
+        std::fs::create_dir_all(t.0.join(".auth/totp/x")).unwrap();
+        assert!(v.store_secret(b"12345678901234567890").is_err());
+        assert!(!t.0.join(".auth/.totp.tmp").exists(), "the secret is not left in a temp file");
+        // forget_pairing also clears temp names left by an older build
+        std::fs::write(t.0.join(".auth/.recovery.tmp"), "x").unwrap();
+        std::fs::write(t.0.join(".auth/.totp.tmp"), "x").unwrap();
+        v.forget_pairing();
+        assert!(!t.0.join(".auth/.recovery.tmp").exists() && !t.0.join(".auth/.totp.tmp").exists());
     }
 
     #[test]

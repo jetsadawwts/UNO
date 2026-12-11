@@ -188,3 +188,53 @@ fn a_state_that_is_not_text_is_treated_as_unsigned() {
     let saved = std::fs::read_to_string(t.0.join(".auth/state.json")).unwrap();
     assert!(saved.contains("\"mac\""), "{saved}");
 }
+
+// ---------- a failed re-pair keeps the old pairing ----------
+
+const OLD: &[u8] = b"12345678901234567890";
+
+/// A file vault already paired with `OLD`, one recovery code and a signed state.
+fn paired(tag: &str) -> (Tmp, adapters_os::OsVault) {
+    let t = tmp(tag);
+    let v = adapters_os::OsVault::at(t.0.join(".auth"));
+    v.store_secret(OLD).unwrap();
+    v.store_recovery(&[sha256_hex(RECOVERY.as_bytes())]).unwrap();
+    FileAuthState { path: v.state_path() }.update(&mut |st| *st = PauseState::fresh(OLD)).unwrap();
+    (t, v)
+}
+
+fn repair(v: &adapters_os::OsVault) -> (Result<(), String>, Vec<u8>) {
+    use std::io::Cursor;
+    let random = |n: usize| -> Result<Vec<u8>, String> { Ok((0..n).map(|i| (i * 53 + 7) as u8).collect()) };
+    let new = random(20).unwrap();
+    // the old code passes the gate, then the new code confirms the new pairing
+    let input = format!("{}\n{}\n", code_at(OLD, T0 - 30), code_at(&new, T0));
+    let mut out = Vec::new();
+    (adapters_os::setup_auth(true, &mut Cursor::new(input.into_bytes()), &mut out, v, T0, "owner", &random), new)
+}
+
+#[test]
+fn a_repair_whose_secret_cannot_be_stored_keeps_the_old_pairing() {
+    let (_t, v) = paired("repair-secret");
+    let state_before = std::fs::read(v.state_path()).unwrap();
+    // `.totp.tmp` is a folder, so the new secret cannot be written
+    std::fs::create_dir_all(v.dir().join(".totp.tmp/x")).unwrap();
+    let (r, _) = repair(&v);
+    assert!(r.unwrap_err().contains(".totp.tmp"), "it failed at the secret, past the gate");
+    assert_eq!(v.secret().unwrap(), OLD, "old secret kept");
+    assert_eq!(v.recovery_hashes(), vec![sha256_hex(RECOVERY.as_bytes())], "old recovery codes kept");
+    assert_eq!(std::fs::read(v.state_path()).unwrap(), state_before, "old signed state kept");
+    let a = Auth::with_state(fixed, Arc::new(FileAuthState { path: v.state_path() }));
+    assert!(a.unlock(&v, &code_at(OLD, T0), 10).is_ok(), "the old pairing still unlocks");
+}
+
+#[test]
+fn a_repair_whose_recovery_codes_cannot_be_stored_leaves_the_new_secret_working() {
+    let (_t, v) = paired("repair-recovery");
+    std::fs::create_dir_all(v.dir().join(".recovery.tmp/x")).unwrap();
+    let (r, new) = repair(&v);
+    assert!(r.unwrap_err().contains(".recovery.tmp"), "it failed at the recovery codes, past the gate");
+    assert_eq!(v.secret().unwrap(), new);
+    let a = Auth::with_state(fixed, Arc::new(FileAuthState { path: v.state_path() }));
+    assert!(a.unlock(&v, &code_at(&new, T0), 10).is_ok(), "the new app code unlocks without a pause");
+}

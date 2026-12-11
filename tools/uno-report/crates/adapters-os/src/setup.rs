@@ -59,14 +59,28 @@ pub fn setup_auth(is_tty: bool, input: &mut dyn BufRead, out: &mut dyn Write, va
         random(10).map(|b| b.iter().map(|x| RECOVERY_ALPHABET[*x as usize % RECOVERY_ALPHABET.len()] as char).collect())
     }).collect::<Result<_, _>>()?;
     let hashes: Vec<String> = codes.iter().map(|c| sha256_hex(c.as_bytes())).collect();
-    // a fresh state signed with the new secret first, so the first unlock is not paused
-    crate::FileAuthState { path: vault.state_path() }.update(&mut |st| *st = PauseState::fresh(&secret))?;
-    let stored = vault.store_secret(&secret).and_then(|_| vault.store_recovery(&hashes));
-    if let Err(e) = stored {
+    // 1. the secret: if it cannot be stored, nothing has changed and the old pairing is intact
+    if let Err(e) = vault.store_secret(&secret) {
+        if first {
+            vault.forget_pairing();
+        }
+        return Err(e);
+    }
+    // 2. a zero state signed with the new secret, so the first unlock is not paused
+    if let Err(e) = (crate::FileAuthState { path: vault.state_path() }).update(&mut |st| *st = PauseState::fresh(&secret)) {
+        if first {
+            vault.forget_pairing();
+            return Err(e);
+        }
+        return Err(format!("{e}. The new phone is paired, but the unlock state could not be reset: unlocking stays paused until you use one of your old recovery codes; after that the new app code works."));
+    }
+    // 3. the recovery hashes
+    if let Err(e) = vault.store_recovery(&hashes) {
         if first {
             // leave nothing that looks like a pairing, so --setup-auth can simply run again
             vault.forget_pairing();
         } else {
+            // the old codes belong to the old secret: do not leave them working
             let _ = vault.store_recovery(&[]);
         }
         return Err(e);
