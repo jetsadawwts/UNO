@@ -170,7 +170,7 @@ fn setup_writes_a_signed_state_so_the_first_unlock_works() {
     let secret = random(20).unwrap();
     let mut out = Vec::new();
     let input = format!("{}\n", code_at(&secret, T0));
-    adapters_os::setup_auth(true, &mut Cursor::new(input.into_bytes()), &mut out, &v, T0, "owner", &random).unwrap();
+    adapters_os::setup_auth(true, &mut Cursor::new(input.into_bytes()), &mut out, &v, &|| T0, "owner", &random).unwrap();
     assert!(std::fs::read_to_string(v.state_path()).unwrap().contains("\"mac\""));
     let a = Auth::with_state(fixed, Arc::new(FileAuthState { path: v.state_path() }));
     assert!(a.unlock(&v, &code_at(&secret, T0), 10).is_ok(), "the first unlock after pairing is not paused");
@@ -210,7 +210,7 @@ fn repair(v: &adapters_os::OsVault) -> (Result<(), String>, Vec<u8>) {
     // the old code passes the gate, then the new code confirms the new pairing
     let input = format!("{}\n{}\n", code_at(OLD, T0 - 30), code_at(&new, T0));
     let mut out = Vec::new();
-    (adapters_os::setup_auth(true, &mut Cursor::new(input.into_bytes()), &mut out, v, T0, "owner", &random), new)
+    (adapters_os::setup_auth(true, &mut Cursor::new(input.into_bytes()), &mut out, v, &|| T0, "owner", &random), new)
 }
 
 #[test]

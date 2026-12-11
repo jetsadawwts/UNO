@@ -26,8 +26,8 @@ fn ask(input: &mut dyn BufRead, out: &mut dyn Write, prompt: &str) -> Result<Str
     Ok(line.trim().to_string())
 }
 
-/// The whole flow. `random` is the byte source (the OS in production). `is_tty` must be true for both stdin and stdout; `now` is unix seconds.
-pub fn setup_auth(is_tty: bool, input: &mut dyn BufRead, out: &mut dyn Write, vault: &OsVault, now: u64, account: &str, random: &dyn Fn(usize) -> Result<Vec<u8>, String>) -> Result<(), String> {
+/// The whole flow. `random` is the byte source (the OS in production). `is_tty` must be true for both stdin and stdout; `now` gives unix seconds and is read when each code is checked (scanning and typing take time).
+pub fn setup_auth(is_tty: bool, input: &mut dyn BufRead, out: &mut dyn Write, vault: &OsVault, now: &dyn Fn() -> u64, account: &str, random: &dyn Fn(usize) -> Result<Vec<u8>, String>) -> Result<(), String> {
     if !is_tty {
         return Err("--setup-auth must be run by you in a Terminal (stdin and stdout must be a terminal); nothing was changed.".into());
     }
@@ -42,7 +42,7 @@ pub fn setup_auth(is_tty: bool, input: &mut dyn BufRead, out: &mut dyn Write, va
     if let Some(old) = old {
         let typed = ask(input, out, "Enter a current code from the app, or a recovery code: ")?;
         let hash = sha256_hex(typed.to_uppercase().as_bytes());
-        let ok = matches(&old, &typed, now) || (vault.recovery_hashes().contains(&hash) && vault.burn_recovery(&hash).is_ok());
+        let ok = matches(&old, &typed, now()) || (vault.recovery_hashes().contains(&hash) && vault.burn_recovery(&hash).is_ok());
         if !ok {
             return Err("that code does not match the current pairing; nothing was changed.".into());
         }
@@ -52,7 +52,7 @@ pub fn setup_auth(is_tty: bool, input: &mut dyn BufRead, out: &mut dyn Write, va
     writeln!(out, "Scan this QR code with Google Authenticator (or add the key by hand):\n\n{}\n", qr_unicode(&uri)?).map_err(io)?;
     writeln!(out, "{uri}\nSecret: {}\n", base32(&secret)).map_err(io)?;
     let typed = ask(input, out, "Enter the 6-digit code from the app: ")?;
-    if !matches(&secret, &typed, now) {
+    if !matches(&secret, &typed, now()) {
         return Err("that code does not match; nothing was stored. Run --setup-auth again.".into());
     }
     let codes: Vec<String> = (0..10).map(|_| {
@@ -125,7 +125,7 @@ mod tests {
     }
     fn run_with(v: &OsVault, tty: bool, input: &str, now: u64, random: &dyn Fn(usize) -> Result<Vec<u8>, String>) -> (Result<(), String>, String) {
         let mut out = Vec::new();
-        let r = setup_auth(tty, &mut Cursor::new(input.as_bytes().to_vec()), &mut out, v, now, "owner", random);
+        let r = setup_auth(tty, &mut Cursor::new(input.as_bytes().to_vec()), &mut out, v, &|| now, "owner", random);
         (r, String::from_utf8_lossy(&out).to_string())
     }
     /// Seed the vault with a known pairing and one recovery code (`ABCDE23456`).
@@ -134,6 +134,30 @@ mod tests {
         v.store_secret(&s).unwrap();
         v.store_recovery(&[sha256_hex(b"ABCDE23456")]).unwrap();
         s
+    }
+
+    #[test]
+    fn the_code_is_checked_against_the_time_it_is_typed_not_when_setup_started() {
+        // Scanning the QR and typing the code takes a minute or more; the check must use the
+        // clock at that moment, otherwise every honest pairing fails.
+        let v = tmp("slow-typing");
+        let secret = fixed()(20).unwrap();
+        let typed_at = NOW + 150;
+        // the clock moves on while the owner reads the screen: reading the typed line advances it
+        struct Slow<'a> { line: Cursor<Vec<u8>>, clock: &'a std::cell::Cell<u64>, at: u64 }
+        impl std::io::Read for Slow<'_> {
+            fn read(&mut self, b: &mut [u8]) -> std::io::Result<usize> { self.clock.set(self.at); self.line.read(b) }
+        }
+        impl BufRead for Slow<'_> {
+            fn fill_buf(&mut self) -> std::io::Result<&[u8]> { self.clock.set(self.at); self.line.fill_buf() }
+            fn consume(&mut self, n: usize) { self.line.consume(n) }
+        }
+        let time = std::cell::Cell::new(NOW);
+        let mut input = Slow { line: Cursor::new(format!("{}\n", code_at(&secret, typed_at)).into_bytes()), clock: &time, at: typed_at };
+        let mut out = Vec::new();
+        let r = setup_auth(true, &mut input, &mut out, &v, &|| time.get(), "owner", &fixed());
+        assert!(r.is_ok(), "{r:?}");
+        assert_eq!(v.secret(), Some(secret));
     }
 
     #[test]

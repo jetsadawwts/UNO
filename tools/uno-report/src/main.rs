@@ -209,10 +209,9 @@ fn unix_now() -> u64 {
 fn run_setup_auth() -> Result<(), String> {
     use std::io::IsTerminal;
     let account = git_user();
-    let now = unix_now();
     let tty = std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
     let vault = OsVault::owner()?;
-    adapters_os::setup_auth(tty, &mut std::io::stdin().lock(), &mut std::io::stdout(), &vault, now, &account, &adapters_os::random_bytes)
+    adapters_os::setup_auth(tty, &mut std::io::stdin().lock(), &mut std::io::stdout(), &vault, &unix_now, &account, &adapters_os::random_bytes)
 }
 
 /// Settings may be written only when the server runs on the owner's default folders
