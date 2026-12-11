@@ -44,7 +44,7 @@ const REG: &str = "projects:\n  - name: wiki\n    tier: internal\n    wave: 1\n 
 #[derive(Clone, Default)]
 struct Mem(Arc<Mutex<MemInner>>);
 #[derive(Default)]
-struct MemInner { reg: String, writes: usize, logs: Vec<serde_json::Value>, lock: u32 }
+struct MemInner { reg: String, writes: usize, logs: Vec<serde_json::Value>, lock: u32, lock_fails: bool }
 impl Mem {
     fn new() -> Self { let m = Mem::default(); m.0.lock().unwrap().reg = REG.into(); m.0.lock().unwrap().lock = 10; m }
     fn rev(&self) -> String { sha256_hex(self.0.lock().unwrap().reg.as_bytes()) }
@@ -64,7 +64,12 @@ impl SettingsStore for Mem {
     fn read(&self, file: &FileRef) -> Option<String> { (*file == FileRef::Registry).then(|| self.0.lock().unwrap().reg.clone()) }
     fn log(&self, line: serde_json::Value) { self.0.lock().unwrap().logs.push(line); }
     fn auto_lock_minutes(&self) -> u32 { self.0.lock().unwrap().lock }
-    fn set_auto_lock_minutes(&self, m: u32) -> Result<(), String> { self.0.lock().unwrap().lock = m; Ok(()) }
+    fn set_auto_lock_minutes(&self, m: u32) -> Result<(), String> {
+        let mut g = self.0.lock().unwrap();
+        if g.lock_fails { return Err("disk full".into()); }
+        g.lock = m;
+        Ok(())
+    }
 }
 
 #[derive(Clone)]
@@ -635,6 +640,34 @@ async fn recovery_code_works_during_a_pause() {
     assert_eq!(code, 200, "a valid recovery code gets through the pause");
     assert!(!cookie_of(&head).is_empty());
     assert_eq!(unlock_code(&l, "abcde23456").await.0, 401, "burned, and the pause is over");
+}
+
+// ---------- M1: auto-lock and changes in one save ----------
+
+#[tokio::test]
+async fn auto_lock_failure_writes_no_change() {
+    let l = start().await;
+    let c = unlocked(&l).await;
+    l.mem.0.lock().unwrap().lock_fails = true;
+    let body = format!(r#"{{"changes":{WAVE2},"revs":{{"registry":"{}"}},"auto_lock":30}}"#, l.mem.rev());
+    let (code, _, b) = post(&l, "/api/settings", Some(&c), &body).await;
+    assert_eq!(code, 500);
+    assert!(b["partial"].is_null() || b["partial"] == false, "{b}");
+    assert_eq!(l.mem.0.lock().unwrap().writes, 0, "auto-lock is written first; its failure stops the save");
+}
+
+#[tokio::test]
+async fn a_refused_change_puts_the_auto_lock_back() {
+    let l = start().await;
+    let c = unlocked(&l).await;
+    let body = r#"{"changes":[{"file":"registry","project":"wiki","field":"wave","old":"1","new":"2"}],"revs":{"registry":"stale"},"auto_lock":30}"#;
+    let (code, _, _) = post(&l, "/api/settings", Some(&c), body).await;
+    assert_eq!(code, 409);
+    assert_eq!(l.mem.0.lock().unwrap().lock, 10, "nothing of a refused save stays");
+    let ok = format!(r#"{{"changes":{WAVE2},"revs":{{"registry":"{}"}},"auto_lock":30}}"#, l.mem.rev());
+    assert_eq!(post(&l, "/api/settings", Some(&c), &ok).await.0, 200);
+    let g = l.mem.0.lock().unwrap();
+    assert_eq!((g.lock, g.writes), (30, 1));
 }
 
 // ---------- folders other than the defaults: read-only ----------

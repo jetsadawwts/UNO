@@ -236,6 +236,26 @@ fn parse_save(body: &[u8]) -> Option<Save> {
     Some((changes, revs, auto))
 }
 
+/// Saves run one at a time in this process (the file revs guard against other processes).
+static SAVE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Status and body for a save that was not completed. `partial` is true when files may have
+/// changed anyway (a rollback failed), so the page must not say "nothing was written".
+fn refusal(applied: ApplyResult) -> (StatusCode, Value) {
+    match applied {
+        ApplyResult::Saved(n) => (StatusCode::OK, json!({"saved": n})),
+        ApplyResult::Invalid(errs) => {
+            let list: Vec<Value> = errs.iter().map(|e| json!({"index": e.index, "en": e.en, "th": e.th})).collect();
+            (StatusCode::UNPROCESSABLE_ENTITY, json!({"errors": list}))
+        }
+        ApplyResult::Stale(label) => (StatusCode::CONFLICT, json!({"stale": label})),
+        ApplyResult::Failed(msg) => {
+            let partial = msg.starts_with("rollback failed");
+            (StatusCode::INTERNAL_SERVER_ERROR, json!({"error": msg, "partial": partial}))
+        }
+    }
+}
+
 pub(crate) async fn post_settings<S, M, P, C, F, T, V>(State(sh): State<Sh<S, M, P, C, F, T, V>>, headers: HeaderMap, body: Bytes) -> Response
 where
     S: ProjectStore + Send + Sync + 'static,
@@ -266,33 +286,53 @@ where
     }
     let r = tokio::task::spawn_blocking(move || {
         let s = &sh.server;
+        let _one_at_a_time = SAVE.lock().unwrap_or_else(|e| e.into_inner());
         // the session may have ended while this request waited
         if !sh.auth.valid(&cookie) {
             return forbidden();
+        }
+        // auto-lock first: if it fails, nothing else has been written yet
+        let old_auto = s.settings.auto_lock_minutes();
+        let mut auto_set = false;
+        if let Some(a) = auto {
+            if a as u32 != old_auto {
+                if let Err(e) = s.settings.set_auto_lock_minutes(a as u32) {
+                    return json_res(StatusCode::INTERNAL_SERVER_ERROR, json!({"error": e}));
+                }
+                auto_set = true;
+            }
         }
         let applied = if changes.is_empty() {
             ApplyResult::Saved(0)
         } else {
             app::apply_changes(&s.settings, &changes, &revs, &s.who, &s.clock.now())
         };
-        match applied {
-            ApplyResult::Saved(n) => {
-                if let Some(a) = auto {
-                    if let Err(e) = s.settings.set_auto_lock_minutes(a as u32) {
-                        return json_res(StatusCode::INTERNAL_SERVER_ERROR, json!({"error": e}));
-                    }
-                }
-                sh.bump.send_modify(|n| *n += 1);
-                json_res(StatusCode::OK, json!({"saved": n}))
-            }
-            ApplyResult::Invalid(errs) => {
-                let list: Vec<Value> = errs.iter().map(|e| json!({"index": e.index, "en": e.en, "th": e.th})).collect();
-                json_res(StatusCode::UNPROCESSABLE_ENTITY, json!({"errors": list}))
-            }
-            ApplyResult::Stale(label) => json_res(StatusCode::CONFLICT, json!({"stale": label})),
-            ApplyResult::Failed(msg) => json_res(StatusCode::INTERNAL_SERVER_ERROR, json!({"error": msg})),
+        if let ApplyResult::Saved(n) = applied {
+            sh.bump.send_modify(|n| *n += 1);
+            return json_res(StatusCode::OK, json!({"saved": n}));
         }
+        // the changes were not saved: put the auto-lock back as it was
+        let auto_kept = auto_set && s.settings.set_auto_lock_minutes(old_auto).is_err();
+        let (code, mut body) = refusal(applied);
+        if auto_kept {
+            body["partial"] = json!(true);
+            body["auto_lock_saved"] = json!(true);
+        }
+        json_res(code, body)
     })
     .await;
     r.unwrap_or_else(|_| json_res(StatusCode::INTERNAL_SERVER_ERROR, json!({"error": "save failed"})))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_failed_rollback_is_reported_as_partial() {
+        let (code, b) = refusal(ApplyResult::Failed("rollback failed for registry".into()));
+        assert_eq!((code, b["partial"].as_bool()), (StatusCode::INTERNAL_SERVER_ERROR, Some(true)));
+        let (_, b) = refusal(ApplyResult::Failed("registry: disk full".into()));
+        assert_eq!(b["partial"].as_bool(), Some(false), "an earlier file was restored");
+    }
 }

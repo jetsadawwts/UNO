@@ -619,6 +619,7 @@ async function save(){var ch=st.pending;if(!ch.length)return;var go=$('s-csave')
   else cerr(esc(j.error||'Refused'));checkConf();return}
  if(r.s===409){$('s-cdlg').close();await load();msg(B('"'+(FILES[(j.stale||'').split(':')[0]]||j.stale)+'" changed on disk while you were editing. The page shows the new values; your changes were not saved.','ไฟล์ "'+(FILES[(j.stale||'').split(':')[0]]||j.stale)+'" ถูกแก้ระหว่างที่คุณแก้ หน้านี้โหลดค่าใหม่แล้ว การเปลี่ยนของคุณยังไม่ได้บันทึก'));return}
  if(r.s===403){$('s-cdlg').close();st.unlocked=false;setLock(0);msg(B('The unlock ended or this page is out of date. Unlock again.','หมดเวลาปลดล็อก หรือหน้านี้เก่าไป · ปลดล็อกใหม่'));return}
+ if(j.partial){cerr(B('Save failed (HTTP '+r.s+'). Some files may have changed: reload the page and check them.','บันทึกไม่สำเร็จ (HTTP '+r.s+') บางไฟล์อาจถูกแก้ไปแล้ว · โหลดหน้าใหม่แล้วตรวจอีกครั้ง')+(j.error?' '+esc(j.error):''));checkConf();return}
  cerr(B('Save failed (HTTP '+r.s+'). Nothing was written.','บันทึกไม่สำเร็จ (HTTP '+r.s+') ยังไม่ได้เขียนอะไร')+(j.error?' '+esc(j.error):''));checkConf()}
 $('s-review').onclick=review;$('s-discard').onclick=revert;$('s-cback').onclick=()=>$('s-cdlg').close();$('s-csave').onclick=save;
 $('s-cbody').addEventListener('input',checkConf);
