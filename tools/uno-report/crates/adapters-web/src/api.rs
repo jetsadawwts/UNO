@@ -93,7 +93,7 @@ fn snapshot_json(s: &Snapshot) -> Value {
         "autonomy": e.autonomy, "onboarding": e.onboarding, "notes": e.notes,
     })).collect();
     let zones: BTreeMap<&String, Value> = s.zones.iter().map(|(k, (f, r))| (k, json!({"forbidden": f, "review": r}))).collect();
-    json!({"registry": registry, "preview": s.preview, "zones": zones})
+    json!({"registry": registry, "preview": s.preview, "zones": zones, "team": s.team, "team_error": s.team_error})
 }
 
 pub(crate) async fn get_settings<S, M, P, C, F, T, V>(State(sh): State<Sh<S, M, P, C, F, T, V>>, headers: HeaderMap) -> Response
@@ -216,6 +216,7 @@ fn parse_save(body: &[u8]) -> Option<Save> {
             "registry" => SettingFile::Registry,
             "preview" => SettingFile::Preview,
             "zones" => SettingFile::Zones,
+            "team" => SettingFile::Team,
             _ => return None,
         };
         let confirm = match c.get("confirm") {

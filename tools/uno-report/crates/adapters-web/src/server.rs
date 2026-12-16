@@ -233,7 +233,7 @@ where
         let s = &sh.server;
         let d = app::build_dashboard(&s.store, &s.sessions, &s.clock).ok()?;
         let sig = app::signature(&s.store, &(s.manual_stamp)(), &s.sessions);
-        Some((sig, render_panes(&d, &s.manual.manual(), &s.data_label)))
+        Some((sig, render_panes(&d, &s.manual.manual(), &s.data_label, Some(&s.settings.snapshot().0))))
     })
     .await
     .ok()

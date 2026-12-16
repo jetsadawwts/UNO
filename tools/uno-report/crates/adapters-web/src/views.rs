@@ -224,8 +224,8 @@ pub(crate) fn activity_panel(projects: &[&Project], sessions_known: bool) -> Str
 }
 
 /// The overview page (v0.5.49): see `home.rs`.
-pub(crate) fn overview(projects: &[Project], sessions_known: bool) -> String {
-    crate::home::home_view(projects, sessions_known)
+pub(crate) fn overview(projects: &[Project], sessions_known: bool, team_error: bool) -> String {
+    crate::home::home_view_with(projects, sessions_known, team_error)
 }
 
 /// Every chart and the models table across `projects` (the Stats tab since v0.5.49).
@@ -267,10 +267,10 @@ pub(crate) fn psel_options(projects: &[Project]) -> String {
     o
 }
 
-pub(crate) fn dashboard(projects: &[Project], sessions_known: bool) -> String {
+pub(crate) fn dashboard(projects: &[Project], sessions_known: bool, team_error: bool) -> String {
     // `#psel` holds the project page on show; Office and live updates read it (hidden since v0.5.49).
     let mut out = format!("<select id=\"psel\" hidden aria-label=\"Select a project\">{}</select>", psel_options(projects));
-    out += &format!("<div class=\"pview on\" id=\"all\">{}</div>", overview(projects, sessions_known));
+    out += &format!("<div class=\"pview on\" id=\"all\">{}</div>", overview(projects, sessions_known, team_error));
     for (i, p) in projects.iter().enumerate() {
         out += &format!("<div class=\"pview\" id=\"p{i}\">{}</div>", project_view(p, i, sessions_known));
     }
@@ -319,7 +319,7 @@ pub fn render_page(d: &app::Dashboard, m: &app::ports::ManualText, data_label: &
             (PageMode::Live, Some(t)) => format!("<meta name=\"uno-token\" content=\"{}\">", t.replace(|c: char| !c.is_ascii_alphanumeric(), "")),
             _ => String::new(),
         },
-        dashboard(&d.projects, d.sessions_known), crate::stats::stats_view(&d.projects), office_page(&d.projects.iter().collect::<Vec<_>>()), manual_html(m), crate::settings_view::settings_view_with_team(settings, mode, token, &d.projects),
+        dashboard(&d.projects, d.sessions_known, settings.is_some_and(|s| s.team_error)), crate::stats::stats_view(&d.projects), office_page(&d.projects.iter().collect::<Vec<_>>()), manual_html(m), crate::settings_view::settings_view_with_team(settings, mode, token, &d.projects),
         if matches!(mode, PageMode::Live) { format!("<script>{LIVE_JS}</script>") } else { String::new() });
     page
 }

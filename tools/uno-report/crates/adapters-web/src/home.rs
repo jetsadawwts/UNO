@@ -24,7 +24,7 @@ fn kind_tag(k: AttnKind) -> String {
 /// A row; on the overview it opens the project's page, on the project page it is plain text.
 fn att_row(a: &Attn, link: bool) -> String {
     let inner = format!("{}<span class=\"att-t\">{}</span><span class=\"att-p\">{}</span>", kind_tag(a.kind), t(&a.en, &a.th), esc(&a.project));
-    if link {
+    if link && !a.pid.is_empty() {
         format!("<a class=\"att\" href=\"#\" data-go=\"{}\">{inner}</a>", esc(&a.pid))
     } else {
         format!("<div class=\"att\">{inner}</div>")
@@ -199,12 +199,22 @@ pub(crate) fn chips(projects: &[Project]) -> String {
 }
 
 /// The overview: filter chips, then one block per filter (`*` and each project); the page shows one.
+#[cfg(test)]
 pub(crate) fn home_view(projects: &[Project], sessions_known: bool) -> String {
+    home_view_with(projects, sessions_known, false)
+}
+
+/// `home_view`, plus the owner's own item when `team-models.json` cannot be read.
+pub(crate) fn home_view_with(projects: &[Project], sessions_known: bool, team_error: bool) -> String {
     if projects.is_empty() {
         return format!("<div class=\"fblock\" data-proj=\"*\">{}<p class=\"muted\">{}</p></div>",
                        headline(0, 0, None), t("No projects yet. Onboard one with /core:onboard.", "ยังไม่มีโครงการ เริ่มด้วย /core:onboard"));
     }
-    let attn = attention(projects);
+    let mut attn = attention(projects);
+    if team_error {
+        attn.push(team_error_item());
+        sort_attention(&mut attn);
+    }
     let mut out = chips(projects);
     out += &block("*", projects, &(0..projects.len()).collect::<Vec<_>>(), &attn, sessions_known);
     for i in 0..projects.len() {
@@ -245,6 +255,13 @@ pub(crate) fn attention(projects: &[Project]) -> Vec<Attn> {
     let mut out: Vec<Attn> = projects.iter().enumerate().flat_map(|(i, p)| attention_at(i, p)).collect();
     sort_attention(&mut out);
     out
+}
+
+/// The one item that belongs to no project: shown on the all-projects overview only, not a link.
+fn team_error_item() -> Attn {
+    Attn { kind: AttnKind::Model, project: "UNO".into(), pid: String::new(), task: None,
+           en: "team-models.json cannot be read, so everyone uses auto. Fix or delete ~/UNO/data/team-models.json by hand.".into(),
+           th: "team-models.json อ่านไม่ได้ ทุกคนใช้แบบอัตโนมัติ — แก้หรือลบไฟล์เองที่ ~/UNO/data/team-models.json".into() }
 }
 
 fn sort_attention(out: &mut [Attn]) {

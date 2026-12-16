@@ -226,15 +226,50 @@ fn display_keys_are_the_old_local_storage_keys() {
 }
 
 #[test]
-fn team_table_lists_twelve_members_read_only() {
-    let page = settings_page(&PageMode::Live, Some("abc"), Some(&snap()));
+fn team_table_has_a_select_per_member_disabled_when_locked() {
+    let mut sn = snap();
+    sn.team.insert("security-reviewer".into(), "opus".into());
+    let page = settings_page(&PageMode::Live, Some("abc"), Some(&sn));
     let team = page.split("id=\"s-team\"").nth(1).expect("team pane").split("</table>").next().unwrap();
     for m in ["Alpha", "Beta", "Gamma", "Delta", "Epsilon", "Zeta", "Eta", "Theta", "Iota", "Kappa", "Lambda", "Mu"] {
         assert!(team.contains(&format!("<td>{m}</td>")), "{m}");
     }
     assert_eq!(team.matches("<tr data-member=").count(), 12, "twelve members, not Uno");
-    assert!(!team.contains("<select") && !team.contains("<input"), "read-only this release");
-    assert!(page.contains("แก้ได้ใน v0.5.51") && page.contains("Editable in v0.5.51"));
+    for id in domain::MEMBER_IDS {
+        let tag = team.split("<select ").find(|t| t.contains(&format!("data-field=\"{id}\""))).unwrap_or_else(|| panic!("select for {id}"));
+        let tag = tag.split('>').next().unwrap();
+        assert!(tag.contains("data-file=\"team\"") && tag.contains("data-project=\"\"") && tag.contains(" disabled"), "{id}: <{tag}");
+    }
+    assert_eq!(team.matches("<select ").count(), 12);
+    let eps = team.split("data-field=\"security-reviewer\"").nth(1).unwrap().split("</select>").next().unwrap();
+    assert!(eps.starts_with(" data-old=\"opus\"") && eps.contains("<option value=\"opus\" selected>"), "{eps}");
+    let alpha = team.split("data-field=\"intake-triager\"").nth(1).unwrap().split("</select>").next().unwrap();
+    assert!(alpha.contains("data-old=\"auto\"") && alpha.contains("<option value=\"auto\" selected>"), "unpinned shows auto");
+    for v in ["auto", "inherit", "opus", "sonnet", "haiku"] {
+        assert!(alpha.contains(&format!("<option value=\"{v}\"")), "{v}");
+    }
+    assert!(alpha.contains("อัตโนมัติ") && alpha.contains("ตามตัวหลัก"));
+    assert!(!page.contains("แก้ได้ใน v0.5.51") && !page.contains("Editable in v0.5.51"), "the read-only note is gone");
+    assert!(!team.contains("team-models.json อ่านไม่ได้"), "no warning when the file is fine");
+    // a file page edits nothing: still disabled, same controls
+    let file = settings_page(&PageMode::File { watch: None }, None, Some(&sn));
+    assert!(file.split("id=\"s-team\"").nth(1).unwrap().contains("data-field=\"developer\" data-old=\"auto\" aria-label=\"developer\" disabled"));
+}
+
+#[test]
+fn team_error_shows_a_warning() {
+    let mut sn = snap();
+    sn.team_error = true;
+    let page = settings_page(&PageMode::Live, Some("abc"), Some(&sn));
+    let team = page.split("id=\"s-team\"").nth(1).unwrap();
+    assert!(team.contains("team-models.json อ่านไม่ได้ ทุกคนใช้แบบอัตโนมัติ") && team.contains("~/UNO/data/team-models.json"), "Thai warning with the fix");
+    assert!(team.contains("team-models.json cannot be read") && team.contains("fix or delete it by hand"), "English warning");
+    // the overview gets one Model item for project UNO
+    let dash = page.split("id=\"settings\"").next().unwrap();
+    assert_eq!(dash.matches("team-models.json อ่านไม่ได้").count(), 1, "one attention item");
+    assert!(dash.contains("<span class=\"att-p\">UNO</span>"));
+    // and none when the file is fine
+    assert!(!settings_page(&PageMode::Live, Some("abc"), Some(&snap())).split("id=\"settings\"").next().unwrap().contains("team-models.json"));
 }
 
 #[test]

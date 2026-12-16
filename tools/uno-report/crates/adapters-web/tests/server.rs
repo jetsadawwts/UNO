@@ -44,24 +44,29 @@ const REG: &str = "projects:\n  - name: wiki\n    tier: internal\n    wave: 1\n 
 #[derive(Clone, Default)]
 struct Mem(Arc<Mutex<MemInner>>);
 #[derive(Default)]
-struct MemInner { reg: String, writes: usize, logs: Vec<serde_json::Value>, lock: u32, lock_fails: bool }
+struct MemInner { reg: String, team: String, writes: usize, logs: Vec<serde_json::Value>, lock: u32, lock_fails: bool }
 impl Mem {
     fn new() -> Self { let m = Mem::default(); m.0.lock().unwrap().reg = REG.into(); m.0.lock().unwrap().lock = 10; m }
     fn rev(&self) -> String { sha256_hex(self.0.lock().unwrap().reg.as_bytes()) }
+    fn team_rev(&self) -> String { sha256_hex(self.0.lock().unwrap().team.as_bytes()) }
 }
 impl SettingsStore for Mem {
     fn snapshot(&self) -> (Snapshot, BTreeMap<String, String>) {
-        let s = Snapshot { registry: domain::read_registry(&self.0.lock().unwrap().reg), ..Default::default() };
-        (s, BTreeMap::from([("registry".to_string(), self.rev())]))
+        let (team, team_error) = domain::read_team(&self.0.lock().unwrap().team);
+        let s = Snapshot { registry: domain::read_registry(&self.0.lock().unwrap().reg), team, team_error, ..Default::default() };
+        (s, BTreeMap::from([("registry".to_string(), self.rev()), ("team".to_string(), self.team_rev())]))
     }
     fn write(&self, file: &FileRef, old_rev: &str, text: String) -> Result<(), WriteError> {
-        if *file != FileRef::Registry || old_rev != self.rev() { return Err(WriteError::Stale); }
+        let current = match file { FileRef::Registry => self.rev(), FileRef::Team => self.team_rev(), _ => return Err(WriteError::Stale) };
+        if old_rev != current { return Err(WriteError::Stale); }
         let mut g = self.0.lock().unwrap();
-        g.reg = text;
+        if *file == FileRef::Team { g.team = text } else { g.reg = text }
         g.writes += 1;
         Ok(())
     }
-    fn read(&self, file: &FileRef) -> Option<String> { (*file == FileRef::Registry).then(|| self.0.lock().unwrap().reg.clone()) }
+    fn read(&self, file: &FileRef) -> Option<String> {
+        match file { FileRef::Registry => Some(self.0.lock().unwrap().reg.clone()), FileRef::Team => Some(self.0.lock().unwrap().team.clone()), _ => None }
+    }
     fn log(&self, line: serde_json::Value) { self.0.lock().unwrap().logs.push(line); }
     fn auto_lock_minutes(&self) -> u32 { self.0.lock().unwrap().lock }
     fn set_auto_lock_minutes(&self, m: u32) -> Result<(), String> {
@@ -324,6 +329,9 @@ async fn unlocked(l: &Live) -> String {
 fn save_body(l: &Live, changes: &str) -> String {
     format!(r#"{{"changes":{changes},"revs":{{"registry":"{}"}}}}"#, l.mem.rev())
 }
+fn team_save_body(l: &Live, changes: &str) -> String {
+    format!(r#"{{"changes":{changes},"revs":{{"registry":"{}","team":"{}"}}}}"#, l.mem.rev(), l.mem.team_rev())
+}
 const WAVE2: &str = r#"[{"file":"registry","project":"wiki","field":"wave","old":"1","new":"2"}]"#;
 
 #[tokio::test]
@@ -556,6 +564,31 @@ async fn get_settings_works_locked_and_shows_no_secret() {
     let c = unlocked(&l).await;
     let v = get_json(&l, "/api/settings", Some(&c)).await;
     assert_eq!((v["unlocked"].clone(), v["remaining"].clone()), (true.into(), 600.into()));
+}
+
+#[tokio::test]
+async fn team_change_saves_over_api() {
+    let l = start().await;
+    let c = unlocked(&l).await;
+    let pin = |v: &str| format!(r#"[{{"file":"team","project":"","field":"security-reviewer","old":"auto","new":"{v}"}}]"#);
+    let (code, _, b) = post(&l, "/api/settings", Some(&c), &team_save_body(&l, &pin("opus"))).await;
+    assert_eq!((code, b["saved"].as_u64()), (200, Some(1)), "{b}");
+    assert_eq!(l.mem.0.lock().unwrap().team, "{\n  \"members\": {\n    \"security-reviewer\": \"opus\"\n  },\n  \"version\": 1\n}\n");
+    let v = get_json(&l, "/api/settings", Some(&c)).await;
+    assert_eq!(v["snapshot"]["team"]["security-reviewer"], "opus");
+    assert_eq!(v["snapshot"]["team_error"], false);
+    assert_eq!(v["revs"]["team"], l.mem.team_rev());
+    // a bad value or member is refused with its index, and nothing is written
+    let bad = r#"[{"file":"team","project":"","field":"security-reviewer","old":"opus","new":"gpt"}]"#;
+    let (code, _, b) = post(&l, "/api/settings", Some(&c), &team_save_body(&l, bad)).await;
+    assert_eq!((code, b["errors"][0]["index"].as_u64()), (422, Some(0)), "{b}");
+    // back to auto leaves an empty map
+    let (code, _, _) = post(&l, "/api/settings", Some(&c), &team_save_body(&l, &pin("auto").replace("\"old\":\"auto\"", "\"old\":\"opus\""))).await;
+    assert_eq!(code, 200);
+    assert!(l.mem.0.lock().unwrap().team.contains("\"members\": {}"));
+    // an unreadable file is reported, not hidden
+    l.mem.0.lock().unwrap().team = "{nope".into();
+    assert_eq!(get_json(&l, "/api/settings", Some(&c)).await["snapshot"]["team_error"], true);
 }
 
 #[tokio::test]

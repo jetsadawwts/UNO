@@ -466,7 +466,7 @@ root.querySelectorAll('.schips .chip').forEach(c=>c.onclick=()=>proj(c.dataset.s
 var TOKEN=((document.querySelector('meta[name="uno-token"]')||{}).content)||'';
 if(!(window.UNO_LIVE&&TOKEN))return;
 var st={unlocked:false,until:0,revs:{},snap:null,pending:[],tm:null,mt:null};
-var FILES={registry:'projects.yaml',preview:'project-profile.md',zones:'zones',auto:'settings.json'};
+var FILES={registry:'projects.yaml',preview:'project-profile.md',zones:'zones',team:'team-models.json',auto:'settings.json'};
 async function api(m,u,b){var o={method:m,credentials:'same-origin',headers:{}};
  if(m==='POST'){o.headers['Content-Type']='application/json';o.headers['X-UNO-Token']=TOKEN;o.body=JSON.stringify(b||{})}
  var r=await fetch(u,o),j=null;try{j=await r.json()}catch(e){}return {s:r.status,j:j}}
@@ -490,7 +490,8 @@ function fill(snap){st.snap=snap;var reg={};snap.registry.forEach(e=>reg[e.name]
   if(f==='zones'){var z=snap.zones[p];if(!z)return;var list=fd==='forbidden'?z.forbidden:z.review;
    el.innerHTML=list.map(x=>zitem(x,fd==='forbidden'&&PROT.indexOf(x)>=0)).join('');
    var n=el.parentNode.querySelector('.szn');if(n)n.textContent=list.length+' path';return}
-  if(f==='registry'){var e=reg[p];if(!e)return;v=e[fd]}else{var m=snap.preview[p];if(!m)return;v=m[fd]}
+  if(f==='team'){v=snap.team[fd]||'auto'}
+  else if(f==='registry'){var e=reg[p];if(!e)return;v=e[fd]}else{var m=snap.preview[p];if(!m)return;v=m[fd]}
   if(v===undefined)return;
   if(el.classList.contains('shosts')){el.dataset.old=v;el.querySelectorAll('.stag').forEach(x=>x.remove());
    var inp=el.querySelector('.sadd');hostEntries(v).forEach(h=>inp.insertAdjacentHTML('beforebegin',tag(h)));return}
@@ -498,6 +499,10 @@ function fill(snap){st.snap=snap;var reg={};snap.registry.forEach(e=>reg[e.name]
   if(el.tagName==='SELECT'&&![].some.call(el.options,o=>o.value===v))el.add(new Option(v,v));
   el.value=v;el.dataset.old=v});
  enable(st.unlocked);dirty()}
+// The live page swaps #s-team whole: carry unsaved picks over and re-enable the new selects.
+function teamKeep(){var d={};root.querySelectorAll('select[data-file=team]').forEach(el=>{if(el.value!==el.dataset.old)d[el.dataset.field]=el.value});return d}
+function teamRestore(d){root.querySelectorAll('select[data-file=team]').forEach(el=>{if(d[el.dataset.field]!==undefined)el.value=d[el.dataset.field]});enable(st.unlocked);dirty()}
+window.unoTeam={keep:teamKeep,restore:teamRestore};
 function revert(){if(st.snap)fill(st.snap);else dirty()}
 // ---- changes
 function pressed(el){var b=el.querySelector('button[aria-pressed=true]');return b?b.dataset.v:''}
@@ -543,8 +548,8 @@ function setLock(secs,expired){var was=st.unlocked,had=was&&collect().length>0;s
  if(was&&!st.unlocked){revert();if(had)msg(B(expired?'Time ran out, locked again. Unsaved changes were dropped.':'Locked. Unsaved changes were dropped.',expired?'หมดเวลา ล็อกอีกครั้งแล้ว ค่าที่ยังไม่บันทึกถูกยกเลิก':'ล็อกแล้ว ค่าที่ยังไม่บันทึกถูกยกเลิก'))}}
 async function lockNow(){try{await api('POST','/api/lock',{})}catch(e){}setLock(0)}
 // ---- security pane
-function fileOf(l){return !l?'':l==='registry'?'projects.yaml':l.indexOf('profile:')===0?'project-profile.md':l.indexOf('zones:')===0?'zones':''}
-function histText(h){if(h.kind==='change'){var a=h.old===''?'+ '+h.new:h.new===''?'− '+h.old:h.old+' → '+h.new;return esc(h.project+' · '+h.field+' '+a)}
+function fileOf(l){return !l?'':l==='registry'?'projects.yaml':l.indexOf('profile:')===0?'project-profile.md':l.indexOf('zones:')===0?'zones':l==='team'?'team-models.json':''}
+function histText(h){if(h.kind==='change'){var a=h.old===''?'+ '+h.new:h.new===''?'− '+h.old:h.old+' → '+h.new;return esc((h.project?h.project+' · ':'')+h.field+' '+a)}
  if(h.kind==='unlock-ok')return B('Unlocked','ปลดล็อกสำเร็จ');if(h.kind==='unlock-fail')return B('Wrong code','ใส่รหัสผิด');
  if(h.kind==='rollback')return B('A save was rolled back','ย้อนการบันทึก');if(h.kind==='rollback-failed')return B('Rollback failed, check the file','ย้อนกลับไม่สำเร็จ ตรวจไฟล์');return esc(h.kind||'')}
 function paintSec(d){$('s-paired').innerHTML=d.setup?B('Paired','ผูกแล้ว'):B('Not paired yet','ยังไม่ได้ผูก');
@@ -580,6 +585,7 @@ $('s-lockbtn').onclick=lockNow;
 var EFX={autonomy:{L1:['Uno only proposes; you apply the changes','Uno เสนออย่างเดียว คุณเป็นคนลงมือ'],L2:['Uno can open PRs; you still review every PR','Uno เปิด PR ได้เอง คุณยังรีวิวทุก PR'],L3:['Uno merges low-risk changes itself','Uno merge เองเมื่อเสี่ยงต่ำ']}};
 function effect(c){var f=c.field,p=c.project,n=c.new;
  if(c.auto)return B('The next unlock lasts '+n+' min.','ครั้งหน้าที่ปลดล็อกจะแก้ได้ '+n+' นาที');
+ if(c.file==='team')return B('Applies to the next call (a session that is open can use it at once).','มีผลกับการเรียกครั้งถัดไป (session ที่เปิดอยู่ใช้ได้ทันที)');
  if(c.file==='registry'){
   if(f==='autonomy'){var x=EFX.autonomy[n]||['',''];return B(x[0]+' · applies from the next session of '+p,x[1]+' · มีผลกับ session ถัดไปของ '+p)}
   if(f==='tier')return B('Changes which UNO rules apply to '+p+' (a sensitive tier caps autonomy at L2).','เปลี่ยนกฎที่ UNO ใช้กับ '+p+' (tier sensitive จำกัดที่ L2)');
@@ -592,7 +598,7 @@ function effect(c){var f=c.field,p=c.project,n=c.new;
  var add=c.old==='';
  if(f==='forbidden')return add?B('Members cannot edit this path at all.','สมาชิกแก้ path นี้ไม่ได้เลย'):B('Members can edit this path again.','สมาชิกแก้ path นี้ได้อีกครั้ง');
  return add?B('Edits here need Epsilon to check them.','การแก้ที่นี่ต้องให้ Epsilon ตรวจ'):B('Edits here no longer need Epsilon.','การแก้ที่นี่ไม่ต้องให้ Epsilon ตรวจแล้ว')}
-function row(c,i){var lab=c.auto?B('Auto-lock after unlock','ล็อกเองหลังปลดล็อก'):'<b>'+esc(c.project)+' · '+esc(c.field)+'</b>';
+function row(c,i){var tr=c.file==='team'&&c.el.closest('tr'),lab=c.auto?B('Auto-lock after unlock','ล็อกเองหลังปลดล็อก'):tr?'<b>'+esc(tr.dataset.member)+' · '+esc(c.field)+'</b>':'<b>'+esc(c.project)+' · '+esc(c.field)+'</b>';
  var sfx=c.auto?' min':'';var d='';
  if(c.old!=='')d+='<s>'+esc(c.old+sfx)+'</s>';if(c.old!==''&&c.new!=='')d+='<span aria-hidden="true">→</span>';
  d+=c.new!==''?'<span class="nw">'+esc(c.new+sfx)+'</span>':'<span class="muted">'+B('removed','ลบออก')+'</span>';
@@ -635,6 +641,7 @@ pub(crate) const LIVE_JS: &str = r#"
 var st=document.createElement('style');st.textContent='#liveflag .l-poll{display:none}#liveflag.poll .l-on{display:none}#liveflag.poll .l-poll{display:inline}#liveflag.poll .ld{background:var(--c4);box-shadow:none}';document.head.appendChild(st);
 var lp=document.createElement('span');lp.className='l-poll';lp.innerHTML='<span class="l-en">Polling</span><span class="l-th">ตรวจเป็นระยะ</span>';lf.appendChild(lp);
 function setState(s){lf.classList.toggle('poll',s==='poll');lf.classList.toggle('off',s==='off');lf.dataset.state=s}
+function put(el,h){var tm=el.id==='s-team'&&window.unoTeam,k=tm&&tm.keep();el.innerHTML=h;if(tm)tm.restore(k)}
 function flash(){lf.classList.add('flash');setTimeout(()=>lf.classList.remove('flash'),900)}
 // open <details> are remembered by key, so a list that grew or shrank reopens the right ones
 function keep(){return {cur:document.getElementById('psel').value,opened:[...document.querySelectorAll('details[data-k]')].filter(d=>d.open).map(d=>d.dataset.k)}}
@@ -642,7 +649,7 @@ function restore(k){bindDyn();setLang(D.dataset.lang);showP(k.cur,true);
  document.querySelectorAll('details[data-k]').forEach(d=>{if(k.opened.includes(d.dataset.k))d.open=true});ages()}
 async function refresh(){var k=keep();
  var h=await (await fetch('/',{cache:'no-store'})).text();var doc=new DOMParser().parseFromString(h,'text/html');
- ['dash','stats','ofc-data','manual','s-team'].forEach(id=>{var n=doc.getElementById(id);if(n)document.getElementById(id).innerHTML=n.innerHTML});
+ ['dash','stats','ofc-data','manual','s-team'].forEach(id=>{var n=doc.getElementById(id);if(n)put(document.getElementById(id),n.innerHTML)});
  var m=doc.querySelector('header .meta');if(m)document.querySelector('header .meta').innerHTML=m.innerHTML;
  restore(k);flash()}
 var first=true;
@@ -655,7 +662,7 @@ function apply(m){var full=fresh;fresh=false;if(m.reload){refresh();return}
  var ids=Object.keys(m.panes||{});
  if(ids.some(id=>!document.getElementById(id))||(full&&!sameSet(ids))){refresh();return}
  if(!ids.length)return;var k=keep();
- ids.forEach(id=>{var el=document.getElementById(id);if(el)el.innerHTML=m.panes[id]});
+ ids.forEach(id=>{var el=document.getElementById(id);if(el)put(el,m.panes[id])});
  if(m.meta!=null)document.querySelector('header .meta').innerHTML=m.meta;
  restore(k);if(!first)flash();window.unoSwaps=(window.unoSwaps||0)+1}
 var sig=null,ws=null,backoff=1,poll=null,busy=false;

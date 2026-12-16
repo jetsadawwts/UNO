@@ -15,17 +15,17 @@ pub struct Panes {
 }
 
 /// Pane ids: `psel` (picker options), `all`, `p0`…, `ofc-data` (Office data), `manual`, `s-team` (Settings team table) — the same HTML `render_page` emits.
-pub fn render_panes(d: &app::Dashboard, m: &ManualText, data_label: &str) -> Panes {
+pub fn render_panes(d: &app::Dashboard, m: &ManualText, data_label: &str, settings: Option<&domain::Snapshot>) -> Panes {
     let mut panes = BTreeMap::new();
     panes.insert("psel".to_string(), psel_options(&d.projects));
-    panes.insert("all".to_string(), overview(&d.projects, d.sessions_known));
+    panes.insert("all".to_string(), overview(&d.projects, d.sessions_known, settings.is_some_and(|s| s.team_error)));
     for (i, p) in d.projects.iter().enumerate() {
         panes.insert(format!("p{i}"), project_view(p, i, d.sessions_known));
     }
     panes.insert("stats".to_string(), crate::stats::stats_view(&d.projects));
     panes.insert("ofc-data".to_string(), crate::office(&d.projects.iter().collect::<Vec<_>>()));
     panes.insert("manual".to_string(), manual_html(m));
-    panes.insert("s-team".to_string(), crate::settings_view::team_table(&d.projects));
+    panes.insert("s-team".to_string(), crate::settings_view::team_table(&d.projects, settings));
     Panes { panes, meta: meta_html(d, data_label, None) }
 }
 
@@ -68,7 +68,7 @@ mod tests {
 
     #[test]
     fn pane_ids_are_psel_all_projects_manual() {
-        let p = render_panes(&dash(2, "2026-01-01T00:00"), &man(), "/d");
+        let p = render_panes(&dash(2, "2026-01-01T00:00"), &man(), "/d", None);
         let ids: Vec<_> = p.panes.keys().map(String::as_str).collect();
         assert_eq!(ids, ["all", "manual", "ofc-data", "p0", "p1", "psel", "s-team", "stats"]);
     }
@@ -77,7 +77,7 @@ mod tests {
     fn panes_match_page() {
         let d = dash(2, "2026-01-01T00:00");
         let page = crate::render_page(&d, &man(), "/d", &crate::PageMode::Live, None, None);
-        let p = render_panes(&d, &man(), "/d");
+        let p = render_panes(&d, &man(), "/d", None);
         for (id, html) in &p.panes {
             assert!(page.contains(html.as_str()), "pane {id} not in page");
         }
@@ -88,7 +88,7 @@ mod tests {
 
     #[test]
     fn diff_first_is_full() {
-        let p = render_panes(&dash(1, "2026-01-01T00:00"), &man(), "/d");
+        let p = render_panes(&dash(1, "2026-01-01T00:00"), &man(), "/d", None);
         let v = json(&diff_message("abc", None, &p));
         assert_eq!(v["sig"], "abc");
         assert_eq!(v["panes"].as_object().unwrap().len(), 7, "all, p0, psel, stats, ofc-data, manual, s-team");
@@ -98,8 +98,8 @@ mod tests {
 
     #[test]
     fn diff_same_keys_only_changed() {
-        let a = render_panes(&dash(1, "2026-01-01T00:00"), &man(), "/d");
-        let b = render_panes(&dash(1, "2026-01-02T00:00"), &man(), "/d");
+        let a = render_panes(&dash(1, "2026-01-01T00:00"), &man(), "/d", None);
+        let b = render_panes(&dash(1, "2026-01-02T00:00"), &man(), "/d", None);
         let v = json(&diff_message("s2", Some(&a), &b));
         let keys: Vec<_> = v["panes"].as_object().unwrap().keys().cloned().collect();
         assert!(keys.contains(&"all".to_string()) && keys.contains(&"p0".to_string()));
@@ -110,8 +110,8 @@ mod tests {
 
     #[test]
     fn diff_new_project_is_reload() {
-        let a = render_panes(&dash(1, "2026-01-01T00:00"), &man(), "/d");
-        let b = render_panes(&dash(2, "2026-01-01T00:00"), &man(), "/d");
+        let a = render_panes(&dash(1, "2026-01-01T00:00"), &man(), "/d", None);
+        let b = render_panes(&dash(2, "2026-01-01T00:00"), &man(), "/d", None);
         let v = json(&diff_message("s", Some(&a), &b));
         assert_eq!(v["reload"], true);
         assert!(v.get("panes").is_none());

@@ -3,7 +3,7 @@
 //! the current values; `SETTINGS_JS` unlocks, tracks changes and saves over `/api`.
 //! Every control that edits a file carries `data-file`, `data-project` and `data-field`, and is
 //! `disabled` until the owner unlocks (and for good in a file page).
-use domain::{host_entries, Project, RegistryEntry, Snapshot};
+use domain::{host_entries, Project, RegistryEntry, Snapshot, MEMBER_IDS};
 
 use crate::office::MEMBERS;
 use crate::views::{model_rows, PageMode};
@@ -175,13 +175,39 @@ fn project_section(s: Option<&Snapshot>) -> String {
     out + "</div>"
 }
 
-/// The team table: one row per member (not Uno) with the models its stops used and whether they
-/// matched what was expected (v0.5.47 judgement). Read-only; the page refreshes it live.
-pub(crate) fn team_table(projects: &[Project]) -> String {
+/// What each pin means, in both languages (an `<option>` cannot hold the page's two-language spans).
+const TEAM_CHOICES: [(&str, &str); 5] = [
+    ("auto", "Auto · อัตโนมัติ"),
+    ("inherit", "Same as Uno · ตามตัวหลัก"),
+    ("opus", "Opus"),
+    ("sonnet", "Sonnet"),
+    ("haiku", "Haiku"),
+];
+
+/// The select for one member: `cur` is the pinned value, `auto` when the member is not in the file.
+fn team_select(id: &str, cur: &str) -> String {
+    let opts: String = TEAM_CHOICES.iter()
+        .map(|(v, label)| format!("<option value=\"{v}\"{}>{label}</option>", if *v == cur { " selected" } else { "" })).collect();
+    format!("<select data-file=\"team\" data-project=\"\" data-field=\"{id}\" data-old=\"{cur}\" aria-label=\"{id}\" disabled>{opts}</select>")
+}
+
+/// The warning for a `team-models.json` that cannot be read: everyone runs on auto and only the
+/// owner, by hand, can fix or delete it (the page never writes over an unreadable file).
+pub(crate) fn team_error_note() -> String {
+    format!("<p class=\"serr\" role=\"alert\">{}</p>",
+            t("team-models.json cannot be read, so everyone uses auto. You can only fix or delete it by hand at ~/UNO/data/team-models.json",
+              "team-models.json อ่านไม่ได้ ทุกคนใช้แบบอัตโนมัติ — แก้หรือลบไฟล์เองที่ ~/UNO/data/team-models.json"))
+}
+
+/// The team table: one row per member (not Uno) with the model the owner pinned (auto = none) and
+/// the models its stops used, whether they matched what was expected (v0.5.47 judgement). The
+/// selects edit `team-models.json`; the page refreshes the whole table live.
+pub(crate) fn team_table(projects: &[Project], s: Option<&Snapshot>) -> String {
     let all: Vec<&Project> = projects.iter().collect();
     let rows = model_rows(&all);
-    let mut out = format!("<div class=\"tablebox\"><table><thead><tr><th>{}</th><th>{}</th><th>{}</th><th>{}</th></tr></thead><tbody>",
-                          t("Member", "สมาชิก"), t("Role", "หน้าที่"), t("Models used", "โมเดลที่ใช้"), t("Recent use", "การใช้งานล่าสุด"));
+    let mut out = if s.is_some_and(|s| s.team_error) { team_error_note() } else { String::new() };
+    out += &format!("<div class=\"tablebox\"><table><thead><tr><th>{}</th><th>{}</th><th>{}</th><th>{}</th><th>{}</th></tr></thead><tbody>",
+                    t("Member", "สมาชิก"), t("Role", "หน้าที่"), t("Model setting", "การตั้ง"), t("Models used", "โมเดลที่ใช้"), t("Recent use", "การใช้งานล่าสุด"));
     for (name, en, th) in MEMBERS.iter().skip(1) {
         let mine: Vec<&domain::ModelRow> = rows.iter().filter(|r| r.member == *name).collect();
         let models = mine.iter().map(|r| if r.model.is_empty() { "?".to_string() } else { r.model.clone() }).collect::<Vec<_>>().join(", ");
@@ -195,20 +221,21 @@ pub(crate) fn team_table(projects: &[Project]) -> String {
         } else {
             ("Match".to_string(), "ตรง".to_string(), " s-done")
         };
-        out += &format!("<tr data-member=\"{name}\"><td>{name}</td><td>{}</td><td>{}</td><td><span class=\"pill{class}\">{}</span></td></tr>",
-                        t(en, th), if models.is_empty() { "<span class=\"muted\">—</span>".into() } else { esc(&models) }, t(&pen, &pth));
+        let id = MEMBER_IDS.iter().find(|id| domain::agent_name(id) == *name).copied().unwrap_or_default();
+        let pinned = s.and_then(|s| s.team.get(id)).map(String::as_str).unwrap_or("auto");
+        out += &format!("<tr data-member=\"{name}\"><td>{name}</td><td>{}</td><td>{}</td><td>{}</td><td><span class=\"pill{class}\">{}</span></td></tr>",
+                        t(en, th), team_select(id, pinned), if models.is_empty() { "<span class=\"muted\">—</span>".into() } else { esc(&models) }, t(&pen, &pth));
     }
     out + "</tbody></table></div>"
 }
 
-fn team_section(projects: &[Project]) -> String {
-    format!("<section class=\"card scard\" data-pane=\"team\" hidden><div class=\"scard-h\"><h2>{}</h2><code>tokens.log</code></div>\
-             <p class=\"muted small\">{}</p><p class=\"muted small\"><b>{}</b></p><div id=\"s-team\">{}</div></section>",
+fn team_section(projects: &[Project], s: Option<&Snapshot>) -> String {
+    format!("<section class=\"card scard\" data-pane=\"team\" hidden><div class=\"scard-h\"><h2>{}</h2><code>team-models.json</code></div>\
+             <p class=\"muted small\">{}</p><div id=\"s-team\">{}</div></section>",
             t("AI team · which models they use", "ทีม AI · โมเดลที่แต่ละคนใช้"),
-            t("Uno passes each member's model when it calls them. Match = the model used was the one expected; Unknown = not enough to judge.",
-              "Uno ใส่โมเดลของสมาชิกทุกครั้งที่เรียก · ตรง = ใช้โมเดลที่ควรใช้ · ไม่ทราบ = ข้อมูลไม่พอตัดสิน"),
-            t("Read-only this release. Editable in v0.5.51.", "ดูอย่างเดียวในรุ่นนี้ แก้ได้ใน v0.5.51"),
-            team_table(projects))
+            t("Pin a model per member, or leave it on auto. Uno passes the pinned model every time it calls the member and a hook refuses any other. Match = the model used was the one expected; Unknown = not enough to judge.",
+              "ตั้งโมเดลให้สมาชิกแต่ละคน หรือปล่อยเป็นอัตโนมัติ · Uno ใส่โมเดลที่ตั้งไว้ทุกครั้งที่เรียก และ hook จะปฏิเสธโมเดลอื่น · ตรง = ใช้โมเดลที่ควรใช้ · ไม่ทราบ = ข้อมูลไม่พอตัดสิน"),
+            team_table(projects, s))
 }
 
 fn security_section(editable: bool) -> String {
@@ -267,7 +294,7 @@ pub(crate) fn settings_view_with_team(s: Option<&Snapshot>, mode: &PageMode, tok
     let n = s.map(|s| s.registry.len()).unwrap_or(0);
     let menu: String = [("display", t("Display", "การแสดงผล"), t("This browser", "เบราว์เซอร์นี้")),
                         ("project", t("Project", "โครงการ"), t(&format!("{n} projects"), &format!("{n} โครงการ"))),
-                        ("team", t("AI team", "ทีม AI"), t("12 members · v0.5.51", "12 คน · v0.5.51")),
+                        ("team", t("AI team", "ทีม AI"), t("12 members", "12 คน")),
                         ("security", t("Security", "ความปลอดภัย"), t("Authenticator · history", "Authenticator · ประวัติ"))]
         .iter().map(|(id, label, note)| format!("<button type=\"button\" class=\"smi{}\" data-sec=\"{id}\" aria-current=\"{}\"><span>{label}</span><small>{note}</small></button>",
                                               if *id == "project" { " on" } else { "" }, *id == "project")).collect();
@@ -304,5 +331,5 @@ pub(crate) fn settings_view_with_team(s: Option<&Snapshot>, mode: &PageMode, tok
         t("Settings", "ตั้งค่า"),
         t("Anyone can look · changing UNO's values needs the 6-digit code from Google Authenticator · display choices stay in this browser and need no unlock.",
           "ดูได้ทุกคน · แก้ค่าของ UNO ต้องปลดล็อกด้วยรหัส 6 หลักจาก Google Authenticator · ค่าการแสดงผลเก็บในเบราว์เซอร์นี้ ไม่ต้องปลดล็อก"),
-        display_section(watch), project_section(s), team_section(projects), security_section(editable))
+        display_section(watch), project_section(s), team_section(projects, s), security_section(editable))
 }
