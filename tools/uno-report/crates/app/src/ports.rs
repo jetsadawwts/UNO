@@ -55,15 +55,18 @@ pub enum FileRef {
     Profile(String),
     /// `.uno/zones` of a project, by project name.
     Zones(String),
+    /// `team-models.json` in the UNO data folder.
+    Team,
 }
 
 impl FileRef {
-    /// `registry`, `profile:<name>` or `zones:<name>`.
+    /// `registry`, `profile:<name>`, `zones:<name>` or `team`.
     pub fn label(&self) -> String {
         match self {
             FileRef::Registry => "registry".into(),
             FileRef::Profile(n) => format!("profile:{n}"),
             FileRef::Zones(n) => format!("zones:{n}"),
+            FileRef::Team => "team".into(),
         }
     }
 }

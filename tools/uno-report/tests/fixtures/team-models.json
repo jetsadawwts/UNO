@@ -1,0 +1,7 @@
+{
+  "members": {
+    "security-reviewer": "opus",
+    "test-writer": "sonnet"
+  },
+  "version": 1
+}

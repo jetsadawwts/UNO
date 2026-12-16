@@ -8,6 +8,7 @@ pub enum SettingFile {
     Registry,
     Preview,
     Zones,
+    Team,
 }
 
 /// One edit. Zones: `field` is `forbidden` or `review`; empty `old` adds `new`, empty `new` removes `old`.
@@ -46,7 +47,28 @@ pub struct Snapshot {
     pub registry: Vec<RegistryEntry>,
     pub preview: BTreeMap<String, BTreeMap<String, String>>,
     pub zones: BTreeMap<String, (Vec<String>, Vec<String>)>,
+    /// `team-models.json`: pinned members only (`id` → `inherit|opus|sonnet|haiku`).
+    pub team: BTreeMap<String, String>,
+    /// The file exists but cannot be read as `{"members": {...}}`: everyone is auto.
+    pub team_error: bool,
 }
+
+/// The 12 UNO team agent ids, in alphabetical order.
+pub const MEMBER_IDS: [&str; 12] = [
+    "architect",
+    "codebase-explorer",
+    "data-engineer",
+    "developer",
+    "devops-engineer",
+    "doc-writer",
+    "incident-scribe",
+    "intake-triager",
+    "release-manager",
+    "security-reviewer",
+    "test-writer",
+    "ui-designer",
+];
+const TEAM_PINS: [&str; 4] = ["inherit", "opus", "sonnet", "haiku"];
 
 const PROTECTED: [&str; 2] = [".uno/zones", ".uno/audit.log"];
 const PREVIEW_FIELDS: [&str; 6] = ["Run", "URL", "Main pages", "Allowed hosts", "Health", "Data"];
@@ -648,6 +670,189 @@ fn check_zone(i: usize, c: &Change, zones: &mut (Vec<String>, Vec<String>)) -> O
     }
 }
 
+// ---------- team-models.json ----------
+
+/// Just enough JSON to read `team-models.json` (hand-edited files included).
+enum Json {
+    Str(String),
+    Obj(Vec<(String, Json)>),
+    Other,
+}
+
+struct JsonReader<'a> {
+    b: &'a [u8],
+    i: usize,
+}
+
+impl JsonReader<'_> {
+    fn ws(&mut self) {
+        while self.i < self.b.len() && self.b[self.i].is_ascii_whitespace() {
+            self.i += 1;
+        }
+    }
+    fn eat(&mut self, c: u8) -> Option<()> {
+        self.ws();
+        (self.b.get(self.i) == Some(&c)).then(|| self.i += 1)
+    }
+    fn string(&mut self) -> Option<String> {
+        self.eat(b'"')?;
+        let mut out: Vec<u8> = Vec::new();
+        loop {
+            let c = *self.b.get(self.i)?;
+            self.i += 1;
+            match c {
+                b'"' => return String::from_utf8(out).ok(),
+                b'\\' => {
+                    let e = *self.b.get(self.i)?;
+                    self.i += 1;
+                    match e {
+                        b'n' => out.push(b'\n'),
+                        b't' => out.push(b'\t'),
+                        b'r' => out.push(b'\r'),
+                        b'b' => out.push(8),
+                        b'f' => out.push(12),
+                        b'"' | b'\\' | b'/' => out.push(e),
+                        b'u' => {
+                            let hex = std::str::from_utf8(self.b.get(self.i..self.i + 4)?).ok()?;
+                            self.i += 4;
+                            let ch = char::from_u32(u32::from_str_radix(hex, 16).ok()?).unwrap_or('\u{fffd}');
+                            out.extend_from_slice(ch.to_string().as_bytes());
+                        }
+                        _ => return None,
+                    }
+                }
+                _ => out.push(c),
+            }
+        }
+    }
+    fn value(&mut self, depth: usize) -> Option<Json> {
+        if depth > 16 {
+            return None;
+        }
+        self.ws();
+        match *self.b.get(self.i)? {
+            b'"' => self.string().map(Json::Str),
+            b'{' => {
+                self.i += 1;
+                let mut items = Vec::new();
+                if self.eat(b'}').is_some() {
+                    return Some(Json::Obj(items));
+                }
+                loop {
+                    let k = self.string()?;
+                    self.eat(b':')?;
+                    items.push((k, self.value(depth + 1)?));
+                    if self.eat(b',').is_none() {
+                        self.eat(b'}')?;
+                        return Some(Json::Obj(items));
+                    }
+                }
+            }
+            b'[' => {
+                self.i += 1;
+                if self.eat(b']').is_some() {
+                    return Some(Json::Other);
+                }
+                loop {
+                    self.value(depth + 1)?;
+                    if self.eat(b',').is_none() {
+                        self.eat(b']')?;
+                        return Some(Json::Other);
+                    }
+                }
+            }
+            _ => {
+                let start = self.i;
+                while self.i < self.b.len() && !matches!(self.b[self.i], b',' | b'}' | b']') && !self.b[self.i].is_ascii_whitespace() {
+                    self.i += 1;
+                }
+                let word = std::str::from_utf8(&self.b[start..self.i]).ok()?;
+                let literal = matches!(word, "true" | "false" | "null") || word.parse::<f64>().is_ok();
+                literal.then_some(Json::Other)
+            }
+        }
+    }
+}
+
+fn parse_json(text: &str) -> Option<Json> {
+    let mut r = JsonReader { b: text.as_bytes(), i: 0 };
+    let v = r.value(0)?;
+    r.ws();
+    (r.i == r.b.len()).then_some(v)
+}
+
+/// Pinned members from `team-models.json`. Entries with an unknown id or a value other than
+/// `inherit|opus|sonnet|haiku` are dropped; a file that is not `{"members": {...}}` gives `(empty, true)`.
+pub fn read_team(text: &str) -> (BTreeMap<String, String>, bool) {
+    let Some(Json::Obj(top)) = parse_json(text) else { return (BTreeMap::new(), true) };
+    let Some((_, Json::Obj(members))) = top.into_iter().rev().find(|(k, _)| k == "members") else {
+        return (BTreeMap::new(), true);
+    };
+    let mut out = BTreeMap::new();
+    for (k, v) in members {
+        if let Json::Str(v) = v {
+            if MEMBER_IDS.contains(&k.as_str()) && TEAM_PINS.contains(&v.as_str()) {
+                out.insert(k, v);
+            }
+        }
+    }
+    (out, false)
+}
+
+/// Sets (or, for `auto`, removes) one member's pin. Output is canonical: sorted keys, 2-space
+/// indent, trailing newline. Empty text starts from an empty file; unreadable text is refused.
+pub fn edit_team(text: &str, id: &str, value: &str) -> Result<String, String> {
+    if !MEMBER_IDS.contains(&id) {
+        return Err(format!("unknown team member '{id}'"));
+    }
+    if value != "auto" && !TEAM_PINS.contains(&value) {
+        return Err(format!("model must be auto, inherit, opus, sonnet or haiku, not '{value}'"));
+    }
+    let mut members = if text.trim().is_empty() {
+        BTreeMap::new()
+    } else {
+        match read_team(text) {
+            (_, true) => return Err("team-models.json is not readable as {\"members\": {...}}".into()),
+            (m, false) => m,
+        }
+    };
+    if value == "auto" {
+        members.remove(id);
+    } else {
+        members.insert(id.to_string(), value.to_string());
+    }
+    if members.is_empty() {
+        return Ok("{\n  \"members\": {},\n  \"version\": 1\n}\n".into());
+    }
+    let body: Vec<String> = members.iter().map(|(k, v)| format!("    \"{k}\": \"{v}\"")).collect();
+    Ok(format!("{{\n  \"members\": {{\n{}\n  }},\n  \"version\": 1\n}}\n", body.join(",\n")))
+}
+
+fn check_team(i: usize, c: &Change) -> Option<FieldError> {
+    if !c.project.is_empty() {
+        return Some(err(
+            i,
+            "Team models are not tied to a project.",
+            "โมเดลของทีมไม่ผูกกับโปรเจกต์",
+        ));
+    }
+    if !MEMBER_IDS.contains(&c.field.as_str()) {
+        return Some(err(
+            i,
+            format!("'{}' is not a UNO team member.", c.field),
+            format!("'{}' ไม่ใช่สมาชิกทีม UNO", c.field),
+        ));
+    }
+    if c.new != "auto" && !TEAM_PINS.contains(&c.new.as_str()) {
+        return Some(err(
+            i,
+            format!("Model must be auto, inherit, opus, sonnet or haiku, not '{}'.", c.new),
+            format!("โมเดลต้องเป็น auto, inherit, opus, sonnet หรือ haiku ไม่ใช่ '{}'", c.new),
+        ));
+    }
+    None
+}
+
 /// Applies the whole set in memory on top of `current`, then checks the rules that span fields
 /// (sensitive tier caps at L2) on the result. Each refusal names the change that caused it.
 pub fn validate(changes: &[Change], current: &Snapshot) -> Vec<FieldError> {
@@ -685,6 +890,7 @@ pub fn validate(changes: &[Change], current: &Snapshot) -> Vec<FieldError> {
                 None => Some(missing(".uno/zones file")),
                 Some(z) => check_zone(i, c, z),
             },
+            SettingFile::Team => check_team(i, c),
         };
         errors.extend(found);
     }
@@ -1017,5 +1223,73 @@ mod tests {
         let out = edit_zones(REAL_ZONES, "forbidden", None, Some("src/patients/**")).unwrap();
         assert_eq!(out.lines().count(), REAL_ZONES.lines().count() + 1);
         assert!(out.contains("**/*.tfvars\nsrc/patients/**\n# vendor-maintained"), "{out}");
+    }
+
+    const TEAM_CANON: &str = "{\n  \"members\": {\n    \"security-reviewer\": \"opus\",\n    \"test-writer\": \"sonnet\"\n  },\n  \"version\": 1\n}\n";
+
+    #[test]
+    fn team_edit_is_canonical_and_sorted() {
+        let a = edit_team("", "test-writer", "sonnet").unwrap();
+        let b = edit_team(&a, "security-reviewer", "opus").unwrap();
+        assert_eq!(b, TEAM_CANON);
+        assert_eq!(edit_team(&b, "test-writer", "sonnet").unwrap(), TEAM_CANON);
+        let messy = "{ \"version\":1, \"members\":{\"test-writer\":\"haiku\",\"security-reviewer\":\"opus\"} }";
+        assert_eq!(edit_team(messy, "test-writer", "sonnet").unwrap(), TEAM_CANON);
+        assert_eq!(read_team(&b), (BTreeMap::from([("security-reviewer".into(), "opus".into()), ("test-writer".into(), "sonnet".into())]), false));
+    }
+
+    #[test]
+    fn team_fixture_is_what_the_editor_writes() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fixtures/team-models.json");
+        assert_eq!(std::fs::read_to_string(path).unwrap(), TEAM_CANON);
+    }
+
+    #[test]
+    fn auto_removes_a_member() {
+        let t = edit_team(TEAM_CANON, "test-writer", "auto").unwrap();
+        assert_eq!(read_team(&t).0.keys().collect::<Vec<_>>(), ["security-reviewer"]);
+        assert!(!t.contains("test-writer"));
+    }
+
+    #[test]
+    fn last_auto_keeps_an_empty_members_map() {
+        let t = edit_team("", "developer", "inherit").unwrap();
+        let t = edit_team(&t, "developer", "auto").unwrap();
+        assert_eq!(t, "{\n  \"members\": {},\n  \"version\": 1\n}\n");
+        assert_eq!(read_team(&t), (BTreeMap::new(), false));
+        assert_eq!(edit_team("", "developer", "auto").unwrap(), t);
+    }
+
+    #[test]
+    fn read_team_drops_bad_entries() {
+        let text = r#"{"version":1,"members":{"architect":"opus","ghost":"opus","developer":"gpt","doc-writer":7,"test-writer":"auto","ui-designer":"inherit","note":{"x":[1,2]}}}"#;
+        let (m, bad) = read_team(text);
+        assert!(!bad);
+        assert_eq!(m.into_iter().collect::<Vec<_>>(), [("architect".into(), "opus".into()), ("ui-designer".into(), "inherit".into())]);
+    }
+
+    #[test]
+    fn read_team_flags_a_wrong_shape() {
+        for text in ["", "not json", "[]", r#"{"version":1}"#, r#"{"members":[]}"#, r#"{"members":"opus"}"#, r#"{"members":{}} trailing"#, r#"{"members":{"a":"#] {
+            assert_eq!(read_team(text), (BTreeMap::new(), true), "{text:?}");
+        }
+        assert!(edit_team("not json", "developer", "opus").is_err());
+    }
+
+    #[test]
+    fn team_rules_refuse_unknown_ids_and_values() {
+        let t = |project: &str, field: &str, new: &str| ch(SettingFile::Team, project, field, "", new, None);
+        for v in ["auto", "inherit", "opus", "sonnet", "haiku"] {
+            assert!(ok(vec![t("", "developer", v)]), "{v}");
+        }
+        for id in MEMBER_IDS {
+            assert!(ok(vec![t("", id, "opus")]), "{id}");
+        }
+        assert!(!ok(vec![t("", "uno", "opus")]));
+        assert!(!ok(vec![t("", "developer", "gpt-4")]));
+        assert!(!ok(vec![t("", "developer", "")]));
+        assert!(!ok(vec![t("internal-wiki", "developer", "opus")]));
+        assert!(edit_team("", "uno", "opus").is_err());
+        assert!(edit_team("", "developer", "gpt-4").is_err());
     }
 }

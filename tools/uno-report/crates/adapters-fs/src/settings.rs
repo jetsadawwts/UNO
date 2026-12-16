@@ -56,6 +56,7 @@ impl FsSettings {
                 let dir = self.uno.join("registry");
                 (dir.clone(), dir.join("projects.yaml"))
             }
+            FileRef::Team => (self.data.clone(), self.data.join("team-models.json")),
             FileRef::Profile(n) | FileRef::Zones(n) => {
                 if !name_ok(n) {
                     return Err(WriteError::Refused(format!("'{n}' is not a project name")));

@@ -39,6 +39,7 @@ pub fn apply_changes(
         SettingFile::Registry => FileRef::Registry,
         SettingFile::Preview => FileRef::Profile(c.project.clone()),
         SettingFile::Zones => FileRef::Zones(c.project.clone()),
+        SettingFile::Team => FileRef::Team,
     };
     let mut touched: Vec<FileRef> = changes.iter().map(file_of).collect();
     touched.sort();
@@ -78,6 +79,7 @@ pub fn apply_changes(
                     t
                 }
             }),
+            SettingFile::Team => domain::edit_team(text, &c.field, &c.new),
             SettingFile::Zones => {
                 let opt = |s: &str| (!s.is_empty()).then(|| s.to_string());
                 domain::edit_zones(text, &c.field, opt(&c.old).as_deref(), opt(&c.new).as_deref())
