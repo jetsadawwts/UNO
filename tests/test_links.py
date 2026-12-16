@@ -1,0 +1,252 @@
+#!/usr/bin/env python3
+"""Tests for linked projects (v0.5.52): plugins/core/scripts/links.py.
+Run: python3 tests/test_links.py (exit 0 = pass). Everything runs on a temp home with two fake
+projects; the real ~/UNO is never read or written.
+"""
+import importlib.util
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SCRIPT = os.path.join(ROOT, "plugins", "core", "scripts", "links.py")
+results = []
+
+
+def check(label, got, want):
+    results.append((label, got == want, got, want))
+
+
+def load_module():
+    spec = importlib.util.spec_from_file_location("links", SCRIPT)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+REG = """# UNO project registry.
+projects:
+  - name: web-portal
+    repo: org/web-portal
+    tier: internal          # open | internal | sensitive
+    autonomy: L1
+    onboarding: done        # not-started | done
+    notes: "x"
+
+  - name: his-api
+    path: ~/code/his-api
+    tier: sensitive
+    onboarding: done
+    linked: [auth-service]  # keep me
+    notes: ""
+
+  - name: auth-service
+    tier: internal
+    onboarding: done
+
+  - name: legacy
+    tier: open
+    onboarding: discovery
+"""
+
+
+def make_home():
+    home = tempfile.mkdtemp(prefix="links-test-")
+    reg = os.path.join(home, "UNO", "uno", "registry", "projects.yaml")
+    os.makedirs(os.path.dirname(reg))
+    with open(reg, "w", encoding="utf-8") as fh:
+        fh.write(REG)
+    for rel in ("UNO/projects/web-portal", "code/his-api", "UNO/projects/auth-service", "UNO/projects/legacy"):
+        os.makedirs(os.path.join(home, rel))
+    return home, reg
+
+
+def read(p):
+    with open(p, encoding="utf-8") as fh:
+        return fh.read()
+
+
+def settings_path(home, rel):
+    return os.path.join(home, rel, ".claude", "settings.local.json")
+
+
+def cli(home, reg, *args):
+    p = subprocess.run([sys.executable, SCRIPT, args[0], "--home", home, "--registry", reg, *args[1:]],
+                       capture_output=True, text=True)
+    return p.returncode, p.stdout, p.stderr
+
+
+def snapshot(home):
+    out = {}
+    for d, _, fs in os.walk(home):
+        for f in fs:
+            p = os.path.join(d, f)
+            out[p] = read(p)
+    return out
+
+
+def main():
+    L = load_module()
+    home, reg = make_home()
+    try:
+        # set_linked / read_links
+        out = L.set_linked(REG, "web-portal", ["his-api"])
+        old, new = REG.split("\n"), out.split("\n")
+        added = [l for l in new if l not in old]
+        check("set_linked adds one line after onboarding", added, ["    linked: [his-api]"])
+        check("set_linked placement", new[new.index("    linked: [his-api]") - 1].strip().startswith("onboarding: done"), True)
+        check("set_linked keeps every other line", [l for l in old if l not in new], [])
+        out2 = L.set_linked(REG, "his-api", ["web-portal", "auth-service"])
+        d = [l for l in out2.split("\n") if l not in old]
+        check("set_linked sorts and keeps the comment", d, ["    linked: [auth-service, web-portal] # keep me"])
+        check("set_linked empty removes the line", "linked:" in L.set_linked(out2, "his-api", []), False)
+        check("set_linked removal keeps the rest", L.set_linked(out2, "his-api", []).count("\n"), REG.count("\n") - 1)
+        check("read_links", L.read_links(REG), {"web-portal": [], "his-api": ["auth-service"], "auth-service": [], "legacy": []})
+        try:
+            L.set_linked(REG, "nope", ["a"])
+            check("set_linked unknown project raises", False, True)
+        except ValueError:
+            check("set_linked unknown project raises", True, True)
+        check("set_linked_edits_one_line_and_keeps_comments: crlf",
+              L.set_linked(REG.replace("\n", "\r\n"), "web-portal", ["his-api"]).count("\r\n"), REG.count("\n") + 1)
+
+        # path_key_overrides_default_root
+        check("path_key_overrides_default_root: path:", L.project_paths(REG, "his-api", home),
+              (os.path.join(home, "code", "his-api"), os.path.join(home, "UNO", "data", "his-api"), "sensitive"))
+        check("path_key_overrides_default_root: default", L.project_paths(REG, "web-portal", home),
+              (os.path.join(home, "UNO", "projects", "web-portal"), os.path.join(home, "UNO", "data", "web-portal"), "internal"))
+
+        # merge / strip settings
+        base = json.dumps({"model": "x", "permissions": {"defaultMode": "acceptEdits", "deny": ["Read(./.env)"],
+                                                         "additionalDirectories": ["/d"]}, "env": {"A": "1"}})
+        m = L.merge_settings(base, "/o")
+        j = json.loads(m)
+        check("merge keeps keys and order", list(j), ["model", "permissions", "env"])
+        check("merge adds dir and 4 denies", (j["permissions"]["additionalDirectories"], j["permissions"]["deny"]),
+              (["/d", "/o"], ["Read(./.env)", "Edit(/o/**)", "Write(/o/**)", "MultiEdit(/o/**)", "NotebookEdit(/o/**)"]))
+        check("merge format", m.endswith("}\n") and '\n  "model": "x"' in m, True)
+        check("merge twice is the same", L.merge_settings(m, "/o"), m)
+        check("merge from empty", json.loads(L.merge_settings("", "/o"))["permissions"]["additionalDirectories"], ["/o"])
+        check("strip is the inverse", json.loads(L.strip_settings(m, "/o")), json.loads(base))
+        try:
+            L.merge_settings("{bad", "/o")
+            check("merge bad json raises", False, True)
+        except ValueError:
+            check("merge bad json raises", True, True)
+
+        # cache
+        d = os.path.join(home, "cachetest")
+        check("load_cache missing", L.load_cache(d), [])
+        L.write_cache(d, [{"name": "b"}, {"name": "a"}])
+        check("write_cache sorted + version", json.loads(read(os.path.join(d, "links.json"))),
+              {"version": 1, "links": [{"name": "a"}, {"name": "b"}]})
+        with open(os.path.join(d, "links.json"), "w") as fh:
+            fh.write("{garbage")
+        check("load_cache bad file", L.load_cache(d), [])
+
+        # plan_writes_nothing
+        before = snapshot(home)
+        rc, out, err = cli(home, reg, "plan", "web-portal", "his-api")
+        check("plan_writes_nothing: rc", rc, 0)
+        check("plan_writes_nothing: files", snapshot(home) == before, True)
+        check("plan lists registry, settings, cache", all(w in out for w in ("registry: web-portal", "registry: his-api", "settings:", "cache:")), True)
+
+        # link_writes_both_entries_settings_and_caches
+        wp_root = os.path.join(home, "UNO", "projects", "web-portal")
+        his_root = os.path.join(home, "code", "his-api")
+        os.makedirs(os.path.join(wp_root, ".claude"))
+        with open(settings_path(home, "UNO/projects/web-portal"), "w") as fh:
+            fh.write(json.dumps({"permissions": {"deny": ["Bash(rm -rf:*)"]}, "env": {"K": "v"}}, indent=2) + "\n")
+        rc, out, err = cli(home, reg, "apply", "web-portal", "his-api")
+        check("apply rc", (rc, err), (0, ""))
+        check("apply mentions new sessions", "new sessions" in out, True)
+        links = L.read_links(read(reg))
+        check("both entries linked", (links["web-portal"], links["his-api"]), (["his-api"], ["auth-service", "web-portal"]))
+        check("comment kept in registry", "linked: [auth-service, web-portal] # keep me" in read(reg), True)
+        s = json.loads(read(settings_path(home, "UNO/projects/web-portal")))
+        check("web-portal settings", (s["permissions"]["additionalDirectories"], s["permissions"]["deny"], s["env"]),
+              ([his_root], ["Bash(rm -rf:*)"] + [f"{t}({his_root}/**)" for t in ("Edit", "Write", "MultiEdit", "NotebookEdit")], {"K": "v"}))
+        s2 = json.loads(read(settings_path(home, "code/his-api")))
+        check("his-api settings created", s2["permissions"]["additionalDirectories"], [wp_root])
+        c = json.loads(read(os.path.join(home, "UNO", "data", "web-portal", "links.json")))
+        check("web-portal cache", c, {"version": 1, "links": [{
+            "name": "his-api", "root": his_root, "data": os.path.join(home, "UNO", "data", "his-api"), "tier": "sensitive",
+            "worktree": os.path.join(home, "UNO", "data", "web-portal", "linked-worktrees", "his-api")}]})
+        c2 = L.load_cache(os.path.join(home, "UNO", "data", "his-api"))
+        check("his-api cache has web-portal only (auth-service is one-sided)", [e["name"] for e in c2], ["web-portal"])
+
+        # link_is_idempotent
+        snap = snapshot(home)
+        rc, _, _ = cli(home, reg, "apply", "his-api", "web-portal")
+        check("link_is_idempotent: rc", rc, 0)
+        check("link_is_idempotent: nothing changed", snapshot(home) == snap, True)
+
+        # remove_keeps_owner_rules
+        with open(settings_path(home, "UNO/projects/web-portal")) as fh:
+            cur = json.load(fh)
+        cur["permissions"]["deny"].append("Read(./secret.txt)")
+        with open(settings_path(home, "UNO/projects/web-portal"), "w") as fh:
+            fh.write(json.dumps(cur, indent=2) + "\n")
+        rc, _, _ = cli(home, reg, "remove", "web-portal", "his-api")
+        s = json.loads(read(settings_path(home, "UNO/projects/web-portal")))
+        check("remove_keeps_owner_rules", (rc, s["permissions"]["deny"], s["permissions"]["additionalDirectories"]),
+              (0, ["Bash(rm -rf:*)", "Read(./secret.txt)"], []))
+        links = L.read_links(read(reg))
+        check("remove clears both entries", (links["web-portal"], links["his-api"]), ([], ["auth-service"]))
+        check("remove clears cache", L.load_cache(os.path.join(home, "UNO", "data", "web-portal")), [])
+        snap = snapshot(home)
+        rc, _, _ = cli(home, reg, "remove", "web-portal", "his-api")
+        check("remove on an unlinked pair is a no-op", (rc, snapshot(home) == snap), (0, True))
+
+        # refuses_self_unknown_and_not_onboarded
+        snap = snapshot(home)
+        for label, args in (("self", ("web-portal", "web-portal")), ("unknown", ("web-portal", "nope")),
+                            ("not onboarded", ("web-portal", "legacy")), ("bad name", ("web-portal", "../x"))):
+            for cmd in ("plan", "apply", "remove"):
+                rc, _, err = cli(home, reg, cmd, *args)
+                check(f"refuses_self_unknown_and_not_onboarded: {cmd} {label}", (rc, bool(err)), (2, True))
+        check("refusals write nothing", snapshot(home) == snap, True)
+        shutil.rmtree(os.path.join(home, "UNO", "projects", "auth-service"))
+        rc, _, err = cli(home, reg, "apply", "web-portal", "auth-service")
+        check("missing project root refused", (rc, "root" in err), (2, True))
+        os.makedirs(os.path.join(home, "UNO", "projects", "auth-service"))
+        with open(settings_path(home, "UNO/projects/web-portal"), "w") as fh:
+            fh.write("{bad")
+        snap = snapshot(home)
+        rc, _, err = cli(home, reg, "apply", "web-portal", "auth-service")
+        check("bad settings JSON refused before any write", (rc, snapshot(home) == snap), (2, True))
+        os.remove(settings_path(home, "UNO/projects/web-portal"))
+
+        # one_sided_link_is_reported_and_repaired (his-api lists auth-service, auth-service does not)
+        rc, out, _ = cli(home, reg, "check")
+        check("one_sided_link_is_reported: rc", rc, 1)
+        check("one_sided_link_is_reported: text", "one-sided link: his-api lists auth-service" in out, True)
+        check("half link does not enter the cache", L.load_cache(os.path.join(home, "UNO", "data", "his-api")), [])
+        rc, _, err = cli(home, reg, "apply", "auth-service", "his-api")
+        check("one_sided_link_is_repaired: rc", (rc, err), (0, ""))
+        links = L.read_links(read(reg))
+        check("one_sided_link_is_repaired: both sides", (links["his-api"], links["auth-service"]), (["auth-service"], ["his-api"]))
+        rc, out, _ = cli(home, reg, "check")
+        check("check ok after repair", (rc, out.strip()), (0, "links: ok"))
+        # stale cache
+        os.remove(os.path.join(home, "UNO", "data", "auth-service", "links.json"))
+        rc, out, _ = cli(home, reg, "check")
+        check("check reports stale cache", (rc, "stale cache" in out), (1, True))
+        rc, _, _ = cli(home, reg, "apply", "auth-service", "his-api")
+        check("apply refreshes a stale cache", cli(home, reg, "check")[0], 0)
+    finally:
+        shutil.rmtree(home, ignore_errors=True)
+
+    bad = [x for x in results if not x[1]]
+    for label, ok, got, want in results:
+        if not ok:
+            print("FAIL", label, "got", got, "want", want)
+    print("UNO links tests: %d/%d passed" % (len(results) - len(bad), len(results)))
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

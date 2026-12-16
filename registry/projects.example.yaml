@@ -22,4 +22,5 @@ projects:
     plugins: [core]          # tier rules live in core
     uno_release: v0.2.0
     onboarding: not-started
+    # linked: [internal-wiki]  # two-way link made by /core:link (never edit by hand); sorted names
     notes: "patient data in src/patients, HIS integration"
