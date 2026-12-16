@@ -241,6 +241,8 @@ fn team_table_has_a_select_per_member_disabled_when_locked() {
         assert!(tag.contains("data-file=\"team\"") && tag.contains("data-project=\"\"") && tag.contains(" disabled"), "{id}: <{tag}");
     }
     assert_eq!(team.matches("<select ").count(), 12);
+    assert_eq!(team.split("</tr>").next().unwrap().matches("<th>").count(), 4, "four columns");
+    assert!(team.contains("<th><span class=\"l-en\">Used</span><span class=\"l-th\">ใช้จริง</span></th>") && !team.contains("7 วัน") && !team.contains("7 days"));
     let eps = team.split("data-field=\"security-reviewer\"").nth(1).unwrap().split("</select>").next().unwrap();
     assert!(eps.starts_with(" data-old=\"opus\"") && eps.contains("<option value=\"opus\" selected>"), "{eps}");
     let alpha = team.split("data-field=\"intake-triager\"").nth(1).unwrap().split("</select>").next().unwrap();

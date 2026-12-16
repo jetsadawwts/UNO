@@ -200,14 +200,14 @@ pub(crate) fn team_error_note() -> String {
 }
 
 /// The team table: one row per member (not Uno) with the model the owner pinned (auto = none) and
-/// the models its stops used, whether they matched what was expected (v0.5.47 judgement). The
+/// the models its stops used with whether they matched what was expected (v0.5.47 judgement). The
 /// selects edit `team-models.json`; the page refreshes the whole table live.
 pub(crate) fn team_table(projects: &[Project], s: Option<&Snapshot>) -> String {
     let all: Vec<&Project> = projects.iter().collect();
     let rows = model_rows(&all);
     let mut out = if s.is_some_and(|s| s.team_error) { team_error_note() } else { String::new() };
-    out += &format!("<div class=\"tablebox\"><table><thead><tr><th>{}</th><th>{}</th><th>{}</th><th>{}</th><th>{}</th></tr></thead><tbody>",
-                    t("Member", "สมาชิก"), t("Role", "หน้าที่"), t("Model setting", "การตั้ง"), t("Models used", "โมเดลที่ใช้"), t("Recent use", "การใช้งานล่าสุด"));
+    out += &format!("<div class=\"tablebox\"><table><thead><tr><th>{}</th><th>{}</th><th>{}</th><th>{}</th></tr></thead><tbody>",
+                    t("Member", "สมาชิก"), t("Role", "หน้าที่"), t("Model setting", "การตั้ง"), t("Used", "ใช้จริง"));
     for (name, en, th) in MEMBERS.iter().skip(1) {
         let mine: Vec<&domain::ModelRow> = rows.iter().filter(|r| r.member == *name).collect();
         let models = mine.iter().map(|r| if r.model.is_empty() { "?".to_string() } else { r.model.clone() }).collect::<Vec<_>>().join(", ");
@@ -223,7 +223,7 @@ pub(crate) fn team_table(projects: &[Project], s: Option<&Snapshot>) -> String {
         };
         let id = MEMBER_IDS.iter().find(|id| domain::agent_name(id) == *name).copied().unwrap_or_default();
         let pinned = s.and_then(|s| s.team.get(id)).map(String::as_str).unwrap_or("auto");
-        out += &format!("<tr data-member=\"{name}\"><td>{name}</td><td>{}</td><td>{}</td><td>{}</td><td><span class=\"pill{class}\">{}</span></td></tr>",
+        out += &format!("<tr data-member=\"{name}\"><td>{name}</td><td>{}</td><td>{}</td><td>{} <span class=\"pill{class}\">{}</span></td></tr>",
                         t(en, th), team_select(id, pinned), if models.is_empty() { "<span class=\"muted\">—</span>".into() } else { esc(&models) }, t(&pen, &pth));
     }
     out + "</tbody></table></div>"
