@@ -510,6 +510,7 @@ def main():
         ("route c2, plain path", f"python3 {route_py} c2 --since abc123 --task T7", True),
         ("ledger set", f'python3 "{ledger_py}" set --task T7 --item L3 --status done --evidence src/a.py', True),
         ("task_queue (v0.5.48)", f'python3 "{os.path.join(scripts, "task_queue.py")}" --json', True),
+        ("team_models (v0.5.51)", f'python3 "{os.path.join(scripts, "team_models.py")}" developer', True),
         ("chained command", f'python3 "{route_py}" c1 --request; rm -rf x', False),
         ("pipe", f'python3 "{route_py}" c1 --request | tee out', False),
         ("substitution", f'python3 "{route_py}" c1 --plan $(cat x)', False),

@@ -140,6 +140,8 @@ No code edit before the owner approves a plan. The `guard_plan` hook enforces it
 
 Never dispatch a `general-purpose` agent for code, review or tests.
 
+**Pinned models (v0.5.51):** the owner may pin a model per member in Settings. Before each member call, read the pin: `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/team_models.py" <id>` (`<id>` is the part after `core:`, e.g. `developer`). A value `opus`, `sonnet` or `haiku` ⇒ pass `model: <value>` on the call, even when Superpowers' template picks another model; `inherit` ⇒ omit `model`; `auto` ⇒ today's rule (keep Superpowers' model choice). A hook denies a call that does not match the pin, and its message says how to call again.
+
 **If Superpowers is not installed**, use the built-in loop, one plan step at a time:
 1. **Plan** the step's brief (4-part, `references/subagent-brief.md`, with the ledger id); Delta's tests first when the step needs them (characterization tests first, committed by Mu as their own step).
 2. **Act**: the step's owner changes the files and Mu commits the step (Mu's own code step: Mu does both). Note the sha before the step.

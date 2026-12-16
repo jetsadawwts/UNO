@@ -143,6 +143,15 @@
         ]
       },
       {
+        "matcher": "Task|Agent",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/guard_model.py\""
+          }
+        ]
+      },
+      {
         "matcher": "Skill|Task|Agent",
         "hooks": [
           {

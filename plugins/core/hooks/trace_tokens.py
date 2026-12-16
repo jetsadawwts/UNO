@@ -96,20 +96,39 @@ def pinned_model(ident):
     return ""
 
 
-def expected_model(agent_type):
+def team_pin(ident, pins=None):
+    """The owner's pin for this member from team-models.json ("" = none/auto; "inherit" kept)."""
+    try:
+        if pins is None:
+            sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "scripts"))
+            import team_models
+            pins, _ = team_models.load(team_models.default_path())
+        return pins.get(ident, "")
+    except Exception:
+        return ""
+
+
+def expected_model(agent_type, pins=None):
     """What a `core:<id>` member should run on, as Claude Code would resolve it, else "".
 
-    A pin wins; an alias pin (opus, sonnet, haiku) goes through ANTHROPIC_DEFAULT_<ALIAS>_MODEL when
-    that is set (uno-local maps them). No pin: CLAUDE_CODE_SUBAGENT_MODEL when set, else "" (= Uno's model).
+    The owner's team-models pin comes first: inherit = "" (Uno's model); an alias goes through
+    ANTHROPIC_DEFAULT_<ALIAS>_MODEL when set. Else the agent file's pin (same alias rule). No pin:
+    CLAUDE_CODE_SUBAGENT_MODEL when set, else "" (= Uno's model). `pins` is for tests.
     """
     try:
         prefix, _, ident = agent_type.partition(":")
         if prefix != "core" or not AGENT_ID.fullmatch(ident):
             return ""
-        try:
-            pin = pinned_model(ident)
-        except OSError:
-            pin = ""
+        owner = team_pin(ident, pins)
+        if owner == "inherit":
+            return ""
+        if owner:
+            pin = owner
+        else:
+            try:
+                pin = pinned_model(ident)
+            except OSError:
+                pin = ""
         if pin.lower() in ("opus", "sonnet", "haiku"):
             return safe_env("ANTHROPIC_DEFAULT_%s_MODEL" % pin.upper()) or pin
         return pin or safe_env("CLAUDE_CODE_SUBAGENT_MODEL")
