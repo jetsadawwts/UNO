@@ -2,6 +2,10 @@
 
 Newest first. Each entry: what changed, why, and what to do after updating.
 
+## v0.5.51 — 2026-12-16
+**Mu moves to `qwen4:35b-a3b`.** `plugins/core/agents/developer.md` now pins `model: qwen4:35b-a3b` (was `qwen3.8:27b`). v0.5.50 (the Settings tab) is on its own branch and not part of this release.
+- **After updating:** make sure the session's backend serves `qwen4:35b-a3b` (`ollama pull` it on the Ollama server), then update the `core` plugin. No dashboard reinstall is needed.
+
 ## v0.5.49 — 2026-12-09
 **A new dashboard: open it and see what needs you first.** Spec: `docs/superpowers/specs/2026-12-09-dashboard-redesign-design.md`, plan: `docs/superpowers/plans/2026-12-09-dashboard-redesign.md`, approved look: the "UNO Dashboard redesign" canvas.
 - **Overview:** a headline with how many things need you ("3 things need you today"), project filter chips (all projects or one, remembered), then **Needs attention** (escalated tasks, members on the wrong model, open tasks with unfinished subtasks, tasks waiting for approval; the first 8, the rest folded), **Up next** (one queue across projects, same order as `task_queue.py`), four numbers (done, in progress, approved plans, tokens with cache share), the 5 latest events with "See all" (25), and one card per project (live session status, open sessions, progress bar, done / in progress / blocked / security reviews, last activity). A card opens the project page.
