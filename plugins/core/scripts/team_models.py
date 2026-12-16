@@ -7,8 +7,8 @@ The file is written by the UNO report's Settings page: {"version": 1, "members":
 Only pinned members appear. A blank or missing file means no pins. A wrong-shape or unparseable
 file means no pins plus an error flag (everyone is auto; work is never blocked). Unknown ids and bad
 values inside a valid `members` object are dropped one by one, with no error flag. Same rules as the
-Rust reader. The file is found through the passwd home, never $HOME; UNO_TEAM_MODELS_FILE overrides
-the path (tests).
+Rust reader. The file is found through the passwd home, never $HOME or any environment variable
+(a project's settings can set env, so the path must not be steerable from there).
 """
 import json
 import os
@@ -22,9 +22,6 @@ VALUES = ("inherit", "opus", "sonnet", "haiku")
 
 
 def default_path():
-    override = os.environ.get("UNO_TEAM_MODELS_FILE", "").strip()
-    if override:
-        return override
     return os.path.join(pwd.getpwuid(os.getuid()).pw_dir, "UNO", "data", "team-models.json")
 
 

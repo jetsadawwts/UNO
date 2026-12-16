@@ -100,7 +100,9 @@ def team_pin(ident, pins=None):
     """The owner's pin for this member from team-models.json ("" = none/auto; "inherit" kept)."""
     try:
         if pins is None:
-            sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "scripts"))
+            scripts = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "scripts")
+            if scripts not in sys.path:
+                sys.path.insert(0, scripts)
             import team_models
             pins, _ = team_models.load(team_models.default_path())
         return pins.get(ident, "")
@@ -111,14 +113,17 @@ def team_pin(ident, pins=None):
 def expected_model(agent_type, pins=None):
     """What a `core:<id>` member should run on, as Claude Code would resolve it, else "".
 
-    The owner's team-models pin comes first: inherit = "" (Uno's model); an alias goes through
-    ANTHROPIC_DEFAULT_<ALIAS>_MODEL when set. Else the agent file's pin (same alias rule). No pin:
-    CLAUDE_CODE_SUBAGENT_MODEL when set, else "" (= Uno's model). `pins` is for tests.
+    CLAUDE_CODE_SUBAGENT_MODEL wins over everything when set (it wins at runtime). Else the owner's
+    team-models pin: inherit = "" (Uno's model); an alias goes through ANTHROPIC_DEFAULT_<ALIAS>_MODEL
+    when set. Else the agent file's pin (same alias rule), else "" (= Uno's model). `pins` is for tests.
     """
     try:
         prefix, _, ident = agent_type.partition(":")
         if prefix != "core" or not AGENT_ID.fullmatch(ident):
             return ""
+        override = safe_env("CLAUDE_CODE_SUBAGENT_MODEL")
+        if override:
+            return override
         owner = team_pin(ident, pins)
         if owner == "inherit":
             return ""

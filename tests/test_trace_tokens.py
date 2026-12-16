@@ -127,8 +127,8 @@ def main():
         check("path traversal is refused", exp("core:..x"), "")
         check("CLAUDE_CODE_SUBAGENT_MODEL is the expectation of an unpinned member",
               exp("core:doc-writer", env_extra={"CLAUDE_CODE_SUBAGENT_MODEL": "claude-haiku-5-5"}), "claude-haiku-5-5")
-        check("a pin wins over CLAUDE_CODE_SUBAGENT_MODEL",
-              exp("core:developer", env_extra={"CLAUDE_CODE_SUBAGENT_MODEL": "claude-haiku-5-5"}), "qwen3-coder:30b")
+        check("CLAUDE_CODE_SUBAGENT_MODEL wins over a pin (it wins at runtime)",
+              exp("core:developer", env_extra={"CLAUDE_CODE_SUBAGENT_MODEL": "claude-haiku-5-5"}), "claude-haiku-5-5")
         check("an alias pin resolves through ANTHROPIC_DEFAULT_<ALIAS>_MODEL",
               exp("core:architect", env_extra={"ANTHROPIC_DEFAULT_OPUS_MODEL": "qwen3-coder:30b"}), "qwen3-coder:30b")
         check("other plugins stay empty even with CLAUDE_CODE_SUBAGENT_MODEL",

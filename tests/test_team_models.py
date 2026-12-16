@@ -4,8 +4,10 @@ trace_tokens.expected_model. Run: python3 tests/test_team_models.py (exit 0 = pa
 Everything runs on a temp folder; the real ~/UNO is never read (UNO_TEAM_MODELS_FILE).
 """
 import importlib.util
+import io
 import json
 import os
+import pwd
 import shutil
 import subprocess
 import sys
@@ -43,13 +45,21 @@ def call(sub, model=None, tool="Agent"):
 
 
 def run_hook(pins_file, event, raw=None, proj=None):
-    env = {k: v for k, v in os.environ.items() if not k.startswith("ANTHROPIC_")}
-    env["UNO_TEAM_MODELS_FILE"] = pins_file
+    """guard_model.main(path) in-process with a faked stdin; -> (exit code, stderr text)."""
+    old = (sys.stdin, sys.stderr, os.environ.get("CLAUDE_PROJECT_DIR"))
+    sys.stdin = io.StringIO(raw if raw is not None else json.dumps(event))
+    sys.stderr = io.StringIO()
     if proj:
-        env["CLAUDE_PROJECT_DIR"] = proj
-    r = subprocess.run([sys.executable, HOOK], input=raw if raw is not None else json.dumps(event),
-                       capture_output=True, text=True, env=env)
-    return r.returncode, r.stdout + r.stderr
+        os.environ["CLAUDE_PROJECT_DIR"] = proj
+    try:
+        code = gm.main(pins_file)
+        return code, sys.stderr.getvalue()
+    finally:
+        sys.stdin, sys.stderr = old[0], old[1]
+        if old[2] is None:
+            os.environ.pop("CLAUDE_PROJECT_DIR", None)
+        else:
+            os.environ["CLAUDE_PROJECT_DIR"] = old[2]
 
 
 def main():
@@ -61,7 +71,7 @@ def main():
             with open(pf, "w", encoding="utf-8") as fh:
                 fh.write(text)
 
-        pins = {"developer": "inherit", "architect": "opus", "test-writer": "sonnet", "doc-writer": "haiku"}
+        pins = {"developer": "inherit", "security-reviewer": "inherit", "architect": "opus", "test-writer": "sonnet", "doc-writer": "haiku"}
         write(json.dumps({"version": 1, "members": pins}))
 
         # hook rule, every row, through the real process
@@ -71,27 +81,29 @@ def main():
             ("sonnet pin denies no model", call("core:test-writer"), 2),
             ("opus pin allows opus", call("core:architect", "opus"), 0),
             ("haiku pin denies opus", call("core:doc-writer", "opus"), 2),
-            ("inherit pin allows no model", call("core:developer"), 0),
-            ("inherit pin allows model inherit", call("core:developer", "inherit"), 0),
+            ("inherit_pin_on_member_with_frontmatter_model_requires_explicit_inherit: absent denied", call("core:developer"), 2),
+            ("inherit_pin_on_member_with_frontmatter_model_requires_explicit_inherit: inherit allowed", call("core:developer", "inherit"), 0),
+            ("inherit_pin_without_frontmatter_allows_absent_model", call("core:security-reviewer"), 0),
+            ("inherit_pin_without_frontmatter_allows_model_inherit", call("core:security-reviewer", "inherit"), 0),
             ("inherit_pin_refuses_an_explicit_other_model", call("core:developer", "haiku"), 2),
             ("Task tool is covered too", call("core:architect", "haiku", tool="Task"), 2),
             ("non-core agent passes", call("superpowers:code-reviewer", "haiku"), 0),
             ("general-purpose passes", call("general-purpose", "haiku"), 0),
-            ("unpinned member passes", call("core:security-reviewer", "haiku"), 0),
+            ("unpinned member passes", call("core:intake-triager", "haiku"), 0),
             ("other tools pass", {"tool_name": "Bash", "tool_input": {"command": "ls"}}, 0),
         ]
         for label, ev, want in rows:
             check(label, run_hook(pf, ev)[0], want)
         check("non_core_and_unpinned_pass (decide)",
-              (gm.decide(call("core:unknown-x", "haiku"), pins), gm.decide(call("core:security-reviewer"), pins)),
+              (gm.decide(call("core:unknown-x", "haiku"), pins), gm.decide(call("core:intake-triager"), pins)),
               ((True, ""), (True, "")))
 
         # deny message
         code, out = run_hook(pf, call("core:developer", "haiku"))
         check("deny_reason inherit: Greek name", "Mu" in out and "developer" in out, True)
         check("deny_reason inherit: pinned value", "inherit" in out, True)
-        check("deny_reason inherit: fix English", "call again without model" in out, True)
-        check("deny_reason inherit: Thai", "วิธีแก้" in out and "ไม่ใส่ model" in out, True)
+        check("deny_reason inherit: fix English", "call again with model: inherit" in out, True)
+        check("deny_reason inherit: Thai", "วิธีแก้" in out and "เรียกอีกครั้งโดยใส่ model: inherit" in out, True)
         code, out = run_hook(pf, call("core:architect", "haiku"))
         check("deny_reason_names_member_value_and_fix_in_both_languages: English",
               "Lambda" in out and "'opus'" in out and "call again with model: opus" in out, True)
@@ -133,7 +145,7 @@ def main():
         write(json.dumps({"version": 1, "members": pins}))
         check("hook_errors_allow: garbage stdin", run_hook(pf, None, raw="not json")[0], 0)
         check("hook_errors_allow: tool_input is a string", run_hook(pf, {"tool_name": "Agent", "tool_input": "x"})[0], 0)
-        check("hook_errors_allow: model is a number", run_hook(pf, call("core:architect", 5))[0], 2)
+        check("model is a number is denied", run_hook(pf, call("core:architect", 5))[0], 2)
         check("hook_errors_allow: subagent_type is a number",
               run_hook(pf, {"tool_name": "Agent", "tool_input": {"subagent_type": 7}})[0], 0)
 
@@ -146,10 +158,14 @@ def main():
             os.environ["ANTHROPIC_DEFAULT_SONNET_MODEL"] = "qwen3-coder:30b"
             check("expected_model: alias goes through env", tt.expected_model("core:developer", {"developer": "sonnet"}), "qwen3-coder:30b")
             os.environ["CLAUDE_CODE_SUBAGENT_MODEL"] = "claude-haiku-5-5"
-            check("expected_model: inherit pin beats CLAUDE_CODE_SUBAGENT_MODEL", tt.expected_model("core:developer", {"developer": "inherit"}), "")
+            check("subagent_model_env_wins_over_pins: inherit", tt.expected_model("core:developer", {"developer": "inherit"}), "claude-haiku-5-5")
+            check("subagent_model_env_wins_over_pins: alias", tt.expected_model("core:architect", {"architect": "opus"}), "claude-haiku-5-5")
+            check("subagent_model_env_wins_over_pins: agent file pin", tt.expected_model("core:developer", {}), "claude-haiku-5-5")
             check("expected_model: auto falls back to today's rule", tt.expected_model("core:architect", {}), "claude-haiku-5-5")
+            os.environ.pop("CLAUDE_CODE_SUBAGENT_MODEL")
             check("expected_model: owner pin beats the agent file's pin", tt.expected_model("core:developer", {"developer": "opus"}), "opus")
             check("expected_model: no owner pin keeps the agent file's pin", tt.expected_model("core:developer", {}), "qwen3.8:27b")
+            check("expected_model: inherit pin on a member with a frontmatter model is Uno's model", tt.expected_model("core:developer", {"developer": "inherit"}), "")
             check("expected_model: non-core stays empty", tt.expected_model("superpowers:x", {"x": "opus"}), "")
         finally:
             for k in ("ANTHROPIC_DEFAULT_SONNET_MODEL", "CLAUDE_CODE_SUBAGENT_MODEL"):
@@ -162,13 +178,27 @@ def main():
 
         # CLI
         write(json.dumps({"version": 1, "members": {"architect": "opus"}}))
-        env = dict(os.environ, UNO_TEAM_MODELS_FILE=pf)
-        cli = lambda a: subprocess.run([sys.executable, SCRIPT] + a, capture_output=True, text=True, env=env).stdout.strip()
+        # CLI reads the passwd home; fake it with a wrapper that patches default_path
+        wrap = ("import sys,runpy,importlib.util as u;sys.argv=['t']+sys.argv[1:];"
+                "s=u.spec_from_file_location('team_models',%r);m=u.module_from_spec(s);s.loader.exec_module(m);"
+                "m.default_path=lambda:%r;sys.modules['team_models']=m;sys.exit(m.main(sys.argv))" % (SCRIPT, pf))
+        cli = lambda a: subprocess.run([sys.executable, "-c", wrap] + a, capture_output=True, text=True).stdout.strip()
         check("cli prints the pin", cli(["architect"]), "opus")
         check("cli_prints_auto_for_unpinned", cli(["developer"]), "auto")
         check("cli prints auto with no argument", cli([]), "auto")
-        check("default_path uses the passwd home, not $HOME",
-              (lambda: (os.environ.pop("UNO_TEAM_MODELS_FILE", None), tm.default_path().endswith("/UNO/data/team-models.json"))[1])(), True)
+        saved_env = {k: os.environ.get(k) for k in ("HOME", "UNO_TEAM_MODELS_FILE")}
+        try:
+            os.environ["HOME"] = tmp
+            os.environ["UNO_TEAM_MODELS_FILE"] = os.path.join(tmp, "evil.json")
+            dp = tm.default_path()
+        finally:
+            for k, v in saved_env.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+        check("default_path ignores $HOME and env overrides", dp, pwd.getpwuid(os.getuid()).pw_dir + "/UNO/data/team-models.json")
+        check("default_path is not under fake $HOME", dp.startswith(tmp), False)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
