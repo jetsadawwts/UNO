@@ -83,6 +83,20 @@ fn stamp_changes_when_a_file_grows() {
 }
 
 #[test]
+fn stamp_changes_when_team_models_changes() {
+    let d = temp("stampteam");
+    std::fs::create_dir_all(d.join("a")).unwrap();
+    let s = FsStore { root: d.clone() };
+    let none = s.stamp();
+    std::fs::write(d.join("team-models.json"), "{\"version\":1,\"members\":{}}").unwrap();
+    let made = s.stamp();
+    assert_ne!(none, made, "a new file");
+    std::fs::write(d.join("team-models.json"), "{ not json").unwrap();
+    assert_ne!(made, s.stamp(), "a hand edit or corruption");
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
 fn manual_reads_both_languages() {
     let m = FsManual { en_path: fixture().join("manual.md") }.manual();
     assert!(m.en.unwrap().starts_with("# Fixture manual"));

@@ -5,7 +5,8 @@
 
 The file is written by the UNO report's Settings page: {"version": 1, "members": {"<id>": "<value>"}}.
 Only pinned members appear. A blank or missing file means no pins. A wrong-shape or unparseable
-file means no pins plus an error flag (everyone is auto; work is never blocked). Unknown ids and bad
+file, or one whose top-level `version` is present and not 1 (a newer format), means no pins plus an
+error flag (everyone is auto; work is never blocked). Unknown ids and bad
 values inside a valid `members` object are dropped one by one, with no error flag. Same rules as the
 Rust reader. The file is found through the passwd home, never $HOME or any environment variable
 (a project's settings can set env, so the path must not be steerable from there).
@@ -38,11 +39,13 @@ def load(path):
         return {}, False
     try:
         doc = json.loads(text)
-    except ValueError:
+    except Exception:  # ValueError, RecursionError (deeply nested), MemoryError ...: never raise
         return {}, True
     members = doc.get("members") if isinstance(doc, dict) else None
     if not isinstance(members, dict):
         return {}, True
+    if "version" in doc and not (type(doc["version"]) is int and doc["version"] == 1):
+        return {}, True  # a newer file: an older reader neither reads nor rewrites it
     return {k: v for k, v in members.items() if k in AGENT_IDS and v in VALUES}, False
 
 

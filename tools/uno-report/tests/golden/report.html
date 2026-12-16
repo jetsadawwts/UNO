@@ -1800,6 +1800,7 @@ function zitem(p,fixed,add){return '<li class="szi'+(fixed?' fixed':'')+(add?' a
 function levelRule(){root.querySelectorAll('.sproj').forEach(p=>{var t=p.querySelector('select[data-field=tier]'),l3=p.querySelector('.slv button[data-v=L3]');
  if(t&&l3)l3.disabled=!st.unlocked||t.value==='sensitive'})}
 function enable(on){root.querySelectorAll('[data-file],[data-auto]').forEach(el=>{
+ if(el.hasAttribute('data-locked')){el.disabled=true;return}
  if(/^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName))el.disabled=!on;else el.querySelectorAll('button').forEach(b=>b.disabled=!on)});levelRule()}
 function clearErrs(){root.querySelectorAll('.fe').forEach(x=>x.remove())}
 function fill(snap){st.snap=snap;var reg={};snap.registry.forEach(e=>reg[e.name]=e);clearErrs();

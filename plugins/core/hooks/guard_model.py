@@ -2,9 +2,9 @@
 """PreToolUse hook (Task|Agent): enforce the owner's pinned model for a UNO member (v0.5.51).
 
 Reads ~/UNO/data/team-models.json through scripts/team_models.py. For `subagent_type` core:<id> with
-a pinned value v: inherit -> `model` must be `inherit`, or absent when the member's agent file has no
-frontmatter `model:` (an absent model would run on that file's model); opus|sonnet|haiku -> `model`
-must equal v. Otherwise exit 2 with an English + Thai reason that names the member, the pin and the fix.
+a pinned value v: inherit -> `model` must be absent or empty (Claude Code's Agent tool takes only an
+alias, so "Uno's model" means leaving `model` out; the literal `inherit` is accepted too); opus|sonnet|haiku
+-> `model` must equal v. Otherwise exit 2 with an English + Thai reason that names the member, the pin and the fix.
 Non-core or unpinned calls pass. Any error allows the call (exit 0). Denials go to .uno/audit.log.
 """
 import json
@@ -23,15 +23,6 @@ GREEK = {"intake-triager": "Alpha", "codebase-explorer": "Beta", "ui-designer": 
          "data-engineer": "Kappa", "architect": "Lambda", "developer": "Mu"}
 
 
-def file_model(ident):
-    """The member's frontmatter model ("" = none/inherit). Errors read as none (allow)."""
-    try:
-        import trace_tokens
-        return trace_tokens.pinned_model(ident)
-    except Exception:
-        return ""
-
-
 def decide(event, pins):
     """-> (allow, reason)."""
     params = event.get("tool_input") or {}
@@ -46,9 +37,9 @@ def decide(event, pins):
     if model is not None and not isinstance(model, str):
         model = str(model)
     if pin == "inherit":
-        if model == "inherit" or (model in (None, "") and not file_model(ident)):
+        if model in (None, "", "inherit"):
             return True, ""
-        fix_en, fix_th = "call again with model: inherit", "เรียกอีกครั้งโดยใส่ model: inherit"
+        fix_en, fix_th = "call again without model", "เรียกอีกครั้งโดยไม่ใส่ model"
     else:
         if model == pin:
             return True, ""

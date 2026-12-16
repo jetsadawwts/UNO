@@ -51,6 +51,8 @@ pub struct Snapshot {
     pub team: BTreeMap<String, String>,
     /// The file exists but cannot be read as `{"members": {...}}`: everyone is auto.
     pub team_error: bool,
+    /// The file is readable but written by a newer uno-report (`version` is not 1): shown read-only.
+    pub team_newer: bool,
 }
 
 /// The 12 UNO team agent ids, in alphabetical order.
@@ -675,6 +677,8 @@ fn check_zone(i: usize, c: &Change, zones: &mut (Vec<String>, Vec<String>)) -> O
 /// Just enough JSON to read `team-models.json` (hand-edited files included).
 enum Json {
     Str(String),
+    /// A number, as written.
+    Num(String),
     Obj(Vec<(String, Json)>),
     Other,
 }
@@ -767,8 +771,10 @@ impl JsonReader<'_> {
                     self.i += 1;
                 }
                 let word = std::str::from_utf8(&self.b[start..self.i]).ok()?;
-                let literal = matches!(word, "true" | "false" | "null") || word.parse::<f64>().is_ok();
-                literal.then_some(Json::Other)
+                if matches!(word, "true" | "false" | "null") {
+                    return Some(Json::Other);
+                }
+                word.parse::<f64>().is_ok().then(|| Json::Num(word.to_string()))
             }
         }
     }
@@ -799,6 +805,17 @@ pub fn read_team(text: &str) -> (BTreeMap<String, String>, bool) {
     (out, false)
 }
 
+/// A readable `team-models.json` whose top-level `version` is present and not the number 1: written
+/// by a newer uno-report. It is read as is, never edited (an older binary must not downgrade it).
+pub fn team_is_newer(text: &str) -> bool {
+    let Some(Json::Obj(top)) = parse_json(text) else { return false };
+    match top.into_iter().rev().find(|(k, _)| k == "version") {
+        None => false,
+        Some((_, Json::Num(n))) => n != "1",
+        Some(_) => true,
+    }
+}
+
 /// Sets (or, for `auto`, removes) one member's pin. Output is canonical: sorted keys, 2-space
 /// indent, trailing newline. Empty text starts from an empty file; unreadable text is refused.
 pub fn edit_team(text: &str, id: &str, value: &str) -> Result<String, String> {
@@ -807,6 +824,9 @@ pub fn edit_team(text: &str, id: &str, value: &str) -> Result<String, String> {
     }
     if value != "auto" && !TEAM_PINS.contains(&value) {
         return Err(format!("model must be auto, inherit, opus, sonnet or haiku, not '{value}'"));
+    }
+    if team_is_newer(text) {
+        return Err("team-models.json is a newer version; update uno-report / team-models.json เป็นเวอร์ชันใหม่กว่า อัปเดต uno-report ก่อนแก้".into());
     }
     let mut members = if text.trim().is_empty() {
         BTreeMap::new()
@@ -1274,6 +1294,23 @@ mod tests {
             assert_eq!(read_team(text), (BTreeMap::new(), true), "{text:?}");
         }
         assert!(edit_team("not json", "developer", "opus").is_err());
+    }
+
+    #[test]
+    fn newer_version_is_read_only() {
+        let v2 = r#"{"version":2,"members":{"architect":"opus"}}"#;
+        assert!(team_is_newer(v2));
+        assert!(team_is_newer(r#"{"version":"1","members":{}}"#));
+        assert!(team_is_newer(r#"{"members":{},"version":1.5}"#));
+        assert!(!team_is_newer(r#"{"version":1,"members":{}}"#));
+        assert!(!team_is_newer(r#"{"members":{}}"#), "no version = v1");
+        assert!(!team_is_newer("not json") && !team_is_newer(""));
+        // still readable, flagged apart from "unreadable"
+        assert_eq!(read_team(v2), (BTreeMap::from([("architect".into(), "opus".into())]), false));
+        let e = edit_team(v2, "developer", "opus").unwrap_err();
+        assert!(e.contains("newer version") && e.contains("update uno-report") && e.contains("เวอร์ชันใหม่กว่า"), "{e}");
+        assert!(edit_team(v2, "architect", "auto").is_err(), "never downgrade");
+        assert!(edit_team(r#"{"version":1,"members":{}}"#, "developer", "opus").is_ok());
     }
 
     #[test]

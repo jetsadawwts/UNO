@@ -185,10 +185,10 @@ const TEAM_CHOICES: [(&str, &str); 5] = [
 ];
 
 /// The select for one member: `cur` is the pinned value, `auto` when the member is not in the file.
-fn team_select(id: &str, cur: &str) -> String {
+fn team_select(id: &str, cur: &str, locked: bool) -> String {
     let opts: String = TEAM_CHOICES.iter()
         .map(|(v, label)| format!("<option value=\"{v}\"{}>{label}</option>", if *v == cur { " selected" } else { "" })).collect();
-    format!("<select data-file=\"team\" data-project=\"\" data-field=\"{id}\" data-old=\"{cur}\" aria-label=\"{id}\" disabled>{opts}</select>")
+    format!("<select data-file=\"team\" data-project=\"\" data-field=\"{id}\" data-old=\"{cur}\" aria-label=\"{id}\"{} disabled>{opts}</select>", if locked { " data-locked" } else { "" })
 }
 
 /// The warning for a `team-models.json` that cannot be read: everyone runs on auto and only the
@@ -199,13 +199,22 @@ pub(crate) fn team_error_note() -> String {
               "team-models.json อ่านไม่ได้ ทุกคนใช้แบบอัตโนมัติ — แก้หรือลบไฟล์เองที่ ~/UNO/data/team-models.json"))
 }
 
+/// The warning for a `team-models.json` written by a newer uno-report: shown as is, and the selects
+/// stay locked so an older binary never rewrites it.
+pub(crate) fn team_newer_note() -> String {
+    format!("<p class=\"serr\" role=\"alert\">{}</p>",
+            t("team-models.json is a newer version; update uno-report to change it. It is shown read-only here.",
+              "team-models.json เป็นเวอร์ชันใหม่กว่า อัปเดต uno-report ก่อนจึงจะแก้ได้ หน้านี้แสดงอย่างเดียว"))
+}
+
 /// The team table: one row per member (not Uno) with the model the owner pinned (auto = none) and
 /// the models its stops used with whether they matched what was expected (v0.5.47 judgement). The
 /// selects edit `team-models.json`; the page refreshes the whole table live.
 pub(crate) fn team_table(projects: &[Project], s: Option<&Snapshot>) -> String {
     let all: Vec<&Project> = projects.iter().collect();
     let rows = model_rows(&all);
-    let mut out = if s.is_some_and(|s| s.team_error) { team_error_note() } else { String::new() };
+    let locked = s.is_some_and(|s| s.team_newer);
+    let mut out = if s.is_some_and(|s| s.team_error) { team_error_note() } else if locked { team_newer_note() } else { String::new() };
     out += &format!("<div class=\"tablebox\"><table><thead><tr><th>{}</th><th>{}</th><th>{}</th><th>{}</th></tr></thead><tbody>",
                     t("Member", "สมาชิก"), t("Role", "หน้าที่"), t("Model setting", "การตั้ง"), t("Used", "ใช้จริง"));
     for (name, en, th) in MEMBERS.iter().skip(1) {
@@ -224,7 +233,7 @@ pub(crate) fn team_table(projects: &[Project], s: Option<&Snapshot>) -> String {
         let id = MEMBER_IDS.iter().find(|id| domain::agent_name(id) == *name).copied().unwrap_or_default();
         let pinned = s.and_then(|s| s.team.get(id)).map(String::as_str).unwrap_or("auto");
         out += &format!("<tr data-member=\"{name}\"><td>{name}</td><td>{}</td><td>{}</td><td>{} <span class=\"pill{class}\">{}</span></td></tr>",
-                        t(en, th), team_select(id, pinned), if models.is_empty() { "<span class=\"muted\">—</span>".into() } else { esc(&models) }, t(&pen, &pth));
+                        t(en, th), team_select(id, pinned, locked), if models.is_empty() { "<span class=\"muted\">—</span>".into() } else { esc(&models) }, t(&pen, &pth));
     }
     out + "</tbody></table></div>"
 }

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Tests for team-models pins (v0.5.51): scripts/team_models.py, hooks/guard_model.py and
 trace_tokens.expected_model. Run: python3 tests/test_team_models.py (exit 0 = pass).
-Everything runs on a temp folder; the real ~/UNO is never read (UNO_TEAM_MODELS_FILE).
+Everything runs on a temp folder or a faked default_path; the real ~/UNO is never read (the real home
+is found through the passwd entry, and the CLI test replaces default_path).
 """
 import importlib.util
 import io
@@ -81,11 +82,11 @@ def main():
             ("sonnet pin denies no model", call("core:test-writer"), 2),
             ("opus pin allows opus", call("core:architect", "opus"), 0),
             ("haiku pin denies opus", call("core:doc-writer", "opus"), 2),
-            ("inherit_pin_on_member_with_frontmatter_model_requires_explicit_inherit: absent denied", call("core:developer"), 2),
-            ("inherit_pin_on_member_with_frontmatter_model_requires_explicit_inherit: inherit allowed", call("core:developer", "inherit"), 0),
-            ("inherit_pin_without_frontmatter_allows_absent_model", call("core:security-reviewer"), 0),
-            ("inherit_pin_without_frontmatter_allows_model_inherit", call("core:security-reviewer", "inherit"), 0),
-            ("inherit_pin_refuses_an_explicit_other_model", call("core:developer", "haiku"), 2),
+            ("inherit_pin_allows_absent_model", call("core:developer"), 0),
+            ("inherit_pin_allows_absent_model: another member", call("core:security-reviewer"), 0),
+            ("inherit_pin_allows_literal_inherit", call("core:developer", "inherit"), 0),
+            ("inherit_pin_refuses_an_alias_with_fix_without_model", call("core:developer", "haiku"), 2),
+            ("inherit_pin_refuses_an_alias: sonnet", call("core:security-reviewer", "sonnet"), 2),
             ("Task tool is covered too", call("core:architect", "haiku", tool="Task"), 2),
             ("non-core agent passes", call("superpowers:code-reviewer", "haiku"), 0),
             ("general-purpose passes", call("general-purpose", "haiku"), 0),
@@ -102,8 +103,8 @@ def main():
         code, out = run_hook(pf, call("core:developer", "haiku"))
         check("deny_reason inherit: Greek name", "Mu" in out and "developer" in out, True)
         check("deny_reason inherit: pinned value", "inherit" in out, True)
-        check("deny_reason inherit: fix English", "call again with model: inherit" in out, True)
-        check("deny_reason inherit: Thai", "วิธีแก้" in out and "เรียกอีกครั้งโดยใส่ model: inherit" in out, True)
+        check("deny_reason inherit: fix English", "call again without model" in out and "model: inherit" not in out, True)
+        check("deny_reason inherit: Thai", "วิธีแก้" in out and "เรียกอีกครั้งโดยไม่ใส่ model" in out, True)
         code, out = run_hook(pf, call("core:architect", "haiku"))
         check("deny_reason_names_member_value_and_fix_in_both_languages: English",
               "Lambda" in out and "'opus'" in out and "call again with model: opus" in out, True)
@@ -149,28 +150,54 @@ def main():
         check("hook_errors_allow: subagent_type is a number",
               run_hook(pf, {"tool_name": "Agent", "tool_input": {"subagent_type": 7}})[0], 0)
 
-        # expected_model precedence
+        # expected_model order: owner alias pin > agent file model > CLAUDE_CODE_SUBAGENT_MODEL > "" (Uno's model)
         env_keys = [k for k in os.environ if k.startswith("ANTHROPIC_DEFAULT_") or k == "CLAUDE_CODE_SUBAGENT_MODEL"]
         saved = {k: os.environ.pop(k) for k in env_keys}
+        saved_dir = tt.AGENTS_DIR
+        agents = os.path.join(tmp, "agents")
+        os.makedirs(agents)
+        with open(os.path.join(agents, "developer.md"), "w", encoding="utf-8") as fh:
+            fh.write("---\nname: developer\nmodel: qwen3-coder:30b\n---\nbody\n")
         try:
+            check("shipped_developer_has_no_file_model", tt.pinned_model("developer"), "")
             check("expected_model_prefers_the_pin: alias", tt.expected_model("core:architect", {"architect": "haiku"}), "haiku")
             check("expected_model: inherit means Uno's model", tt.expected_model("core:architect", {"architect": "inherit"}), "")
             os.environ["ANTHROPIC_DEFAULT_SONNET_MODEL"] = "qwen3-coder:30b"
             check("expected_model: alias goes through env", tt.expected_model("core:developer", {"developer": "sonnet"}), "qwen3-coder:30b")
             os.environ["CLAUDE_CODE_SUBAGENT_MODEL"] = "claude-haiku-5-5"
-            check("subagent_model_env_wins_over_pins: inherit", tt.expected_model("core:developer", {"developer": "inherit"}), "claude-haiku-5-5")
-            check("subagent_model_env_wins_over_pins: alias", tt.expected_model("core:architect", {"architect": "opus"}), "claude-haiku-5-5")
-            check("subagent_model_env_wins_over_pins: agent file pin", tt.expected_model("core:developer", {}), "claude-haiku-5-5")
-            check("expected_model: auto falls back to today's rule", tt.expected_model("core:architect", {}), "claude-haiku-5-5")
+            check("pins_beat_the_env: alias", tt.expected_model("core:architect", {"architect": "opus"}), "opus")
+            check("pins_beat_the_env: alias through ANTHROPIC_DEFAULT", tt.expected_model("core:developer", {"developer": "sonnet"}), "qwen3-coder:30b")
+            check("env_applies_when_no_pin_and_no_file_model", tt.expected_model("core:architect", {}), "claude-haiku-5-5")
+            check("env_applies_to_an_inherit_pin_without_a_file_model", tt.expected_model("core:architect", {"architect": "inherit"}), "claude-haiku-5-5")
+            tt.AGENTS_DIR = agents
+            check("file_model_beats_the_env", tt.expected_model("core:developer", {}), "qwen3-coder:30b")
+            check("inherit_pin_skips_the_owner_step_and_falls_to_file_model", tt.expected_model("core:developer", {"developer": "inherit"}), "qwen3-coder:30b")
+            check("alias_pin_beats_file_model_and_env", tt.expected_model("core:developer", {"developer": "opus"}), "opus")
             os.environ.pop("CLAUDE_CODE_SUBAGENT_MODEL")
-            check("expected_model: owner pin beats the agent file's pin", tt.expected_model("core:developer", {"developer": "opus"}), "opus")
-            check("expected_model: no owner pin keeps the agent file's pin", tt.expected_model("core:developer", {}), "qwen3.8:27b")
-            check("expected_model: inherit pin on a member with a frontmatter model is Uno's model", tt.expected_model("core:developer", {"developer": "inherit"}), "")
+            check("expected_model: no pin keeps the file model", tt.expected_model("core:developer", {}), "qwen3-coder:30b")
+            tt.AGENTS_DIR = saved_dir
+            check("expected_model: no pin, no file model, no env is Uno's model", tt.expected_model("core:developer", {}), "")
             check("expected_model: non-core stays empty", tt.expected_model("superpowers:x", {"x": "opus"}), "")
         finally:
+            tt.AGENTS_DIR = saved_dir
             for k in ("ANTHROPIC_DEFAULT_SONNET_MODEL", "CLAUDE_CODE_SUBAGENT_MODEL"):
                 os.environ.pop(k, None)
             os.environ.update(saved)
+
+        # a newer-version file is read-only for old readers: no pins, error flag
+        write('{"version":2,"members":{"architect":"opus"}}')
+        check("newer_version_file_reads_as_no_pins_with_flag", tm.load(pf), ({}, True))
+        check("newer_version_file_allows_the_call", run_hook(pf, call("core:architect", "haiku"))[0], 0)
+        write('{"version":"1","members":{"architect":"opus"}}')
+        check("non_numeric_version_is_not_1", tm.load(pf), ({}, True))
+        write('{"version":1,"members":{"architect":"opus"}}')
+        check("version 1 reads normally", tm.load(pf), ({"architect": "opus"}, False))
+
+        # load never raises, even on a pathological file
+        write("[" * 200000 + "]" * 200000)
+        check("load_survives_deeply_nested_json", tm.load(pf), ({}, True))
+        write('{"members":' + "[" * 100000)
+        check("load_survives_deeply_nested_garbage", tm.load(pf), ({}, True))
 
         # the file Rust wrote
         check("rust_written_file_reads_the_same", tm.load(FIXTURE),

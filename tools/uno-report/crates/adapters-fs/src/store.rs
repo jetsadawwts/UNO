@@ -53,7 +53,8 @@ impl ProjectStore for FsStore {
     }
 
     fn stamp(&self) -> String {
-        let mut sig = String::new();
+        // The owner's team pins sit in the data folder itself, not in a project folder.
+        let mut sig = file_stamp(&self.root.join("team-models.json"));
         for d in self.dirs().unwrap_or_default() {
             sig += &file_stamp(&d.join("audit.log"));
             sig += &file_stamp(&d.join("tasks.md"));

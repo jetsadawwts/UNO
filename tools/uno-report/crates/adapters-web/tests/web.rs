@@ -284,3 +284,18 @@ fn pause_copy_says_it_doubles_and_recovery_codes_still_work() {
     assert!(!view.contains("pause unlocking for 5 minutes."), "the flat 5-minute claim is gone");
     assert!(!page.contains("before a 5-minute pause"), "the unlock dialog script no longer says 5 minutes flat");
 }
+
+#[test]
+fn newer_team_file_shows_a_warning_and_locks_the_selects() {
+    let mut sn = snap();
+    sn.team_newer = true;
+    let page = settings_page(&PageMode::Live, Some("abc"), Some(&sn));
+    let team = page.split("id=\"s-team\"").nth(1).unwrap();
+    assert!(team.contains("newer version") && team.contains("update uno-report"), "English warning");
+    assert!(team.contains("เวอร์ชันใหม่กว่า"), "Thai warning");
+    assert!(!team.contains("cannot be read"), "not the unreadable message");
+    assert!(team.contains("data-field=\"developer\" data-old=\"auto\" aria-label=\"developer\" data-locked disabled"), "selects stay locked");
+    let ok = settings_page(&PageMode::Live, Some("abc"), Some(&snap()));
+    assert!(!ok.split("id=\"s-team\"").nth(1).unwrap().contains("aria-label=\"developer\" data-locked"));
+    assert!(page.contains("hasAttribute('data-locked')"), "page script keeps locked selects disabled");
+}

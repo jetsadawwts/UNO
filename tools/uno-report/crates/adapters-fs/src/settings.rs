@@ -145,6 +145,7 @@ impl SettingsStore for FsSettings {
             let text = String::from_utf8_lossy(&b);
             if !text.trim().is_empty() {
                 (snap.team, snap.team_error) = domain::read_team(&text);
+                snap.team_newer = domain::team_is_newer(&text);
             }
         }
         let mut names: Vec<String> = fs::read_dir(&self.data)

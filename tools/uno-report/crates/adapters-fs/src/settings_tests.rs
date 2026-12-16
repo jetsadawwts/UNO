@@ -456,3 +456,19 @@ fn corrupt_team_file_sets_team_error_and_is_not_overwritten_without_rev() {
     assert_eq!(fs::read_to_string(&f).unwrap(), "{ not json");
     assert!(!t.0.join("data/team-models.json.bak").exists());
 }
+
+#[test]
+fn newer_team_file_is_flagged_and_never_rewritten() {
+    use app::ApplyResult;
+    let t = Tmp::new();
+    let s = t.store();
+    let f = t.0.join("data/team-models.json");
+    let v2 = "{\"version\": 2, \"members\": {\"architect\": \"opus\"}}";
+    fs::write(&f, v2).unwrap();
+    let (snap, revs) = s.snapshot();
+    assert!(snap.team_newer && !snap.team_error, "flagged as newer, not unreadable");
+    assert_eq!(snap.team.get("architect").map(String::as_str), Some("opus"));
+    assert!(matches!(apply(&s, &[team_change("developer", "opus")], &revs), ApplyResult::Invalid(_)));
+    assert_eq!(fs::read_to_string(&f).unwrap(), v2, "file untouched");
+    assert!(!t.0.join("data/team-models.json.bak").exists());
+}

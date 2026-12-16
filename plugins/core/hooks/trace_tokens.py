@@ -111,25 +111,20 @@ def team_pin(ident, pins=None):
 
 
 def expected_model(agent_type, pins=None):
-    """What a `core:<id>` member should run on, as Claude Code would resolve it, else "".
+    """What a `core:<id>` member should run on, in the order Claude Code resolves it, else "".
 
-    CLAUDE_CODE_SUBAGENT_MODEL wins over everything when set (it wins at runtime). Else the owner's
-    team-models pin: inherit = "" (Uno's model); an alias goes through ANTHROPIC_DEFAULT_<ALIAS>_MODEL
-    when set. Else the agent file's pin (same alias rule), else "" (= Uno's model). `pins` is for tests.
+    1. the owner's alias pin from team-models.json (through ANTHROPIC_DEFAULT_<ALIAS>_MODEL when set);
+       an `inherit` pin skips this step; 2. the agent file's `model:` (same alias rule);
+    3. CLAUDE_CODE_SUBAGENT_MODEL; 4. "" (Uno's model). `pins` is for tests.
     """
     try:
         prefix, _, ident = agent_type.partition(":")
         if prefix != "core" or not AGENT_ID.fullmatch(ident):
             return ""
-        override = safe_env("CLAUDE_CODE_SUBAGENT_MODEL")
-        if override:
-            return override
-        owner = team_pin(ident, pins)
-        if owner == "inherit":
-            return ""
-        if owner:
-            pin = owner
-        else:
+        pin = team_pin(ident, pins)
+        if pin == "inherit":
+            pin = ""
+        if not pin:
             try:
                 pin = pinned_model(ident)
             except OSError:
