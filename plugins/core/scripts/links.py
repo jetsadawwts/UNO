@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Linked projects (v0.5.52): record a two-way link between two onboarded UNO projects.
 
-  links.py plan   <a> <b> [--home DIR] [--registry FILE]   print every change, write nothing
+  links.py plan   <a> <b> [--remove] [--home DIR] [--registry FILE]   print every change, write nothing
   links.py apply  <a> <b> [--home DIR] [--registry FILE]   write the link (idempotent; repairs a one-sided link)
   links.py remove <a> <b> [--home DIR] [--registry FILE]   remove the link (only what apply added)
   links.py check [--home DIR] [--registry FILE]           list one-sided links and stale caches (exit 1 if any)
@@ -139,7 +139,19 @@ def _parse_flow_list(value):
 def read_links(registry_text):
     """-> {project: [linked names]} for every project in the registry (sorted lists)."""
     lines, _ = _split_lines(registry_text)
-    return {b[3]: sorted(_parse_flow_list(_get(lines, b, "linked"))) for b in _blocks(lines)}
+    return {b[3]: _linked_of(lines, b) for b in _blocks(lines) if NAME.match(b[3])}
+
+
+def _linked_of(lines, block):
+    i = _find_key(lines, block, "linked")
+    if i is None:
+        return []
+    value = _get(lines, block, "linked")
+    if not value:
+        nxt = next((l for l in lines[i + 1:block[1] + 1] if l.strip() and not l.strip().startswith("#")), "")
+        if nxt.lstrip().startswith("-") and _indent(nxt) > block[2]:
+            raise ValueError("a block-style `linked:` list is not supported; write it as `linked: [a, b]`")
+    return sorted(n for n in _parse_flow_list(value) if NAME.match(n))
 
 
 def set_linked(registry_text, project, names):
@@ -198,7 +210,8 @@ def _onboarding(registry_text, name):
 # ---------- .claude/settings.local.json ----------
 
 def _denies(other_root):
-    return [f"{tool}({other_root}/**)" for tool in WRITE_TOOLS]
+    # Claude Code's absolute-path form is a double slash; the root already starts with one slash
+    return [f"{tool}(/{other_root}/**)" for tool in WRITE_TOOLS]
 
 
 def _load_settings(text):
@@ -302,7 +315,11 @@ def data_of(home, name):
     return os.path.join(home, "UNO", "data", name)
 
 
-def _validate(registry_text, a, b, home):
+def default_home():
+    return os.path.realpath(pwd.getpwuid(os.getuid()).pw_dir)
+
+
+def _validate(registry_text, a, b, home, need_onboarded=True):
     if a == b:
         raise ValueError("a project cannot be linked to itself")
     for n in (a, b):
@@ -310,13 +327,13 @@ def _validate(registry_text, a, b, home):
             raise ValueError(f"'{n}' is not a valid project name")
         project_paths(registry_text, n, home)  # unknown project -> ValueError
         state = _onboarding(registry_text, n)
-        if state != "done":
+        if need_onboarded and state != "done":
             raise ValueError(f"project '{n}' is not onboarded (onboarding: {state or 'missing'})")
 
 
 def _changes(registry_text, a, b, home, add):
     """Compute everything without writing. -> (new registry text, [(path, new text)], [(data dir, entries)], [description lines])"""
-    _validate(registry_text, a, b, home)
+    _validate(registry_text, a, b, home, need_onboarded=add)
     links = read_links(registry_text)
     text, notes = registry_text, []
     for me, other in ((a, b), (b, a)):
@@ -332,7 +349,13 @@ def _changes(registry_text, a, b, home, add):
         root, data, _ = project_paths(registry_text, me, home)
         other_root = project_paths(registry_text, other, home)[0]
         if not os.path.isdir(root):
-            raise ValueError(f"project root of '{me}' not found: {root}")
+            if add:
+                raise ValueError(f"project root of '{me}' not found: {root}")
+            notes.append(f"settings: {root}: root not found, skipped")
+            entries = _cache_entries(text, me, home)
+            caches.append((data, entries))
+            notes.append(f"cache: {os.path.join(data, CACHE_NAME)}: {', '.join(e['name'] for e in entries) or 'no links'}")
+            continue
         path = os.path.join(root, ".claude", "settings.local.json")
         old = _read(path)
         new = merge_settings(old, other_root) if add else (strip_settings(old, other_root) if old.strip() else old)
@@ -354,19 +377,33 @@ def plan(registry, a, b, home, add=True):
 def apply(registry, a, b, home, add=True):
     reg = _read(registry)
     text, files, caches, notes = _changes(reg, a, b, home, add)
-    for path, new in files:
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        _atomic_write(path, new)
-    if text != reg:
-        _atomic_write(registry, text)
-    for data, entries in caches:
-        write_cache(data, entries)
+    def write_settings():
+        for path, new in files:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            _atomic_write(path, new)
+
+    def write_registry():
+        if text != reg:
+            _atomic_write(registry, text)
+
+    def write_caches():
+        for data, entries in caches:
+            write_cache(data, entries)
+
+    # Settings are what open the other repo and the hook reads only the caches: on apply the caches
+    # land first and the settings last; on remove the settings go first.
+    order = (write_caches, write_registry, write_settings) if add else (write_settings, write_registry, write_caches)
+    for step in order:
+        step()
     return notes
 
 
 def check(registry, home):
+    return check_text(_read(registry), home)
+
+
+def check_text(text, home):
     """-> list of problem lines (empty = healthy)."""
-    text = _read(registry)
     links = read_links(text)
     problems = []
     for me in sorted(links):
@@ -394,9 +431,11 @@ def main(argv=None):
         p = sub.add_parser(name, parents=[common])
         p.add_argument("a")
         p.add_argument("b")
+        if name == "plan":
+            p.add_argument("--remove", action="store_true", help="show the changes of `remove` instead")
     sub.add_parser("check", parents=[common])
     args = ap.parse_args(argv)
-    home = os.path.realpath(args.home) if args.home else pwd.getpwuid(os.getuid()).pw_dir
+    home = os.path.realpath(args.home) if args.home else default_home()
     registry = args.registry or os.path.join(home, "UNO", "uno", "registry", "projects.yaml")
     try:
         if not os.path.isfile(registry):
@@ -406,7 +445,7 @@ def main(argv=None):
             print("\n".join(problems) if problems else "links: ok")
             return 1 if problems else 0
         if args.cmd == "plan":
-            print("\n".join(["plan (nothing written):"] + plan(registry, args.a, args.b, home)))
+            print("\n".join(["plan (nothing written):"] + plan(registry, args.a, args.b, home, add=not args.remove)))
         else:
             notes = apply(registry, args.a, args.b, home, add=args.cmd == "apply")
             print("\n".join(notes + ["Open new sessions in both projects: settings are read at session start."]))

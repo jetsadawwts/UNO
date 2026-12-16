@@ -126,7 +126,7 @@ def main():
         j = json.loads(m)
         check("merge keeps keys and order", list(j), ["model", "permissions", "env"])
         check("merge adds dir and 4 denies", (j["permissions"]["additionalDirectories"], j["permissions"]["deny"]),
-              (["/d", "/o"], ["Read(./.env)", "Edit(/o/**)", "Write(/o/**)", "MultiEdit(/o/**)", "NotebookEdit(/o/**)"]))
+              (["/d", "/o"], ["Read(./.env)", "Edit(//o/**)", "Write(//o/**)", "MultiEdit(//o/**)", "NotebookEdit(//o/**)"]))
         check("merge format", m.endswith("}\n") and '\n  "model": "x"' in m, True)
         check("merge twice is the same", L.merge_settings(m, "/o"), m)
         check("merge from empty", json.loads(L.merge_settings("", "/o"))["permissions"]["additionalDirectories"], ["/o"])
@@ -168,7 +168,7 @@ def main():
         check("comment kept in registry", "linked: [auth-service, web-portal] # keep me" in read(reg), True)
         s = json.loads(read(settings_path(home, "UNO/projects/web-portal")))
         check("web-portal settings", (s["permissions"]["additionalDirectories"], s["permissions"]["deny"], s["env"]),
-              ([his_root], ["Bash(rm -rf:*)"] + [f"{t}({his_root}/**)" for t in ("Edit", "Write", "MultiEdit", "NotebookEdit")], {"K": "v"}))
+              ([his_root], ["Bash(rm -rf:*)"] + [f"{t}(/{his_root}/**)" for t in ("Edit", "Write", "MultiEdit", "NotebookEdit")], {"K": "v"}))
         s2 = json.loads(read(settings_path(home, "code/his-api")))
         check("his-api settings created", s2["permissions"]["additionalDirectories"], [wp_root])
         c = json.loads(read(os.path.join(home, "UNO", "data", "web-portal", "links.json")))
@@ -206,6 +206,8 @@ def main():
         for label, args in (("self", ("web-portal", "web-portal")), ("unknown", ("web-portal", "nope")),
                             ("not onboarded", ("web-portal", "legacy")), ("bad name", ("web-portal", "../x"))):
             for cmd in ("plan", "apply", "remove"):
+                if cmd == "remove" and label == "not onboarded":
+                    continue  # revoking must work for a project that left `done`
                 rc, _, err = cli(home, reg, cmd, *args)
                 check(f"refuses_self_unknown_and_not_onboarded: {cmd} {label}", (rc, bool(err)), (2, True))
         check("refusals write nothing", snapshot(home) == snap, True)
@@ -237,6 +239,50 @@ def main():
         check("check reports stale cache", (rc, "stale cache" in out), (1, True))
         rc, _, _ = cli(home, reg, "apply", "auth-service", "his-api")
         check("apply refreshes a stale cache", cli(home, reg, "check")[0], 0)
+
+        # fix round 1: item 4 plan --remove, item 5 remove with missing root / not onboarded, item 3 write order
+        rc, _, _ = cli(home, reg, "apply", "web-portal", "his-api")
+        snap = snapshot(home)
+        rc, out, err = cli(home, reg, "plan", "--remove", "web-portal", "his-api")
+        check("plan --remove: rc and nothing written", (rc, snapshot(home) == snap), (0, True))
+        check("plan --remove: describes removal", ("remove" in out and "add " not in out), True)
+        shutil.rmtree(his_root)
+        reg_text = read(reg).replace("onboarding: done        # not-started | done", "onboarding: review", 1)
+        with open(reg, "w") as fh:
+            fh.write(reg_text)
+        rc, out, err = cli(home, reg, "remove", "web-portal", "his-api")
+        links = L.read_links(read(reg))
+        check("remove works with missing root and not-onboarded side", (rc, err, links["web-portal"], "web-portal" in links["his-api"]), (0, "", [], False))
+        check("remove clears caches", (L.load_cache(os.path.join(home, "UNO", "data", "web-portal")), [e["name"] for e in L.load_cache(os.path.join(home, "UNO", "data", "his-api"))]), ([], ["auth-service"]))
+        s = json.loads(read(settings_path(home, "UNO/projects/web-portal")))
+        check("remove still strips the reachable settings", s["permissions"]["additionalDirectories"], [])
+        os.makedirs(his_root)
+        with open(reg, "w") as fh:
+            fh.write(reg_text.replace("onboarding: review", "onboarding: done        # not-started | done", 1))
+
+        # write order: cache failure leaves settings untouched
+        shutil.rmtree(os.path.join(home, "UNO", "data", "his-api"), ignore_errors=True)
+        with open(os.path.join(home, "UNO", "data", "his-api"), "w") as fh:
+            fh.write("not a folder")
+        before = (read(reg), read(settings_path(home, "UNO/projects/web-portal")), os.path.exists(settings_path(home, "code/his-api")))
+        rc, _, err = cli(home, reg, "apply", "web-portal", "his-api")
+        check("cache write failure: refused", rc, 2)
+        check("cache write failure: registry and settings untouched", (read(reg), read(settings_path(home, "UNO/projects/web-portal")), os.path.exists(settings_path(home, "code/his-api"))), before)
+        s = json.loads(read(settings_path(home, "UNO/projects/web-portal")))
+        check("cache write failure: no additionalDirectories", s["permissions"]["additionalDirectories"], [])
+        os.remove(os.path.join(home, "UNO", "data", "his-api"))
+
+        # items 6, 7: bad names ignored, block-style linked refused
+        bad_reg = REG + "\n  - name: ../evil\n    onboarding: done\n    linked: [zzz]\n\n  - name: zzz\n    onboarding: done\n    linked: [../evil]\n"
+        check("_cache_entries ignores invalid names", L._cache_entries(bad_reg, "zzz", home), [])
+        check("check ignores invalid names", hasattr(L, "check_text") and L.check_text(bad_reg, home) == L.check_text(REG, home), True)
+        block_reg = REG.replace("    linked: [auth-service]  # keep me", "    linked:\n      - auth-service")
+        try:
+            L.read_links(block_reg)
+            check("block-style linked raises", False, True)
+        except ValueError:
+            check("block-style linked raises", True, True)
+        check("default home is realpath", hasattr(L, "default_home") and os.path.realpath(L.default_home()) == L.default_home(), True)
     finally:
         shutil.rmtree(home, ignore_errors=True)
 
