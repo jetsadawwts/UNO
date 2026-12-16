@@ -118,7 +118,10 @@ fn missing_files_are_left_out_of_the_snapshot() {
     let t = Tmp::new();
     let s = t.store();
     let (snap, revs) = s.snapshot();
-    assert!(snap.registry.is_empty() && snap.preview.is_empty() && snap.zones.is_empty() && revs.is_empty());
+    assert!(snap.registry.is_empty() && snap.preview.is_empty() && snap.zones.is_empty());
+    // only the team file has a rev when absent: the rev of "no file" (sha256 of nothing)
+    assert_eq!(revs.keys().collect::<Vec<_>>(), ["team"]);
+    assert_eq!(revs["team"], rev(""));
     proj(&t);
     fs::create_dir_all(t.0.join("data/bare")).unwrap();
     fs::create_dir_all(t.0.join("data/_hidden")).unwrap();
@@ -361,4 +364,95 @@ fn bak_and_new_file_keep_the_source_mode() {
     s.write(&FileRef::Zones("wiki".into()), &rev(ZONES), "[forbidden]\n.env\n".into()).unwrap();
     assert_eq!(mode_of(&f), 0o640);
     assert_eq!(mode_of(&t.0.join("data/wiki/zones.bak")), 0o640);
+}
+
+fn team_change(id: &str, new: &str) -> domain::Change {
+    domain::Change { file: domain::SettingFile::Team, project: String::new(), field: id.into(), old: String::new(), new: new.into(), confirm: None }
+}
+
+fn apply(s: &FsSettings, changes: &[domain::Change], revs: &BTreeMap<String, String>) -> app::ApplyResult {
+    app::apply_changes(s, changes, revs, "JWT", "2026-12-11 09:00")
+}
+
+#[test]
+fn team_changes_write_one_file_with_bak_and_history() {
+    use app::ApplyResult;
+    let t = Tmp::new();
+    let s = t.store();
+    let f = t.0.join("data/team-models.json");
+    let first = "{\n  \"members\": {\n    \"developer\": \"sonnet\"\n  },\n  \"version\": 1\n}\n";
+    fs::write(&f, first).unwrap();
+    let (snap, revs) = s.snapshot();
+    assert_eq!(snap.team.get("developer").map(String::as_str), Some("sonnet"));
+    assert!(!snap.team_error);
+    assert_eq!(revs["team"], rev(first));
+    let r = apply(&s, &[team_change("architect", "opus"), team_change("developer", "auto")], &revs);
+    assert_eq!(r, ApplyResult::Saved(2));
+    assert_eq!(fs::read_to_string(&f).unwrap(), "{\n  \"members\": {\n    \"architect\": \"opus\"\n  },\n  \"version\": 1\n}\n");
+    assert_eq!(fs::read_to_string(t.0.join("data/team-models.json.bak")).unwrap(), first);
+    let h = s.history(10);
+    assert_eq!(h.len(), 2);
+    assert!(h.iter().all(|l| l["kind"] == "change" && l["file"] == "team"));
+}
+
+#[cfg(unix)]
+#[test]
+fn missing_team_file_is_created_on_first_pin() {
+    use app::ApplyResult;
+    let t = Tmp::new();
+    let s = t.store();
+    let f = t.0.join("data/team-models.json");
+    let (snap, revs) = s.snapshot();
+    assert!(snap.team.is_empty() && !snap.team_error);
+    assert_eq!(revs["team"], rev(""));
+    let r = apply(&s, &[team_change("test-writer", "haiku")], &revs);
+    assert_eq!(r, ApplyResult::Saved(1));
+    assert_eq!(fs::read_to_string(&f).unwrap(), "{\n  \"members\": {\n    \"test-writer\": \"haiku\"\n  },\n  \"version\": 1\n}\n");
+    assert_eq!(mode_of(&f), 0o600);
+    assert!(!t.0.join("data/team-models.json.bak").exists(), "nothing to back up");
+    // a file that appears after the snapshot makes the save stale
+    let t2 = Tmp::new();
+    let s2 = t2.store();
+    let (_, revs2) = s2.snapshot();
+    fs::write(t2.0.join("data/team-models.json"), "{\"members\": {\"developer\": \"opus\"}}").unwrap();
+    assert_eq!(apply(&s2, &[team_change("test-writer", "haiku")], &revs2), ApplyResult::Stale("team".into()));
+    assert!(fs::read_to_string(t2.0.join("data/team-models.json")).unwrap().contains("developer"));
+}
+
+#[cfg(unix)]
+#[test]
+fn team_symlink_leaf_is_refused() {
+    use std::os::unix::fs::symlink;
+    let t = Tmp::new();
+    let s = t.store();
+    let real = t.0.join("data/real.json");
+    fs::write(&real, "{\"members\": {}}").unwrap();
+    symlink(&real, t.0.join("data/team-models.json")).unwrap();
+    let r = s.write(&FileRef::Team, &rev("{\"members\": {}}"), "x".into());
+    assert!(matches!(r, Err(WriteError::Refused(_))), "{r:?}");
+    // a dangling link is refused too, not created through
+    let t = Tmp::new();
+    let s = t.store();
+    symlink(t.0.join("nowhere"), t.0.join("data/team-models.json")).unwrap();
+    let r = s.write(&FileRef::Team, &rev(""), "x".into());
+    assert!(matches!(r, Err(WriteError::Refused(_))), "{r:?}");
+    assert!(!t.0.join("nowhere").exists());
+}
+
+#[test]
+fn corrupt_team_file_sets_team_error_and_is_not_overwritten_without_rev() {
+    use app::ApplyResult;
+    let t = Tmp::new();
+    let s = t.store();
+    let f = t.0.join("data/team-models.json");
+    fs::write(&f, "{ not json").unwrap();
+    let (snap, revs) = s.snapshot();
+    assert!(snap.team_error && snap.team.is_empty());
+    // wrong rev: stale, untouched
+    let r = s.write(&FileRef::Team, "deadbeef", "{}".into());
+    assert_eq!(r, Err(WriteError::Stale));
+    // right rev, but the editor refuses to edit unreadable text: nothing written
+    assert!(matches!(apply(&s, &[team_change("developer", "opus")], &revs), ApplyResult::Invalid(_)));
+    assert_eq!(fs::read_to_string(&f).unwrap(), "{ not json");
+    assert!(!t.0.join("data/team-models.json.bak").exists());
 }

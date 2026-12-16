@@ -72,8 +72,14 @@ impl FsSettings {
         Ok((root, path))
     }
 
+    /// The file's bytes. A missing `team-models.json` is the normal starting state, not an error:
+    /// it reads as empty bytes, so its rev is the sha256 of nothing and the first pin can create it.
     fn bytes(&self, file: &FileRef) -> Option<Vec<u8>> {
-        fs::read(self.path_of(file).ok()?).ok()
+        match fs::read(self.path_of(file).ok()?) {
+            Ok(b) => Some(b),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound && *file == FileRef::Team => Some(Vec::new()),
+            Err(_) => None,
+        }
     }
 
     fn settings_json(&self) -> PathBuf {
@@ -134,6 +140,13 @@ impl SettingsStore for FsSettings {
             note(&FileRef::Registry, &b);
             snap.registry = domain::read_registry(&String::from_utf8_lossy(&b));
         }
+        if let Some(b) = self.bytes(&FileRef::Team) {
+            note(&FileRef::Team, &b);
+            let text = String::from_utf8_lossy(&b);
+            if !text.trim().is_empty() {
+                (snap.team, snap.team_error) = domain::read_team(&text);
+            }
+        }
         let mut names: Vec<String> = fs::read_dir(&self.data)
             .map(|d| d.flatten().filter(|e| e.path().is_dir()).map(|e| e.file_name().to_string_lossy().to_string()).collect())
             .unwrap_or_default();
@@ -158,15 +171,24 @@ impl SettingsStore for FsSettings {
         refuse_link(&self.raw_path(file)?.1)?;
         let path = self.path_of(file)?;
         refuse_link(&path)?;
+        let io = |e: std::io::Error| WriteError::Io(format!("{}: {e}", path.display()));
         let current = match fs::read(&path) {
             Ok(b) => b,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound && *file == FileRef::Team => {
+                // First pin: the rev of "no file" is the sha256 of empty bytes (see `bytes`). Nothing to
+                // back up; the new file is private (0600).
+                if sha256_hex(&[]) != old_rev {
+                    return Err(WriteError::Stale);
+                }
+                fs::create_dir_all(&self.data).map_err(io)?;
+                return replace_file(&path, text.as_bytes(), 0o600).map_err(io);
+            }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err(WriteError::Stale),
             Err(e) => return Err(WriteError::Io(e.to_string())),
         };
         if sha256_hex(&current) != old_rev {
             return Err(WriteError::Stale);
         }
-        let io = |e: std::io::Error| WriteError::Io(format!("{}: {e}", path.display()));
         let name = path.file_name().unwrap_or_default().to_string_lossy().to_string();
         let bak = path.with_file_name(format!("{name}.bak"));
         let mode = mode_or(&path, 0o644);
