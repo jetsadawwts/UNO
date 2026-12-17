@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """UNO task queue: which task to do first, from `.uno/tasks.md` (v0.5.48). Read-only.
 
-Usage: task_queue.py [--tasks PATH] [--json]
+Usage: task_queue.py [--tasks PATH] [--data-root DIR] [--json]
 
 Rules (the Rust dashboard follows the same ones; both pass tests/fixtures/task_queue_cases.json):
 - Only `ready` and `proposed` tasks are in the queue. `done`/`merged` count as finished.
@@ -10,6 +10,9 @@ Rules (the Rust dashboard follows the same ones; both pass tests/fixtures/task_q
   directly or through others. `raised_by` names the waiting task that raised it.
 - Groups, in order: ready (ready, nothing to wait for) · proposed (needs the owner) ·
   waiting (a dependency is open, dropped, missing, or leads back to the task: cycle).
+- Cross-project dependency (v0.5.52): `<project>:T<n>` in depends_on waits on that task in
+  `<data-root>/<project>/tasks.md` (default `~/UNO/data`). done/merged = finished; any other status = open;
+  unknown project or task, or an unreadable file = missing. It shows as `waits for <project> T<n>`.
 - Within a group: effective priority, own priority, task number.
 """
 import argparse
@@ -23,6 +26,9 @@ DROPPED = {"dropped", "won't", "wont"}
 TASK_ID = re.compile(r"T[0-9]+")
 # Same as the dashboard: an id ends at any character that is not an ASCII letter or digit (Thai text, `_`, `(`).
 DEP_ID = re.compile(r"(?<![A-Za-z0-9])[Tt][0-9]+(?![A-Za-z0-9])")
+# `<project>:T<n>`: the name is the whole run of [A-Za-z0-9-] before the colon and must be lower-case
+# (the dashboard scans the same way). It is cut out of the cell before DEP_ID, so `his-api:T5` is never a local T5.
+CROSS_ID = re.compile(r"(?<![A-Za-z0-9-])([a-z0-9][a-z0-9-]*):([Tt][0-9]+)(?![A-Za-z0-9])")
 GROUPS = ("ready", "proposed", "waiting")
 
 
@@ -38,7 +44,8 @@ def word(cell):
 
 
 def parse(text):
-    """Rows of the task tables, first row per id, as dicts: id, title, status, priority, deps."""
+    """Rows of the task tables, first row per id, as dicts: id, title, status, priority, deps (local ids),
+    cross ([(project, "T<n>")] from `<project>:T<n>` tokens)."""
     tasks, seen, cols = [], set(), None
     for line in text.splitlines():
         if not line.strip().startswith("|"):
@@ -58,12 +65,16 @@ def parse(text):
         get = lambda name: c[cols[name]] if name in cols and cols[name] < len(c) else ""
         status = word(get("Status"))
         prio = word(get("Priority")).upper()
+        cell, cross = get("depends_on"), []
+        for proj, d in CROSS_ID.findall(cell):
+            if (proj, d.upper()) not in cross:
+                cross.append((proj, d.upper()))
         deps = []
-        for d in (x.upper() for x in DEP_ID.findall(get("depends_on"))):
+        for d in (x.upper() for x in DEP_ID.findall(CROSS_ID.sub(" ", cell))):
             if d not in deps:
                 deps.append(d)
         tasks.append({"id": tid, "title": get("Task"), "status": status,
-                      "priority": int(prio[1]) if prio in ("P1", "P2", "P3") else None, "deps": deps})
+                      "priority": int(prio[1]) if prio in ("P1", "P2", "P3") else None, "deps": deps, "cross": cross})
     return tasks
 
 
@@ -75,7 +86,9 @@ def rank(t):
     return t["priority"] if t["priority"] is not None else 2
 
 
-def queue(tasks):
+def queue(tasks, cross_status=None):
+    """cross_status(project, task_id) -> "done" | "open" | "missing"; None = every cross dependency is missing."""
+    cross_status = cross_status or (lambda project, tid: "missing")
     by_id = {t["id"]: t for t in tasks}
     open_ids = {t["id"] for t in tasks if t["status"] not in DONE and t["status"] not in DROPPED}
     waiters = {}
@@ -127,6 +140,10 @@ def queue(tasks):
                 waits.append({"id": d, "why": "dropped"})
             elif by_id[d]["status"] not in DONE:
                 waits.append({"id": d, "why": "open"})
+        for proj, d in t.get("cross", []):
+            state = cross_status(proj, d)
+            if state != "done":
+                waits.append({"id": f"{proj} {d}", "why": "open" if state == "open" else "missing"})
         items.append({"id": t["id"], "title": t["title"],
                       "group": "waiting" if waits else t["status"],
                       "own": t["priority"], "effective": rank(by_id[best]) if best else own,
@@ -156,9 +173,28 @@ def text_view(items):
     return "\n".join(lines) if lines else "Queue is empty: no ready or proposed tasks."
 
 
+def data_root_status(root):
+    """cross_status reading `<root>/<project>/tasks.md`; each file is read once."""
+    cache = {}
+
+    def status(project, tid):
+        if project not in cache:
+            try:
+                with open(os.path.join(root, project, "tasks.md"), encoding="utf-8") as f:
+                    cache[project] = {t["id"]: t["status"] for t in reversed(parse(f.read()))}
+            except (OSError, UnicodeDecodeError):
+                cache[project] = None
+        found = cache[project]
+        if found is None or tid not in found:
+            return "missing"
+        return "done" if found[tid] in DONE else "open"
+    return status
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--tasks", default=os.path.join(".uno", "tasks.md"))
+    ap.add_argument("--data-root", help="folder holding every project's data folder (default: ~/UNO/data)")
     ap.add_argument("--json", action="store_true")
     a = ap.parse_args(argv)
     try:
@@ -170,7 +206,14 @@ def main(argv=None):
     except UnicodeDecodeError:
         print(f"cannot read {a.tasks}: not UTF-8 (save it as UTF-8)")
         return 0
-    items = queue(parse(text))
+    root = a.data_root
+    if root is None:
+        try:
+            import links  # same folder as this script; the passwd home, never $HOME
+            root = os.path.join(links.default_home(), "UNO", "data")
+        except Exception:
+            root = os.path.join(os.path.expanduser("~"), "UNO", "data")
+    items = queue(parse(text), data_root_status(root))
     if a.json:
         print(json.dumps([{k: i[k] for k in ("id", "group", "own", "effective", "raised_by", "waits")} for i in items],
                          ensure_ascii=False))

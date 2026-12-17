@@ -24,15 +24,29 @@ def run(args, cwd):
 
 def main():
     with tempfile.TemporaryDirectory() as tmp:
-        for case in json.load(open(CASES, encoding="utf-8")):
+        for n, case in enumerate(json.load(open(CASES, encoding="utf-8"))):
             path = os.path.join(tmp, "tasks.md")
             open(path, "w", encoding="utf-8").write(case["tasks_md"])
-            r = run(["--tasks", path, "--json"], tmp)
+            root = os.path.join(tmp, f"data{n}")  # other projects' tasks.md for the cross deps (v0.5.52)
+            os.makedirs(root)
+            for key, state in case.get("cross_status", {}).items():
+                proj, tid = key.split(":")
+                os.makedirs(os.path.join(root, proj), exist_ok=True)
+                with open(os.path.join(root, proj, "tasks.md"), "a", encoding="utf-8") as fh:
+                    fh.write("| ID | Task | Status |\n|---|---|---|\n" if not os.path.getsize(fh.name) else "")
+                    fh.write(f"| {tid} | x | {'done' if state == 'done' else 'ready'} |\n")
+                if state == "missing":
+                    os.remove(os.path.join(root, proj, "tasks.md"))
+            r = run(["--tasks", path, "--json", "--data-root", root], tmp)
             try:
                 got = json.loads(r.stdout)
             except ValueError:
                 got = {"rc": r.returncode, "stderr": r.stderr[-300:]}
             check(case["name"], got, case["queue"])
+        bare = os.path.join(tmp, "bare.md")
+        open(bare, "w", encoding="utf-8").write("| ID | Task | Priority | depends_on | Status |\n|---|---|---|---|---|\n| T1 | a | P2 | his-api:T5, T2 | ready |\n")
+        r = run(["--tasks", bare, "--data-root", os.path.join(tmp, "none")], tmp)
+        check("text view: cross wait names the project and task", "waits for T2 (missing), his-api T5 (missing)" in r.stdout, True)
         r = run(["--tasks", os.path.join(tmp, "elsewhere.md")], tmp)
         check("missing --tasks file is named", "elsewhere.md" in r.stdout and r.returncode == 0, True)
         r = run([], tmp)

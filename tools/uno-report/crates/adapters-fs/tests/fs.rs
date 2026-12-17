@@ -152,3 +152,30 @@ fn parse_tasks_reads_priority_and_depends_on_when_present() {
     let old = parse_tasks("| ID | Task | Status |\n|---|---|---|\n| T1 | a | ready |\n");
     assert_eq!((old[0].priority.as_str(), old[0].depends_on.len()), ("", 0));
 }
+
+#[test]
+fn parse_tasks_splits_cross_project_ids_from_local_ones() {
+    let t = parse_tasks("| ID | Task | Priority | depends_on | Status |\n|---|---|---|---|---|\n| T3 | a | P2 | T2, his-api:T5 (api), his-api:t5, web-portal:T1 | ready |\n| T4 | b | P2 | Foo:T9, -x:T1, a:T1:T2 | ready |\n");
+    assert_eq!(t[0].depends_on, vec!["T2".to_string()]);
+    assert_eq!(t[0].cross_deps, vec![("his-api".to_string(), "T5".to_string()), ("web-portal".to_string(), "T1".to_string())]);
+    assert_eq!(t[1].cross_deps, vec![("a".to_string(), "T1".to_string())], "Foo:T9 and -x:T1 are not project names");
+    assert_eq!(t[1].depends_on, vec!["T9".to_string(), "T1".to_string(), "T2".to_string()]);
+}
+
+#[test]
+fn store_resolves_cross_project_deps_from_the_other_tasks_md() {
+    let d = temp("cross");
+    let table = |rows: &str| format!("| ID | Task | Priority | depends_on | Status |\n|---|---|---|---|---|\n{rows}");
+    std::fs::create_dir_all(d.join("web")).unwrap();
+    std::fs::create_dir_all(d.join("api")).unwrap();
+    std::fs::write(d.join("web/tasks.md"), table("| T1 | a | P2 | api:T5, api:T6, api:T7, ghost:T1 | ready |\n")).unwrap();
+    std::fs::write(d.join("api/tasks.md"), table("| T5 | x | P2 | — | done |\n| T6 | y | P2 | — | in-review |\n")).unwrap();
+    let files = FsStore { root: d.clone() }.projects().unwrap();
+    let web = files.iter().find(|f| f.name == "web").unwrap();
+    let get = |p: &str, t: &str| web.cross.get(&(p.to_string(), t.to_string())).copied();
+    assert_eq!(get("api", "T5"), Some(domain::Cross::Done));
+    assert_eq!(get("api", "T6"), Some(domain::Cross::Open));
+    assert_eq!(get("api", "T7"), None, "unknown task: not in the map, which the queue reads as missing");
+    assert_eq!(get("ghost", "T1"), None);
+    let _ = std::fs::remove_dir_all(&d);
+}

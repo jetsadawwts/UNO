@@ -125,6 +125,11 @@ def main():
             check(f"bash write denied: {cmd}", denied(bash(cmd)), True)
         check("bash write in own repo allowed", denied(bash("echo x > a.txt")), False)
         check("bash read of linked normal file allowed", denied(bash("cat ../web-portal/README.md")), False)
+        # link_task.py add names a project, not a path: the intended hand-off passes (v0.5.52 task 3)
+        plugin_scripts = os.path.join(ROOT, "plugins", "core", "scripts")
+        hand_off = (f'python3 "{os.path.join(plugin_scripts, "link_task.py")}" add --to web-portal --from me:T1 '
+                    '--title "Update billing client" --change "field renamed" --hit src/billing.py:42')
+        check("link_task add --to <linked project> is not denied", denied(bash(hand_off)), False)
 
         # read_linked_forbidden_denied
         for tool in ("Read", "Grep", "Glob", "NotebookRead"):
@@ -335,6 +340,7 @@ def main():
 
         # main(): deny_is_audited_with_rule_linked + exit code + stderr
         write_cache(me_data, cache)
+        check("link_task add through the hook process exits 0", run_hook(bash(hand_off), me), (0, ""))
         audit = os.path.join(me_data, "audit.log")
         rc, err = run_hook(read("Read", os.path.join(other, "secrets", "k.txt")), me)
         check("hook deny exits 2", rc, 2)

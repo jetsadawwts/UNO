@@ -1,7 +1,9 @@
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use app::ports::{ManualSource, ManualText, ProjectFiles, ProjectStore};
+use domain::{Cross, DONE};
 
 use crate::{parse_audit, parse_tasks};
 
@@ -47,8 +49,9 @@ impl ProjectStore for FsStore {
             let deliverables = crate::ledger_files(&dir).into_iter()
                 .flat_map(|(task, f)| crate::parse_ledger(&read(&f), &task))
                 .collect();
-            out.push(ProjectFiles { name, audit: records, tasks: parse_tasks(&read(&tasks)), deliverables });
+            out.push(ProjectFiles { name, audit: records, tasks: parse_tasks(&read(&tasks)), deliverables, cross: Default::default() });
         }
+        resolve_cross(&mut out);
         Ok(out)
     }
 
@@ -69,6 +72,21 @@ impl ProjectStore for FsStore {
             }
         }
         sig
+    }
+}
+
+/// Fill `cross` of every project from the other projects' `tasks.md` (v0.5.52): `done`/`merged` is done, any other status
+/// is open, a project or task that is not here is left out (the queue reads that as missing).
+fn resolve_cross(files: &mut [ProjectFiles]) {
+    let status: BTreeMap<(String, String), Cross> = files.iter()
+        .flat_map(|f| f.tasks.iter().map(move |t| ((f.name.clone(), t.id.clone()), if DONE.contains(&t.status.as_str()) { Cross::Done } else { Cross::Open })))
+        .collect();
+    for f in files.iter_mut() {
+        for key in f.tasks.iter().flat_map(|t| t.cross_deps.iter()) {
+            if let Some(s) = status.get(key) {
+                f.cross.insert(key.clone(), *s);
+            }
+        }
     }
 }
 

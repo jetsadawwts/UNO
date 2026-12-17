@@ -3,7 +3,7 @@
 
 Allows a command only when it is exactly
     python3 "<this plugin>/scripts/route.py" <plain arguments>
-or the same with ledger.py or task_queue.py (v0.5.48, read-only) or team_models.py (v0.5.51, read-only) or links.py (v0.5.52, only `plan` and `check`, never `apply`/`remove`, never --home/--registry), where <this plugin> resolves to the plugin this hook belongs to and
+or the same with ledger.py or task_queue.py (v0.5.48, read-only) or team_models.py (v0.5.51, read-only) or links.py (v0.5.52, only `plan` and `check`, never `apply`/`remove`, never --home/--registry) or link_task.py (v0.5.52, only `add`, exact flags, never --home), where <this plugin> resolves to the plugin this hook belongs to and
 the arguments hold no shell syntax (no ; & | ` $ < > or newlines, no quotes inside arguments).
 Everything else gets no answer from this hook, so the other guards and the normal permission
 rules decide. A deny from any other hook still wins. Never blocks on its own bug.
@@ -18,7 +18,7 @@ import re
 import shlex
 import sys
 
-SCRIPTS = ("route.py", "ledger.py", "task_queue.py", "team_models.py", "links.py")
+SCRIPTS = ("route.py", "ledger.py", "task_queue.py", "team_models.py", "links.py", "link_task.py")
 CAPTURE_SCRIPTS = ("doc_capture.py", "doc_check.py")
 CAPTURE_MEMBERS = {"test-writer", "ui-designer", "doc-writer"}
 SHELL_SYNTAX = re.compile(r"[;&|`$<>\n\r\\]")
@@ -26,6 +26,10 @@ PLAIN_ARG = re.compile(r"[A-Za-z0-9_./:@=,+-]+\Z")
 
 
 PROJECT_NAME = re.compile(r"[a-z0-9][a-z0-9-]*\Z")
+SOURCE_ID = re.compile(r"[a-z0-9][a-z0-9-]*:T[0-9]+\Z")
+# A free-text value for link_task.py: spaces and Thai are fine, but nothing the shell would expand (glob, brace, ~, quotes,
+# history) and nothing that looks like a flag, so a value can never become --home.
+TEXT_VALUE = re.compile(r"[^\x00-\x1f*?\[\]{}()!~#'\"\\$`&|;<>-][^\x00-\x1f*?\[\]{}()!~#'\"\\$`&|;<>]*\Z")
 
 
 def links_args_ok(args):
@@ -38,6 +42,33 @@ def links_args_ok(args):
         rest = [a for a in args[1:] if a != "--remove"]
         return len(rest) == 2 and len(args) - len(rest) <= 2 and all(PROJECT_NAME.match(a) for a in rest)
     return False
+
+
+def link_task_args_ok(args):
+    """link_task.py: only `add` with the exact flags --to --from --title (required) and --breaking --change --hit.
+    No --home (it would point the write at another data folder), no abbreviations, no globbable values."""
+    if not args or args[0] != "add":
+        return False
+    seen, i, rest = set(), 1, args
+    while i < len(rest):
+        flag = rest[i]
+        if flag == "--breaking":
+            i += 1
+            continue
+        if flag not in ("--to", "--from", "--title", "--change", "--hit") or i + 1 >= len(rest):
+            return False
+        value = rest[i + 1]
+        if flag == "--to" and not PROJECT_NAME.match(value):
+            return False
+        if flag == "--from" and not SOURCE_ID.match(value):
+            return False
+        if flag in ("--title", "--change", "--hit") and not TEXT_VALUE.match(value):
+            return False
+        if flag in ("--to", "--from", "--title") and flag in seen:
+            return False
+        seen.add(flag)
+        i += 2
+    return {"--to", "--from", "--title"} <= seen
 
 
 def allowed(command, plugin_root, member=None):
@@ -54,6 +85,8 @@ def allowed(command, plugin_root, member=None):
     wanted = {os.path.realpath(os.path.join(plugin_root, "scripts", s)) for s in names}
     if os.path.realpath(parts[1]) not in wanted or not os.path.isfile(parts[1]):
         return False
+    if os.path.basename(parts[1]) == "link_task.py":
+        return link_task_args_ok(parts[2:])
     if not all(PLAIN_ARG.match(a) for a in parts[2:]):
         return False
     if os.path.basename(parts[1]) == "links.py":
@@ -74,7 +107,7 @@ def main():
             print(json.dumps({"hookSpecificOutput": {
                 "hookEventName": "PreToolUse",
                 "permissionDecision": "allow",
-                "permissionDecisionReason": "UNO: script from this plugin (route.py, ledger.py, task_queue.py, links.py; capture for Delta, Gamma, Theta)",
+                "permissionDecisionReason": "UNO: script from this plugin (route.py, ledger.py, task_queue.py, links.py, link_task.py add; capture for Delta, Gamma, Theta)",
             }}))
     except Exception:
         pass

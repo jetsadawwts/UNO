@@ -17,7 +17,7 @@ pub use event::{AuditRecord, Event, EventKind, HostCheck, Live};
 pub use model_fit::{fit, Fit, ModelRow};
 pub use handoff::{handoffs, member, Call, Handoff, Step};
 pub use project::{Project, TokenUse};
-pub use queue::{queue, Group, QueueItem, Why};
+pub use queue::{queue, Cross, Group, QueueItem, Why};
 pub use sessions::{open_sessions, parse_time, SESSION_IDLE_SECS};
 pub use task::{clip, is_open, Task, DONE, DROPPED, RECENT_KEEP};
 pub use settings::{

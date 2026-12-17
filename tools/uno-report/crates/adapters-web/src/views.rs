@@ -421,7 +421,7 @@ mod ledger_tests {
     fn queue_project() -> Project {
         let row = |id: &str, prio: &str, deps: &[&str], status: &str| Task {
             id: id.into(), title: format!("task {id}"), status: status.into(), priority: prio.into(),
-            depends_on: deps.iter().map(|d| d.to_string()).collect() };
+            depends_on: deps.iter().map(|d| d.to_string()).collect(), ..Default::default() };
         let mut p = Project { name: "q".into(), tasks: vec![row("T4", "P3", &[], "ready"), row("T9", "P1", &["T5"], "ready"),
                                                             row("T5", "", &["T4"], "proposed"), row("T6", "P2", &[], "ready")],
                               ..Default::default() };

@@ -385,5 +385,106 @@
     ]
    }
   ]
+ },
+ {
+  "name": "cross dep done",
+  "tasks_md": "| ID | Task | Priority | depends_on | Status |\n|---|---|---|---|---|\n| T1 | a | P2 | his-api:T5 | ready |\n",
+  "cross_status": {
+   "his-api:T5": "done"
+  },
+  "queue": [
+   {
+    "id": "T1",
+    "group": "ready",
+    "own": 2,
+    "effective": 2,
+    "raised_by": null,
+    "waits": []
+   }
+  ]
+ },
+ {
+  "name": "cross dep open waits",
+  "tasks_md": "| ID | Task | Priority | depends_on | Status |\n|---|---|---|---|---|\n| T1 | a | P2 | his-api:T5 | ready |\n",
+  "cross_status": {
+   "his-api:T5": "open"
+  },
+  "queue": [
+   {
+    "id": "T1",
+    "group": "waiting",
+    "own": 2,
+    "effective": 2,
+    "raised_by": null,
+    "waits": [
+     {
+      "id": "his-api T5",
+      "why": "open"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "cross dep missing waits",
+  "tasks_md": "| ID | Task | Priority | depends_on | Status |\n|---|---|---|---|---|\n| T1 | a | P2 | his-api:T5 | proposed |\n",
+  "cross_status": {},
+  "queue": [
+   {
+    "id": "T1",
+    "group": "waiting",
+    "own": 2,
+    "effective": 2,
+    "raised_by": null,
+    "waits": [
+     {
+      "id": "his-api T5",
+      "why": "missing"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "mixed local and cross deps",
+  "tasks_md": "| ID | Task | Priority | depends_on | Status |\n|---|---|---|---|---|\n| T2 | base | P2 | — | ready |\n| T3 | top | P2 | T2, his-api:T5 | ready |\n| T5 | local five | P3 | — | ready |\n",
+  "cross_status": {
+   "his-api:T5": "open"
+  },
+  "queue": [
+   {
+    "id": "T2",
+    "group": "ready",
+    "own": 2,
+    "effective": 2,
+    "raised_by": null,
+    "waits": []
+   },
+   {
+    "id": "T5",
+    "group": "ready",
+    "own": 3,
+    "effective": 3,
+    "raised_by": null,
+    "waits": []
+   },
+   {
+    "id": "T3",
+    "group": "waiting",
+    "own": 2,
+    "effective": 2,
+    "raised_by": null,
+    "waits": [
+     {
+      "id": "T2",
+      "why": "open"
+     },
+     {
+      "id": "his-api T5",
+      "why": "open"
+     }
+    ]
+   }
+  ]
  }
 ]

@@ -63,6 +63,8 @@ pub struct Project {
     pub tasks: Vec<Task>,
     /// v0.5.48: `ready` and `proposed` tasks in the order to do them (filled in `finish`).
     pub queue: Vec<crate::QueueItem>,
+    /// v0.5.52: how other projects' tasks stand, for `<project>:T<n>` dependencies. Absent = missing.
+    pub cross: BTreeMap<(String, String), crate::Cross>,
     /// Agent calls from Uno, oldest first (all of them, not only the recent feed).
     pub calls: Vec<Call>,
     /// `office.log` steps (start, tool, stop, return).
@@ -246,7 +248,10 @@ impl Project {
 
     /// Newest events first, at most [`RECENT_KEEP`].
     pub fn finish(&mut self) {
-        self.queue = crate::queue(&self.tasks);
+        let cross = &self.cross;
+        self.queue = crate::queue(&self.tasks, |p, t| {
+            cross.get(&(p.to_string(), t.to_string())).copied().unwrap_or(crate::Cross::Missing)
+        });
         let ended = &self.ended;
         self.live.retain(|l| ended.get(&l.session).is_none_or(|end| *end < l.time));
         self.live.sort_by(|a, b| b.time.cmp(&a.time));

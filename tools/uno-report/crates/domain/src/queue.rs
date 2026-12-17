@@ -14,6 +14,17 @@ pub enum Group {
     Waiting,
 }
 
+/// State of a task in another project (v0.5.52), read from that project's `tasks.md`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Cross {
+    /// `done` or `merged`.
+    Done,
+    /// Any other status.
+    Open,
+    /// Unknown project or task, or an unreadable file.
+    Missing,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Why {
     Open,
@@ -33,6 +44,7 @@ pub struct QueueItem {
     pub effective: u8,
     /// The waiting task that raised `effective` above `own`.
     pub raised_by: Option<String>,
+    /// What the task waits for: a local id (`T4`) or `<project> T<n>` for a cross-project dependency.
     pub waits: Vec<(String, Why)>,
 }
 
@@ -49,7 +61,8 @@ fn num(id: &str) -> u64 {
 }
 
 /// The `ready` and `proposed` tasks in the order to do them.
-pub fn queue(tasks: &[Task]) -> Vec<QueueItem> {
+/// `cross(project, id)` says how another project's task stands.
+pub fn queue(tasks: &[Task], cross: impl Fn(&str, &str) -> Cross) -> Vec<QueueItem> {
     let by_id: BTreeMap<&str, &Task> = tasks.iter().map(|t| (t.id.as_str(), t)).collect();
     let is_open = |t: &Task| !DONE.contains(&t.status.as_str()) && !DROPPED.contains(&t.status.as_str());
     let mut waiters: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
@@ -108,6 +121,13 @@ pub fn queue(tasks: &[Task]) -> Vec<QueueItem> {
             };
             if let Some(w) = why {
                 waits.push((d.clone(), w));
+            }
+        }
+        for (project, id) in &t.cross_deps {
+            match cross(project, id) {
+                Cross::Done => {}
+                Cross::Open => waits.push((format!("{project} {id}"), Why::Open)),
+                Cross::Missing => waits.push((format!("{project} {id}"), Why::Missing)),
             }
         }
         let group = if !waits.is_empty() { Group::Waiting } else if t.status == "ready" { Group::Ready } else { Group::Proposed };
