@@ -44,7 +44,7 @@ fn parse_tasks_without_header_is_empty() {
 
 #[test]
 fn store_lists_fixture_projects() {
-    let p = FsStore { root: fixture() }.projects().unwrap();
+    let p = FsStore { root: fixture(), registry: None }.projects().unwrap();
     let names: Vec<_> = p.iter().map(|p| p.name.as_str()).collect();
     assert_eq!(names, ["alpha", "beta"]);
     assert_eq!(p[0].audit.len(), 15, "13 + two model lines in tokens.log (v0.5.47)");
@@ -58,7 +58,7 @@ fn store_keeps_folder_with_empty_files() {
     let d = temp("empty");
     std::fs::create_dir_all(d.join("delta")).unwrap();
     std::fs::write(d.join("delta/audit.log"), "").unwrap();
-    let p = FsStore { root: d.clone() }.projects().unwrap();
+    let p = FsStore { root: d.clone(), registry: None }.projects().unwrap();
     assert_eq!(p.len(), 1);
     assert!(p[0].audit.is_empty() && p[0].tasks.is_empty());
     std::fs::remove_dir_all(d).unwrap();
@@ -66,7 +66,7 @@ fn store_keeps_folder_with_empty_files() {
 
 #[test]
 fn store_missing_root_errors() {
-    let e = FsStore { root: PathBuf::from("/nonexistent-uno") }.projects().err().unwrap();
+    let e = FsStore { root: PathBuf::from("/nonexistent-uno"), registry: None }.projects().err().unwrap();
     assert!(e.starts_with("cannot read /nonexistent-uno: "), "{e}");
 }
 
@@ -75,7 +75,7 @@ fn stamp_changes_when_a_file_grows() {
     let d = temp("stamp");
     std::fs::create_dir_all(d.join("a")).unwrap();
     std::fs::write(d.join("a/audit.log"), "x").unwrap();
-    let s = FsStore { root: d.clone() };
+    let s = FsStore { root: d.clone(), registry: None };
     let before = s.stamp();
     std::fs::write(d.join("a/audit.log"), "xy").unwrap();
     assert_ne!(before, s.stamp());
@@ -86,7 +86,7 @@ fn stamp_changes_when_a_file_grows() {
 fn stamp_changes_when_team_models_changes() {
     let d = temp("stampteam");
     std::fs::create_dir_all(d.join("a")).unwrap();
-    let s = FsStore { root: d.clone() };
+    let s = FsStore { root: d.clone(), registry: None };
     let none = s.stamp();
     std::fs::write(d.join("team-models.json"), "{\"version\":1,\"members\":{}}").unwrap();
     let made = s.stamp();
@@ -170,7 +170,7 @@ fn store_resolves_cross_project_deps_from_the_other_tasks_md() {
     std::fs::create_dir_all(d.join("api")).unwrap();
     std::fs::write(d.join("web/tasks.md"), table("| T1 | a | P2 | api:T5, api:T6, api:T7, ghost:T1 | ready |\n")).unwrap();
     std::fs::write(d.join("api/tasks.md"), table("| T5 | x | P2 | — | done |\n| T6 | y | P2 | — | in-review |\n")).unwrap();
-    let files = FsStore { root: d.clone() }.projects().unwrap();
+    let files = FsStore { root: d.clone(), registry: None }.projects().unwrap();
     let web = files.iter().find(|f| f.name == "web").unwrap();
     let get = |p: &str, t: &str| web.cross.get(&(p.to_string(), t.to_string())).copied();
     assert_eq!(get("api", "T5"), Some(domain::Cross::Done));
@@ -178,4 +178,35 @@ fn store_resolves_cross_project_deps_from_the_other_tasks_md() {
     assert_eq!(get("api", "T7"), None, "unknown task: not in the map, which the queue reads as missing");
     assert_eq!(get("ghost", "T1"), None);
     let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
+fn parse_tasks_reads_origin_only_from_the_start_of_notes() {
+    let t = parse_tasks("| ID | Task | Status | Notes |\n|---|---|---|---|\n| T1 | a | proposed | from his-api T5; changes: `x` at src/a.py:3 |\n| T2 | b | proposed | see: from his-api T5 |\n| T3 | c | proposed | from His-Api T5 |\n| T4 | d | proposed | from web T12: why |\n| T5 | e | proposed | from web T |\n");
+    assert_eq!(t[0].origin, Some(("his-api".to_string(), "T5".to_string())));
+    assert_eq!(t[1].origin, None, "not at the start of the cell");
+    assert_eq!(t[2].origin, None, "not a project name");
+    assert_eq!(t[3].origin, Some(("web".to_string(), "T12".to_string())));
+    assert_eq!(t[4].origin, None);
+    let old = parse_tasks("| ID | Task | Status |\n|---|---|---|\n| T1 | a | ready |\n");
+    assert_eq!(old[0].origin, None, "no Notes column");
+}
+
+#[test]
+fn store_fills_linked_from_the_registry() {
+    let uno = temp("links-uno");
+    let d = uno.join("data");
+    std::fs::create_dir_all(d.join("web")).unwrap();
+    std::fs::create_dir_all(d.join("api")).unwrap();
+    std::fs::create_dir_all(uno.join("registry")).unwrap();
+    for p in ["web", "api"] {
+        std::fs::write(d.join(p).join("tasks.md"), "| ID | Task | Status |\n|---|---|---|\n| T1 | a | ready |\n").unwrap();
+    }
+    std::fs::write(uno.join("registry/projects.yaml"),
+        "projects:\n  - name: web\n    onboarding: done\n    linked: [api, auth]  # both\n  - name: api\n    linked:\n      - web\n").unwrap();
+    let files = FsStore { root: d.clone(), registry: Some(uno.join("registry/projects.yaml")) }.projects().unwrap();
+    let get = |n: &str| files.iter().find(|f| f.name == n).unwrap().linked.clone();
+    assert_eq!(get("web"), vec!["api".to_string(), "auth".to_string()]);
+    assert!(get("api").is_empty(), "a block list is not a link");
+    let _ = std::fs::remove_dir_all(&uno);
 }

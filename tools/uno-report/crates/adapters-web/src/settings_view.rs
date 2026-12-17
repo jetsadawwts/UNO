@@ -45,6 +45,15 @@ fn select_input(file: &str, p: &str, name: &str, label: String, cur: &str, vals:
     field(label, format!("<select {} disabled>{}</select>", at(file, p, name, cur), options(vals, cur)))
 }
 
+/// The links of a project, read-only: `/core:link` is the only way to change them.
+fn links_line(linked: &[String]) -> String {
+    if linked.is_empty() {
+        return String::new();
+    }
+    let names = linked.iter().map(|n| esc(n)).collect::<Vec<_>>().join(", ");
+    format!("<p class=\"slinks muted small\">{}</p>", t(&format!("Links: {names} · edit with /core:link"), &format!("ลิงก์: {names} · แก้ด้วย /core:link")))
+}
+
 fn registry_card(e: &RegistryEntry) -> String {
     let p = e.name.as_str();
     let levels: String = LEVELS.iter().map(|(id, en, th)| {
@@ -53,7 +62,7 @@ fn registry_card(e: &RegistryEntry) -> String {
     format!(
         "<section class=\"card scard\"><div class=\"scard-h\"><h2>{}</h2><code>registry/projects.yaml</code></div><div class=\"sgrid\">{}{}{}{}</div>\
          <div class=\"sf-l\">Autonomy</div><div class=\"slv\" {} role=\"group\" aria-label=\"Autonomy\">{levels}</div>\
-         <p class=\"muted small\">{}</p>{}</section>",
+         <p class=\"muted small\">{}</p>{}{}</section>",
         t("Project registry", "ทะเบียนโครงการ"),
         select_input("registry", p, "tier", "Tier".into(), &e.tier, &TIERS),
         text_input("registry", p, "wave", "Wave".into(), &e.wave, "number", false),
@@ -61,7 +70,8 @@ fn registry_card(e: &RegistryEntry) -> String {
         select_input("registry", p, "onboarding", "Onboarding".into(), &e.onboarding, &ONBOARDING),
         at("registry", p, "autonomy", &e.autonomy),
         t("A sensitive tier cannot go above L2 (the same rule as UNO's).", "tier sensitive ตั้งเกิน L2 ไม่ได้ (กฎเดียวกับ UNO)"),
-        field("Notes".into(), format!("<textarea rows=\"2\" {} disabled>{}</textarea>", at("registry", p, "notes", &e.notes), esc(&e.notes))))
+        field("Notes".into(), format!("<textarea rows=\"2\" {} disabled>{}</textarea>", at("registry", p, "notes", &e.notes), esc(&e.notes))),
+        links_line(&e.linked))
 }
 
 fn host_tag(h: &str) -> String {

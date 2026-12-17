@@ -11,6 +11,8 @@ pub struct Task {
     /// `<project>:T<n>` tokens of the `depends_on` column as (project, `T<n>`), first occurrence only (v0.5.52).
     /// They are never in `depends_on`.
     pub cross_deps: Vec<(String, String)>,
+    /// The task came from another project: its Notes cell starts with `from <project> T<n>` (v0.5.52).
+    pub origin: Option<(String, String)>,
 }
 
 pub const DONE: &[&str] = &["done", "merged"];

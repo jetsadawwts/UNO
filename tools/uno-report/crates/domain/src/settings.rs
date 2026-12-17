@@ -39,6 +39,8 @@ pub struct RegistryEntry {
     pub autonomy: String,
     pub onboarding: String,
     pub notes: String,
+    /// `linked: [a, b]` (v0.5.52), written by `/core:link`; read-only here. Anything but a flow list is no links.
+    pub linked: Vec<String>,
 }
 
 /// Current values of every file, keyed by project name. A project missing from a map = file missing.
@@ -246,6 +248,20 @@ pub fn edit_registry(text: &str, project: &str, key: &str, value: &str) -> Resul
     Ok(lines.join(eol))
 }
 
+/// `[a, b]` as names; a block list, a scalar or anything else is no links (as `links.py` reads it, it is invalid there).
+fn flow_list(v: &str) -> Vec<String> {
+    let Some(body) = v.trim().strip_prefix('[').and_then(|b| b.strip_suffix(']')) else { return Vec::new() };
+    let mut out: Vec<String> = Vec::new();
+    for n in body.split(',').map(|n| n.trim().trim_matches(|c| c == '"' || c == '\'')) {
+        let ok = n.chars().next().is_some_and(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+            && n.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
+        if ok && !out.iter().any(|o| o == n) {
+            out.push(n.to_string());
+        }
+    }
+    out
+}
+
 pub fn read_registry(text: &str) -> Vec<RegistryEntry> {
     let (lines, _) = split_lines(text);
     blocks(&lines)
@@ -266,6 +282,7 @@ pub fn read_registry(text: &str) -> Vec<RegistryEntry> {
                 autonomy: get("autonomy"),
                 onboarding: get("onboarding"),
                 notes: get("notes"),
+                linked: flow_list(&get("linked")),
             }
         })
         .collect()
@@ -543,6 +560,7 @@ fn check_registry(i: usize, c: &Change, e: &mut RegistryEntry) -> Option<FieldEr
         }),
         "owner" => check_text(i, "Owner", v),
         "notes" => check_text(i, "Notes", v),
+        "linked" => Some(err(i, "Links are set with /core:link, not here.", "ลิงก์ตั้งด้วย /core:link แก้ที่นี่ไม่ได้")),
         f => Some(err(i, format!("Registry field '{f}' cannot be edited here."), format!("แก้ฟิลด์ '{f}' ที่นี่ไม่ได้"))),
     };
     if bad.is_some() {
@@ -1328,5 +1346,17 @@ mod tests {
         assert!(!ok(vec![t("internal-wiki", "developer", "opus")]));
         assert!(edit_team("", "uno", "opus").is_err());
         assert!(edit_team("", "developer", "gpt-4").is_err());
+    }
+
+    #[test]
+    fn linked_is_read_as_a_flow_list_and_cannot_be_edited() {
+        let reg = "projects:\n  - name: a\n    onboarding: done\n    linked: [b, c-d]  # x\n    notes: \"\"\n  - name: b\n    linked: []\n  - name: c\n    linked:\n      - a\n  - name: d\n    linked: [ok, Bad, a b, ok]\n  - name: e\n";
+        let got: Vec<Vec<String>> = read_registry(reg).into_iter().map(|e| e.linked).collect();
+        assert_eq!(got, vec![vec!["b".to_string(), "c-d".to_string()], vec![], vec![], vec!["ok".to_string()], vec![]]);
+        let snap = Snapshot { registry: read_registry(reg), ..Default::default() };
+        let ch = Change { file: SettingFile::Registry, project: "a".into(), field: "linked".into(), old: "[b, c-d]".into(), new: "[]".into(), confirm: None };
+        let e = validate(&[ch], &snap);
+        assert_eq!(e.len(), 1);
+        assert!(e[0].en.contains("/core:link") && e[0].th.contains("/core:link"), "{e:?}");
     }
 }

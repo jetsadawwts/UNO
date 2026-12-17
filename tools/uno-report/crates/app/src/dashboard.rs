@@ -15,7 +15,7 @@ pub fn build_dashboard(store: &impl ProjectStore, sessions: &impl SessionProbe, 
     let projects = files
         .into_iter()
         .map(|f| {
-            let mut p = Project { name: f.name, tasks: f.tasks, deliverables: f.deliverables, cross: f.cross, ..Default::default() };
+            let mut p = Project { name: f.name, tasks: f.tasks, deliverables: f.deliverables, cross: f.cross, linked: f.linked, ..Default::default() };
             for r in &f.audit {
                 p.apply(r);
             }
@@ -39,7 +39,7 @@ pub(crate) mod tests {
     impl ProjectStore for FakeStore {
         fn projects(&self) -> Result<Vec<ProjectFiles>, String> {
             match &self.projects {
-                Ok(v) => Ok(v.iter().map(|p| ProjectFiles { name: p.name.clone(), audit: p.audit.clone(), tasks: p.tasks.clone(), deliverables: p.deliverables.clone(), cross: p.cross.clone() }).collect()),
+                Ok(v) => Ok(v.iter().map(|p| ProjectFiles { name: p.name.clone(), audit: p.audit.clone(), tasks: p.tasks.clone(), deliverables: p.deliverables.clone(), cross: p.cross.clone(), linked: p.linked.clone() }).collect()),
                 Err(e) => Err(e.clone()),
             }
         }

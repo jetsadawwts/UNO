@@ -2,7 +2,7 @@
 
 use domain::{Event, Project, Task, DONE, DROPPED};
 
-use crate::home::{attention_at, attention_card, kpi, kpi_more, live_status, queue_row, recent_card};
+use crate::home::{attention_at, attention_card, kpi, kpi_more, live_status, origin_badge, queue_row, recent_card};
 use crate::views::{activity_panel, ledger_cell, model_table, open_deliverables, prio_pill, token_charts};
 use crate::*;
 
@@ -33,9 +33,9 @@ fn tasks_section(p: &Project) -> String {
     }
     for task in &p.tasks {
         let (en, th) = status_names(&task.status);
-        out += &format!("<tr data-g=\"{}\"><td>{}</td><td>{}</td><td><span class=\"pill s-{}\">{}</span></td><td>{}</td><td>{}</td></tr>",
+        out += &format!("<tr data-g=\"{}\"><td>{}</td><td>{}</td><td><span class=\"pill s-{}\">{}</span></td><td>{}{}</td><td>{}</td></tr>",
                         group(&task.status), esc(&task.id), prio_pill(&task.priority), esc(&task.status), t(&en, &th),
-                        esc(&short(&task.title, 160)), ledger_cell(&p.deliverables_of(&task.id)));
+                        esc(&short(&task.title, 160)), origin_badge(&task.origin), ledger_cell(&p.deliverables_of(&task.id)));
     }
     out + "</tbody></table></div></section>"
 }

@@ -65,6 +65,16 @@ fn split_cross(cell: &str) -> (Vec<(String, String)>, String) {
     (found, rest)
 }
 
+/// `(project, T<n>)` when a Notes cell starts with `from <project> T<n>` (what `link_task.py` writes). Only the start counts.
+fn origin_of(notes: &str) -> Option<(String, String)> {
+    let mut w = notes.strip_prefix("from ")?.split_whitespace();
+    let (project, id) = (w.next()?, w.next()?.trim_end_matches([';', ',', '.', ':']));
+    let name_ok = project.chars().next().is_some_and(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+        && project.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
+    let id_ok = id.len() > 1 && id.starts_with('T') && id[1..].chars().all(|c| c.is_ascii_digit());
+    (name_ok && id_ok).then(|| (project.to_string(), id.to_string()))
+}
+
 /// Rows of Markdown tables whose header row starts with `ID` and has a `Status` column.
 /// IDs must be `T` + ASCII digits; the first row of a duplicated ID and the first column of a repeated
 /// header name win. Status is lower-cased, loses every `*` and backtick, and is cut to its first word. Since v0.5.48 the optional `Priority`
@@ -72,7 +82,7 @@ fn split_cross(cell: &str) -> (Vec<(String, String)>, String) {
 pub fn parse_tasks(text: &str) -> Vec<Task> {
     let mut tasks: Vec<Task> = Vec::new();
     let (mut id_col, mut task_col, mut status_col) = (None, None, None);
-    let (mut prio_col, mut deps_col) = (None, None);
+    let (mut prio_col, mut deps_col, mut notes_col) = (None, None, None);
     for line in text.lines() {
         let l = line.trim();
         if !l.starts_with('|') {
@@ -85,6 +95,7 @@ pub fn parse_tasks(text: &str) -> Vec<Task> {
             status_col = c.iter().position(|x| x == "Status");
             prio_col = c.iter().position(|x| x == "Priority");
             deps_col = c.iter().position(|x| x == "depends_on");
+            notes_col = c.iter().position(|x| x == "Notes");
             continue;
         }
         let (Some(i), Some(s)) = (id_col, status_col) else { continue };
@@ -101,7 +112,8 @@ pub fn parse_tasks(text: &str) -> Vec<Task> {
         let priority = if matches!(prio.as_str(), "P1" | "P2" | "P3") { prio } else { String::new() };
         let (cross_deps, local) = deps_col.and_then(|d| c.get(d)).map(|cell| split_cross(cell)).unwrap_or_default();
         let depends_on = task_ids(&local);
-        tasks.push(Task { id, title, status, priority, depends_on, cross_deps });
+        let origin = notes_col.and_then(|n| c.get(n)).and_then(|n| origin_of(n));
+        tasks.push(Task { id, title, status, priority, depends_on, cross_deps, origin });
     }
     tasks
 }

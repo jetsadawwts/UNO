@@ -21,9 +21,17 @@ fn kind_tag(k: AttnKind) -> String {
     format!("<span class=\"tag {class}\">{}</span>", t(en, th))
 }
 
+/// The badge of a task proposed from another project (`from his-api T5`).
+pub(crate) fn origin_badge(origin: &Option<(String, String)>) -> String {
+    match origin {
+        Some((p, id)) => format!("<span class=\"tag k-from\">{}</span>", t(&format!("from {p} {id}"), &format!("จาก {p} {id}"))),
+        None => String::new(),
+    }
+}
+
 /// A row; on the overview it opens the project's page, on the project page it is plain text.
 fn att_row(a: &Attn, link: bool) -> String {
-    let inner = format!("{}<span class=\"att-t\">{}</span><span class=\"att-p\">{}</span>", kind_tag(a.kind), t(&a.en, &a.th), esc(&a.project));
+    let inner = format!("{}{}<span class=\"att-t\">{}</span><span class=\"att-p\">{}</span>", kind_tag(a.kind), origin_badge(&a.origin), t(&a.en, &a.th), esc(&a.project));
     if link && !a.pid.is_empty() {
         format!("<a class=\"att\" href=\"#\" data-go=\"{}\">{inner}</a>", esc(&a.pid))
     } else {
@@ -71,11 +79,13 @@ pub(crate) fn queue_row(n: usize, q: &QueueItem, project: Option<&str>) -> Strin
             Why::Missing => (" (not found)", " (ไม่พบงานนี้)"),
             Why::Cycle => (" (waits on each other)", " (รอกันเป็นวง)"),
         };
-        en.push(format!("waiting for {id}{we}"));
+        // `<project> T<n>`: a task in another project; its name already says so
+        let verb = if id.contains(' ') { "waits for" } else { "waiting for" };
+        en.push(format!("{verb} {id}{we}"));
         th.push(format!("รอ {id}{wt}"));
     }
-    format!("<div class=\"qrow\"><span class=\"qn\">{n}.</span>{}<span class=\"qt\"><b>{}</b> {}<small>{}</small></span><span class=\"qs\">{}</span></div>",
-            prio_pill(&own), esc(&q.id), esc(&short(&q.title, 120)), t(&en.join(" · "), &th.join(" · ")), t(gen, gth))
+    format!("<div class=\"qrow\"><span class=\"qn\">{n}.</span>{}<span class=\"qt\"><b>{}</b> {}{}<small>{}</small></span><span class=\"qs\">{}</span></div>",
+            prio_pill(&own), esc(&q.id), esc(&short(&q.title, 120)), origin_badge(&q.origin), t(&en.join(" · "), &th.join(" · ")), t(gen, gth))
 }
 
 pub(crate) fn kpi(n: &str, en: &str, th: &str) -> String {
@@ -137,7 +147,11 @@ fn project_card(i: usize, p: &Project, sessions_known: bool) -> String {
     let (done, dropped, total) = (p.count_status(DONE), p.count_status(DROPPED), p.tasks.len());
     let pct = if total > dropped { done * 100 / (total - dropped) } else { 0 };
     let last = p.activity().map(ev_t).unwrap_or_else(|| t("No activity yet", "ยังไม่มีกิจกรรม"));
-    format!("<a class=\"pcard\" href=\"#\" data-go=\"p{i}\"><span class=\"pc-top\"><b>{}</b>{}</span>\
+    let links = if p.linked.is_empty() { String::new() } else {
+        let names = p.linked.iter().map(|n| esc(n)).collect::<Vec<_>>().join(", ");
+        format!("<span class=\"pc-links\">{}</span>", t(&format!("Works with {names}"), &format!("ทำงานร่วมกับ {names}")))
+    };
+    format!("<a class=\"pcard\" href=\"#\" data-go=\"p{i}\"><span class=\"pc-top\"><b>{}</b>{}</span>{links}\
              <span class=\"prog\"><span class=\"progfill\" style=\"width:{pct}%\"></span></span><small>{}</small><span class=\"pc-last\">{}</span>{}</a>",
             esc(&p.name), live_status(p, sessions_known),
             t(&format!("Done {done} of {total} · in progress {} · Blocked {} · Security reviews {}", p.open(), p.blocked_total(), p.reviews()),
@@ -243,6 +257,8 @@ pub(crate) struct Attn {
     pub task: Option<String>,
     pub en: String,
     pub th: String,
+    /// Set on approval rows of tasks proposed from another project.
+    pub origin: Option<(String, String)>,
 }
 
 fn task_num(id: &str) -> u64 {
@@ -261,7 +277,7 @@ pub(crate) fn attention(projects: &[Project]) -> Vec<Attn> {
 fn team_error_item() -> Attn {
     Attn { kind: AttnKind::Model, project: "UNO".into(), pid: String::new(), task: None,
            en: "team-models.json cannot be read, so everyone uses auto. Fix or delete ~/UNO/data/team-models.json by hand.".into(),
-           th: "team-models.json อ่านไม่ได้ ทุกคนใช้แบบอัตโนมัติ — แก้หรือลบไฟล์เองที่ ~/UNO/data/team-models.json".into() }
+           th: "team-models.json อ่านไม่ได้ ทุกคนใช้แบบอัตโนมัติ — แก้หรือลบไฟล์เองที่ ~/UNO/data/team-models.json".into(), origin: None }
 }
 
 fn sort_attention(out: &mut [Attn]) {
@@ -274,7 +290,7 @@ pub(crate) fn attention_at(i: usize, p: &Project) -> Vec<Attn> {
     let mut out = Vec::new();
     {
         let item = |kind, task: Option<&str>, en: String, th: String| Attn {
-            kind, project: p.name.clone(), pid: format!("p{i}"), task: task.map(str::to_string), en, th };
+            kind, project: p.name.clone(), pid: format!("p{i}"), task: task.map(str::to_string), en, th, origin: None };
         for t in p.tasks.iter().filter(|t| t.status == "escalated") {
             out.push(item(AttnKind::Escalated, Some(&t.id), format!("{} is escalated: {}", t.id, t.title),
                           format!("{} ต้องให้คุณตัดสินใจ: {}", t.id, t.title)));
@@ -306,8 +322,10 @@ pub(crate) fn attention_at(i: usize, p: &Project) -> Vec<Attn> {
                           format!("{t}: งานย่อย {n} รายการยังไม่เสร็จ")));
         }
         for t in p.tasks.iter().filter(|t| t.status == "proposed") {
-            out.push(item(AttnKind::Approval, Some(&t.id), format!("{} waits for your approval: {}", t.id, t.title),
-                          format!("{} รออนุมัติ: {}", t.id, t.title)));
+            let mut a = item(AttnKind::Approval, Some(&t.id), format!("{} waits for your approval: {}", t.id, t.title),
+                             format!("{} รออนุมัติ: {}", t.id, t.title));
+            a.origin = t.origin.clone();
+            out.push(a);
         }
     }
     sort_attention(&mut out);

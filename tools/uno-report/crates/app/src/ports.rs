@@ -13,6 +13,8 @@ pub struct ProjectFiles {
     pub deliverables: Vec<Deliverable>,
     /// How other projects' tasks stand, for the `<project>:T<n>` dependencies of `tasks` (v0.5.52).
     pub cross: BTreeMap<(String, String), Cross>,
+    /// Registry `linked:` of this project (v0.5.52).
+    pub linked: Vec<String>,
 }
 
 pub trait ProjectStore {

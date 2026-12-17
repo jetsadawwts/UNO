@@ -46,6 +46,8 @@ pub struct QueueItem {
     pub raised_by: Option<String>,
     /// What the task waits for: a local id (`T4`) or `<project> T<n>` for a cross-project dependency.
     pub waits: Vec<(String, Why)>,
+    /// `(project, T<n>)` of the task in another project this one was proposed from (v0.5.52).
+    pub origin: Option<(String, String)>,
 }
 
 fn own(t: &Task) -> Option<u8> {
@@ -133,7 +135,7 @@ pub fn queue(tasks: &[Task], cross: impl Fn(&str, &str) -> Cross) -> Vec<QueueIt
         let group = if !waits.is_empty() { Group::Waiting } else if t.status == "ready" { Group::Ready } else { Group::Proposed };
         items.push(QueueItem {
             id: t.id.clone(), title: t.title.clone(), group, own: own(t),
-            effective: best.map(|b| rank(by_id[b])).unwrap_or(mine), raised_by: best.map(str::to_string), waits,
+            effective: best.map(|b| rank(by_id[b])).unwrap_or(mine), raised_by: best.map(str::to_string), waits, origin: t.origin.clone(),
         });
     }
     items.sort_by(|a, b| (a.group, a.effective, a.own.unwrap_or(2), num(&a.id), &a.id)

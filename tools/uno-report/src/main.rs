@@ -52,7 +52,7 @@ impl SessionProbe for LocalSessions {
 }
 
 fn build(data: &Path, uno: &Path, out: &Path, manual_path: &Path, watch: Option<u64>) -> Result<usize, String> {
-    let d = app::build_dashboard(&FsStore { root: data.to_path_buf() }, &LocalSessions(data.to_path_buf()), &LocalClock)?;
+    let d = app::build_dashboard(&FsStore { root: data.to_path_buf(), registry: Some(uno.join("registry").join("projects.yaml")) }, &LocalSessions(data.to_path_buf()), &LocalClock)?;
     let m = FsManual { en_path: manual_path.to_path_buf() }.manual();
     // The Settings tab shows the files read-only (a file page cannot edit anything).
     let (snapshot, _) = FsSettings { data: data.to_path_buf(), uno: uno.to_path_buf() }.snapshot();
@@ -73,9 +73,9 @@ impl ChangeFeed for TickOnly {
 const TICK: Duration = Duration::from_secs(5);
 
 /// Background thread: file changes (or every `TICK`) → new signature → every live socket.
-fn spawn_watcher(data: PathBuf, manual_path: PathBuf, tx: tokio::sync::watch::Sender<String>) {
+fn spawn_watcher(data: PathBuf, registry: PathBuf, manual_path: PathBuf, tx: tokio::sync::watch::Sender<String>) {
     thread::spawn(move || {
-        let store = FsStore { root: data.clone() };
+        let store = FsStore { root: data.clone(), registry: Some(registry) };
         let feed: Box<dyn ChangeFeed> = match FsChangeFeed::new(&data, &manual_path) {
             Ok(f) => Box::new(f),
             Err(e) => {
@@ -248,7 +248,7 @@ fn main() {
         let port: u16 = cli.port.and_then(|v| v.parse().ok()).unwrap_or(8765);
         let stamp_path = manual_path.clone();
         let (changes_tx, changes) = tokio::sync::watch::channel(String::new());
-        spawn_watcher(data.clone(), manual_path.clone(), changes_tx);
+        spawn_watcher(data.clone(), uno.join("registry").join("projects.yaml"), manual_path.clone(), changes_tx);
         if !cli.no_server_checks {
             spawn_server_checks(data.clone());
         }
@@ -272,7 +272,7 @@ fn main() {
         }
         let server = Server {
             port,
-            store: FsStore { root: data.clone() },
+            store: FsStore { root: data.clone(), registry: Some(uno.join("registry").join("projects.yaml")) },
             manual: FsManual { en_path: manual_path },
             sessions: LocalSessions(data.clone()),
             clock: LocalClock,

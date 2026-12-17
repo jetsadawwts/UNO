@@ -10,6 +10,8 @@ use crate::{parse_audit, parse_tasks};
 /// `~/UNO/data`: one folder per project.
 pub struct FsStore {
     pub root: PathBuf,
+    /// `<uno>/registry/projects.yaml`, for each project's `linked:` (v0.5.52). None or unreadable = no links.
+    pub registry: Option<PathBuf>,
 }
 
 impl FsStore {
@@ -49,15 +51,17 @@ impl ProjectStore for FsStore {
             let deliverables = crate::ledger_files(&dir).into_iter()
                 .flat_map(|(task, f)| crate::parse_ledger(&read(&f), &task))
                 .collect();
-            out.push(ProjectFiles { name, audit: records, tasks: parse_tasks(&read(&tasks)), deliverables, cross: Default::default() });
+            out.push(ProjectFiles { name, audit: records, tasks: parse_tasks(&read(&tasks)), deliverables, cross: Default::default(), linked: Vec::new() });
         }
         resolve_cross(&mut out);
+        resolve_links(&mut out, self.registry.as_deref());
         Ok(out)
     }
 
     fn stamp(&self) -> String {
         // The owner's team pins sit in the data folder itself, not in a project folder.
         let mut sig = file_stamp(&self.root.join("team-models.json"));
+        sig += &self.registry.as_deref().map(file_stamp).unwrap_or_default();
         for d in self.dirs().unwrap_or_default() {
             sig += &file_stamp(&d.join("audit.log"));
             sig += &file_stamp(&d.join("tasks.md"));
@@ -86,6 +90,16 @@ fn resolve_cross(files: &mut [ProjectFiles]) {
             if let Some(s) = status.get(key) {
                 f.cross.insert(key.clone(), *s);
             }
+        }
+    }
+}
+
+/// Fill `linked` from the registry (v0.5.52). A missing or unreadable registry is no links.
+fn resolve_links(files: &mut [ProjectFiles], registry: Option<&Path>) {
+    let Some(text) = registry.and_then(|r| fs::read_to_string(r).ok()) else { return };
+    for e in domain::read_registry(&text) {
+        if let Some(f) = files.iter_mut().find(|f| f.name == e.name) {
+            f.linked = e.linked;
         }
     }
 }
@@ -142,7 +156,7 @@ mod tests {
         fs::write(r.join("p/heartbeat/b.tmp"), BEAT).unwrap();
         fs::write(r.join("p/heartbeat/broken.json"), "{").unwrap();
         fs::write(r.join("p/heartbeat/other.json"), "{\"action\":\"blocked\",\"time\":\"t\"}").unwrap();
-        let files = FsStore { root: r.clone() }.projects().unwrap();
+        let files = FsStore { root: r.clone(), registry: None }.projects().unwrap();
         let actions: Vec<_> = files[0].audit.iter().map(|a| a.action.as_str()).collect();
         assert_eq!(actions, ["session-start", "heartbeat"]);
         assert_eq!(crate::sessions_at(&r, domain::parse_time("2026-01-02T04:00:00+00:00").unwrap()).get("p"), Some(&1));
@@ -152,7 +166,7 @@ mod tests {
     #[test]
     fn ledgers_are_read_and_change_the_stamp() {
         let r = root("ledger");
-        let store = FsStore { root: r.clone() };
+        let store = FsStore { root: r.clone(), registry: None };
         let before = store.stamp();
         fs::create_dir_all(r.join("p/tasks/T4")).unwrap();
         fs::write(r.join("p/tasks/T4/ledger.json"),
@@ -167,7 +181,7 @@ mod tests {
     #[test]
     fn stamp_changes_with_a_heartbeat() {
         let r = root("stamp");
-        let store = FsStore { root: r.clone() };
+        let store = FsStore { root: r.clone(), registry: None };
         let before = store.stamp();
         fs::write(r.join("p/heartbeat/b.json"), BEAT).unwrap();
         assert_ne!(before, store.stamp());

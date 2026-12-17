@@ -23,7 +23,7 @@ impl SessionProbe for AuditSessions {
 
 /// Projects with at least one open session at `now` (seconds since 1970).
 pub fn sessions_at(root: &Path, now: i64) -> BTreeMap<String, usize> {
-    let projects = FsStore { root: root.to_path_buf() }.projects().unwrap_or_default();
+    let projects = FsStore { root: root.to_path_buf(), registry: None }.projects().unwrap_or_default();
     projects
         .into_iter()
         .map(|p| (p.name, open_sessions(&p.audit, now, SESSION_IDLE_SECS)))

@@ -122,7 +122,7 @@ fn page_script_keeps_choices_and_old_css_is_gone() {
 fn snap() -> domain::Snapshot {
     let entry = |name: &str, tier: &str, autonomy: &str| domain::RegistryEntry {
         name: name.into(), tier: tier.into(), wave: "1".into(), owner: "JWT".into(), autonomy: autonomy.into(),
-        onboarding: "done".into(), notes: "x <b>".into(),
+        onboarding: "done".into(), notes: "x <b>".into(), linked: if name == "alpha" { vec!["beta".into(), "web-portal".into()] } else { vec![] },
     };
     let mut s = domain::Snapshot { registry: vec![entry("alpha", "internal", "L1"), entry("beta", "sensitive", "L2")], ..Default::default() };
     let pv: BTreeMap<String, String> = [("Run", "npm run dev"), ("Health", "http://localhost:5173/health"), ("Allowed hosts", "localhost, staging.alpha.test"), ("Data", "none")]
@@ -298,4 +298,84 @@ fn newer_team_file_shows_a_warning_and_locks_the_selects() {
     let ok = settings_page(&PageMode::Live, Some("abc"), Some(&snap()));
     assert!(!ok.split("id=\"s-team\"").nth(1).unwrap().contains("aria-label=\"developer\" data-locked"));
     assert!(page.contains("hasAttribute('data-locked')"), "page script keeps locked selects disabled");
+}
+
+// ---- Linked projects (v0.5.52, Task 5)
+
+struct LinkStore;
+impl ProjectStore for LinkStore {
+    fn projects(&self) -> Result<Vec<ProjectFiles>, String> {
+        let row = |id: &str, status: &str, notes_from: Option<(&str, &str)>, cross: &[(&str, &str)]| Task {
+            id: id.into(), title: format!("task {id}"), status: status.into(), priority: "P2".into(),
+            cross_deps: cross.iter().map(|(p, t)| (p.to_string(), t.to_string())).collect(),
+            origin: notes_from.map(|(p, t)| (p.to_string(), t.to_string())), ..Default::default()
+        };
+        let mut cross = BTreeMap::new();
+        cross.insert(("his-api".to_string(), "T5".to_string()), domain::Cross::Open);
+        Ok(vec![
+            ProjectFiles { name: "web-portal".into(), linked: vec!["his-api".into(), "auth-service".into()],
+                tasks: vec![row("T1", "ready", None, &[("his-api", "T5")]), row("T2", "proposed", Some(("his-api", "T5")), &[("his-api", "T9")]), row("T3", "proposed", None, &[])],
+                cross, ..Default::default() },
+            ProjectFiles { name: "his-api".into(), linked: vec!["web-portal".into()], tasks: vec![row("T5", "in-progress", None, &[])], ..Default::default() },
+            ProjectFiles { name: "solo".into(), tasks: vec![row("T1", "ready", None, &[])], ..Default::default() },
+        ])
+    }
+    fn stamp(&self) -> String { "s".into() }
+}
+
+fn link_page() -> String {
+    let d = app::build_dashboard(&LinkStore, &Sess(None), &Clk).unwrap();
+    render_page(&d, &Man.manual(), "/d", &PageMode::File { watch: None }, None, None)
+}
+
+/// The project card whose title is `name`, up to its closing tag.
+fn card_of<'a>(page: &'a str, name: &str) -> &'a str {
+    let from = page.find(&format!("<span class=\"pc-top\"><b>{name}</b>")).expect("card");
+    page[from..].split("</a>").next().unwrap()
+}
+
+#[test]
+fn card_lists_linked_projects() {
+    let page = link_page();
+    let c = card_of(&page, "web-portal");
+    assert!(c.contains("Works with his-api, auth-service") && c.contains("ทำงานร่วมกับ his-api, auth-service"), "{c}");
+    assert!(!card_of(&page, "solo").contains("Works with"), "an unlinked project gets no line");
+}
+
+#[test]
+fn task_from_other_project_shows_origin() {
+    let page = link_page();
+    assert!(page.contains("from his-api T5") && page.contains("จาก his-api T5"), "badge");
+    // in the needs-attention list, next to the approval row, and in the project's task table
+    let att = page.split("class=\"att\"").find(|a| a.contains("T2 waits for your approval")).expect("approval row");
+    assert!(att.split("</a>").next().unwrap().contains("จาก his-api T5"), "{att}");
+    let tbl = page.split("<tr data-g=\"queue\"><td>T2</td>").nth(1).expect("task row").split("</tr>").next().unwrap();
+    assert!(tbl.contains("from his-api T5"), "{tbl}");
+    let t3 = page.split("<tr data-g=\"queue\"><td>T3</td>").nth(1).unwrap().split("</tr>").next().unwrap();
+    assert!(!t3.contains("his-api"), "a task with no origin has no badge");
+}
+
+#[test]
+fn waiting_on_other_project_is_named() {
+    let page = link_page();
+    assert!(page.contains("waits for his-api T5") && page.contains("รอ his-api T5"), "open cross wait");
+    assert!(page.contains("waits for his-api T9 (not found)") && page.contains("รอ his-api T9 (ไม่พบงานนี้)"), "unknown cross task");
+}
+
+#[test]
+fn settings_shows_links_read_only() {
+    let page = settings_page(&PageMode::Live, Some("abc"), Some(&snap()));
+    let v = settings_part(&page);
+    assert!(v.contains("Links: beta, web-portal") && v.contains("ลิงก์: beta, web-portal") && v.contains("/core:link"), "line with the command");
+    let line = v.split("class=\"slinks muted small\"").nth(1).unwrap().split("</p>").next().unwrap();
+    assert!(!line.contains("<input") && !line.contains("data-field"), "no control: {line}");
+    assert_eq!(v.matches("class=\"slinks muted small\"").count(), 1, "beta has no links, so no line");
+}
+
+#[test]
+fn linked_field_cannot_be_saved() {
+    let ch = domain::Change { file: domain::SettingFile::Registry, project: "alpha".into(), field: "linked".into(), old: "[beta]".into(), new: "[]".into(), confirm: None };
+    let e = domain::validate(&[ch], &snap());
+    assert_eq!(e.len(), 1);
+    assert!(e[0].en.contains("/core:link"), "{e:?}");
 }

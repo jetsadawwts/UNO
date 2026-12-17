@@ -65,6 +65,8 @@ pub struct Project {
     pub queue: Vec<crate::QueueItem>,
     /// v0.5.52: how other projects' tasks stand, for `<project>:T<n>` dependencies. Absent = missing.
     pub cross: BTreeMap<(String, String), crate::Cross>,
+    /// Projects linked to this one in the registry (v0.5.52), sorted.
+    pub linked: Vec<String>,
     /// Agent calls from Uno, oldest first (all of them, not only the recent feed).
     pub calls: Vec<Call>,
     /// `office.log` steps (start, tool, stop, return).
