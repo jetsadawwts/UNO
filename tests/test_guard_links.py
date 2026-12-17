@@ -391,6 +391,24 @@ def main():
             else:
                 os.environ["HOME"] = old_home
 
+        # final fix B: the guard's own switch (links.json, linked-worktrees/, the .uno link) cannot be edited
+        own_cache = os.path.join(me, ".uno", "links.json")
+        for tool in ("Write", "Edit", "MultiEdit", "NotebookEdit"):
+            check(f"B deny: {tool} .uno/links.json", denied(edit(tool, ".uno/links.json")), True)
+        check("B deny: Write <data>/links.json (absolute)", denied(edit("Write", os.path.join(me_data, "links.json"))), True)
+        for cmd in ("echo '{}' > .uno/links.json", "rm .uno/links.json", "ln -sfn /tmp .uno", "mv .uno x",
+                    "rm -rf .uno/", "rm -rf .uno/linked-worktrees", "cp /tmp/x .uno/links.json",
+                    "truncate -s0 .uno/links.json", "rm -rf %s" % os.path.dirname(me_data),
+                    "sed -i s/a/b/ .uno/links.json", "echo x >> %s" % own_cache):
+            check(f"B deny: {cmd!r}", denied(bash(cmd)), True)
+        protected_reason = d(bash("rm .uno/links.json")) or ""
+        check("B reason names the link record", "link record" in protected_reason and "links.py" in protected_reason, True)
+        for cmd in ("cat .uno/links.json", "ls -la .uno/links.json", "echo x >> .uno/audit.log", "rm .uno/plans/T1.md",
+                    "mkdir -p .uno/tasks/T3", "git status"):
+            check(f"B allow: {cmd!r}", d(bash(cmd)), None)
+        check("B allow: Write .uno/tasks.md", d(edit("Write", ".uno/tasks.md")), None)
+        check("B allow: Read .uno/links.json", d(read("Read", ".uno/links.json")), None)
+
         # main(): deny_is_audited_with_rule_linked + exit code + stderr
         write_cache(me_data, cache)
         check("link_task add through the hook process exits 0", run_hook(bash(hand_off), me), (0, ""))
@@ -457,9 +475,20 @@ def main():
         check("no cache: every event allowed silently", outs, [(0, "")] * len(events))
         check("no cache: decide([]) is None", [G.decide(dict(e, cwd=me), me, []) for e in events], [None] * len(events))
         check("no cache: audit untouched", open(audit, encoding="utf-8").read(), before)
+        check("no cache: Write .uno/links.json allowed (nothing to protect)",
+              run_hook(edit("Write", ".uno/links.json"), me), (0, ""))
+        # final fix B: an empty cache (all links removed) still protects links.json, and nothing else
+        write_cache(me_data, [])
+        check("B empty cache: Write .uno/links.json denied", run_hook(edit("Write", ".uno/links.json"), me)[0], 2)
+        check("B empty cache: rm .uno/links.json denied", run_hook(bash("rm .uno/links.json"), me)[0], 2)
+        check("B empty cache: decide([]) denies links.json edit", denied(edit("Write", ".uno/links.json"), []), True)
+        check("B empty cache: linked reads not checked", run_hook(read("Read", os.path.join(other, "secrets", "k.txt")), me), (0, ""))
+        check("B empty cache: other bash allowed", run_hook(bash("rm -rf ../web-portal"), me), (0, ""))
+        check("B empty cache: mv .uno x denied", run_hook(bash("mv .uno x"), me)[0], 2)
+        os.remove(os.path.join(me_data, "links.json"))
         # unlinked events never import the guard modules
         import io
-        dep_names = ("guard_plan", "guard_secrets", "guard_zones")
+        dep_names = ("guard_plan", "guard_secrets", "guard_zones", "links")  # final fix E: links too
         saved = {n: sys.modules.pop(n) for n in dep_names if n in sys.modules}
         old_stdin, old_dir = sys.stdin, os.environ.get("CLAUDE_PROJECT_DIR")
         try:

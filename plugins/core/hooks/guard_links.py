@@ -74,6 +74,7 @@ BRACE_LIMIT = 256
 EXPANSION = re.compile(r"\$(?!HOME(?![A-Za-z0-9_])|\{HOME\})|`")
 CASE_FOLD = sys.platform == "darwin"  # macOS file systems ignore case
 GIT_ENV = {"GIT_DIR", "GIT_WORK_TREE"}
+CACHE_NAME = "links.json"
 CHDIR_OPTS = {"-C", "--chdir", "--directory", "--git-dir", "--work-tree"}
 HINT_EN = " Narrow the path, or read single files with the Read tool."
 HINT_TH = " ระบุ path ให้แคบลง หรืออ่านทีละไฟล์ด้วย Read tool"
@@ -87,6 +88,10 @@ def _deps():
 
 def _under(path, base):
     return path == base or path.startswith(base + os.sep)
+
+
+def _same(a, b):
+    return a == b
 
 
 def _valid_links(cache):
@@ -116,6 +121,27 @@ def _contained(path, links):
         if any(k in link and _under(link[k], path) for k in ("root", "data", "worktree")):
             return link
     return None
+
+
+def _own_record(project_root):
+    """This project's link record: the `.uno` link, its data folder, links.json and linked-worktrees/, or None
+    when there is no `.uno`."""
+    uno = os.path.normpath(os.path.join(os.path.realpath(project_root), ".uno"))
+    if not os.path.lexists(uno):
+        return None
+    data = os.path.realpath(uno)
+    return {"uno": uno, "data": data, "cache": os.path.join(data, CACHE_NAME),
+            "worktrees": os.path.join(data, "linked-worktrees"), "root": os.path.realpath(project_root)}
+
+
+def _protected(real, lexical, own):
+    """True when a write to this path would change the link record: links.json, linked-worktrees/, the
+    data folder or a folder above it (not our own root or above), or the `.uno` link itself."""
+    if not own:
+        return False
+    if _under(real, own["cache"]) or _under(real, own["worktrees"]) or _same(lexical, own["uno"]):
+        return True
+    return _under(own["data"], real) and not _under(own["root"], real)
 
 
 def _data_rule(rel):
@@ -468,6 +494,8 @@ def _bash_find(cmd, cwd, ctx):
                     link = _owner(real, links) or (_contained(real, links) if os.path.isdir(real) else None)
                     if link:
                         return shown, link["name"], "writes are not allowed", False
+                    if _protected(real, full, ctx["own"]):
+                        return shown, None, "link record", False
         if kind != "move":
             link = _owner(run, links)
             if link:
@@ -483,11 +511,14 @@ def _bash_find(cmd, cwd, ctx):
     touched = next(((shown, link) for _, shown, real, _ in resolved if (link := _owner(real, links))), None)
     if touched and any(kind == "other" for _, kind, _, _, _ in infos):
         return touched[0], touched[1]["name"], "writes are not allowed (only read-only commands may name it)", False
-    for i, shown, real, _ in resolved:
-        if infos[i][1] == "other" and os.path.isdir(real):
-            holder = _contained(real, links)
-            if holder:
-                return shown, holder["name"], "writes are not allowed", False
+    for i, shown, real, lexical in resolved:
+        if infos[i][1] != "other":
+            continue
+        holder = _contained(real, links) if os.path.isdir(real) else None
+        if holder:
+            return shown, holder["name"], "writes are not allowed", False
+        if _protected(real, lexical, ctx["own"]):
+            return shown, None, "link record", False
 
     walked = set()
     for i, shown, real, _ in resolved:
@@ -569,14 +600,15 @@ def _tool_targets(event, cwd):
 def _find(event, project_root, cache, limit):
     """-> (shown path, link name, rule, folder?) for the first denied path, or None."""
     links = _valid_links(cache)
-    if not links:
-        return None
     tool = event.get("tool_name")
     if tool not in EDIT_TOOLS and tool not in READ_TOOLS and tool != "Bash":
         return None
+    own = _own_record(project_root)
+    if not links and not (own and os.path.exists(own["cache"])):
+        return None  # no links and no links.json: nothing to guard
     _deps()
     own_root = os.path.realpath(project_root)
-    ctx = {"links": links, "root": own_root, "memo": {}, "limit": limit}
+    ctx = {"links": links, "root": own_root, "memo": {}, "limit": limit, "own": own}
     cwd = event.get("cwd") if isinstance(event.get("cwd"), str) and event.get("cwd") else project_root
     if tool == "Bash":
         tin = event.get("tool_input")
@@ -586,6 +618,8 @@ def _find(event, project_root, cache, limit):
         link = _owner(path, links)
         if write and link:
             return shown, link["name"], "writes are not allowed", False
+        if write and _protected(path, lexical, own):
+            return shown, None, "link record", False
         if write:
             continue
         hit = _read_hit(shown, path, False, tool == "Grep", ctx)
@@ -600,6 +634,11 @@ def decide(event, project_root, cache, limit=WALK_LIMIT):
     if hit is None:
         return None
     shown, name, rule, folder = hit
+    if name is None:
+        return (f"UNO: '{shown}' is this project's link record (.uno/links.json, .uno/linked-worktrees/, the .uno link); "
+                f"only links.py changes it. Use /core:link to change links.\n"
+                f"UNO: '{shown}' เป็นข้อมูลลิงก์ของโปรเจ็ตนี้ (.uno/links.json, .uno/linked-worktrees/, ลิงก์ .uno) "
+                f"แก้ได้ผ่าน links.py เท่านั้น ใช้ /core:link เพื่อเปลี่ยนลิงก์")
     return (f"UNO: '{shown}' belongs to linked project {name} ({rule}). Its own rules apply here; read-only."
             f"{HINT_EN if folder else ''}\n"
             f"UNO: '{shown}' เป็นของโปรเจ็ตที่ลิงก์ {name} ({rule}) ใช้กฎของฝั่งนั้น อ่านได้อย่างเดียว"
@@ -625,7 +664,6 @@ def audit(root, event, reason):
 
 def main():
     try:
-        import links
         event = json.load(sys.stdin)
         if not isinstance(event, dict):
             return 0
@@ -633,9 +671,10 @@ def main():
         if tool not in EDIT_TOOLS and tool not in READ_TOOLS and tool != "Bash":
             return 0
         root = os.environ.get("CLAUDE_PROJECT_DIR") or event.get("cwd") or os.getcwd()
+        if not os.path.exists(os.path.join(root, ".uno", CACHE_NAME)):
+            return 0  # unlinked: one stat, no imports
+        import links
         cache = links.load_cache(os.path.join(root, ".uno"))
-        if not cache:
-            return 0
         reason = decide(event, root, cache)
         if not reason:
             return 0
