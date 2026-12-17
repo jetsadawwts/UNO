@@ -61,6 +61,8 @@ Stop and hand over to the project owner with:
 - proposed `Tier` and `Review` for the profile header. For `Review`, check whether the default branch requires approvals: `gh api repos/<owner>/<repo>/branches/<default>/protection --jq .required_pull_request_reviews.required_approving_review_count`. A number ≥ 1 → propose `second-reviewer`; no protection, 0, or the check fails → propose `self` and say the check could not confirm it.
 - the top 5 risks found
 
+After the profile summary, ask one question: "Does this project work with another onboarded project?" (for example it calls its API, shares a database or a package). If yes, offer `/core:link <this project> <the other one>`; the link is made only in that skill, after the owner confirms its plan, and only when both projects are onboarded (so it may have to wait until the other one finishes). If no, or the owner does not know, write nothing and move on; the owner can link later.
+
 Do not continue until the owner has corrected the profile and written `approved-by` and date in `.uno/onboarding.md`. Corrections from the owner become `[confirmed]`.
 
 ## Phase 3 — Setup

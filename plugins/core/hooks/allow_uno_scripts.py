@@ -33,11 +33,13 @@ TEXT_VALUE = re.compile(r"[^\x00-\x1f*?\[\]{}()!~#'\"\\$`&|;<>-][^\x00-\x1f*?\[\
 
 
 def links_args_ok(args):
-    """links.py: only `plan [--remove] <a> <b>` and `check`, with no --home/--registry (they would
+    """links.py: only `plan [--remove] <a> <b>`, `check` and `worktree <name>`, with no --home/--registry (they would
     point it at another registry). `apply` and `remove` write settings, so they are never auto-allowed:
     Claude Code's own permission prompt is the owner's yes."""
     if args == ["check"]:
         return True
+    if len(args) == 2 and args[0] == "worktree":
+        return bool(PROJECT_NAME.match(args[1]))
     if len(args) >= 3 and args[0] == "plan":
         rest = [a for a in args[1:] if a != "--remove"]
         return len(rest) == 2 and len(args) - len(rest) <= 2 and all(PROJECT_NAME.match(a) for a in rest)

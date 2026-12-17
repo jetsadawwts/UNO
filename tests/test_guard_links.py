@@ -422,6 +422,9 @@ def main():
             else:
                 os.environ["CLAUDE_PROJECT_DIR"] = old_dir
             sys.modules.update(saved)
+        links_py = os.path.join(os.path.dirname(HOOKS), "scripts", "links.py")
+        write_cache(me_data, cache)
+        check("links.py worktree from our root is allowed", run_hook(bash('python3 "%s" worktree web-portal' % links_py), me), (0, ""))
         plain = os.path.join(tmp, "plain")
         os.makedirs(plain)
         check("not onboarded: allowed", run_hook(bash("rm -rf /x"), plain), (0, ""))

@@ -13,4 +13,6 @@ UNO never tags, pushes tags or deploys. This skill only writes `.uno/releases/<v
 4. If the release changes what users or operators do (screens, commands, settings, deploy steps) and the docs were not updated in those tasks, propose a `docs` task in `.uno/tasks.md` (status `proposed`) for Theta (`doc-writer`), listing the docs to update and the release file as its source.
 5. After the owner reports the deploy, add `Deployed: <date, where>` to the release file.
 
+If `.uno/links.json` lists links, tell Zeta to check the merged PRs and tasks for cross-project impact (a PR text with a merge order, `depends_on` entries like `<project>:T<n>`, tasks created for the other side by `link_task.py`). Zeta adds a short "Pairing" note to the release file: which linked project must be released first or together, and which follow-up task ids it waits for. Only read what is already in this project's own `.uno/`; the other project is released from its own session.
+
 Template: `templates/release.md`.

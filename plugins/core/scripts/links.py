@@ -5,6 +5,8 @@
   links.py apply  <a> <b> [--home DIR] [--registry FILE]   write the link (idempotent; repairs a one-sided link)
   links.py remove <a> <b> [--home DIR] [--registry FILE]   remove the link (only what apply added)
   links.py check [--home DIR] [--registry FILE]           list one-sided links and stale caches (exit 1 if any)
+  links.py worktree <other> [--data DIR]                  create or update the read-only worktree of a linked
+                                                          project (run from our own project; prints the pinned sha)
 
 A link lives in four places, all kept in step by `apply`/`remove`:
   1. the registry: `linked: [x, y]` (flow list, sorted, one line after `onboarding:`) in BOTH entries;
@@ -24,6 +26,7 @@ import json
 import os
 import pwd
 import re
+import subprocess
 import sys
 import tempfile
 
@@ -428,6 +431,72 @@ def check_text(text, home):
     return problems
 
 
+# ---------- worktree of the other side ----------
+
+def _git(cwd, *args, timeout=120):
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env.update(GIT_TERMINAL_PROMPT="0", GIT_OPTIONAL_LOCKS="0")
+    try:
+        p = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, env=env, timeout=timeout)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return 1, str(e)
+    return p.returncode, (p.stdout if p.returncode == 0 else p.stderr).strip()
+
+
+def _has_ref(root, ref):
+    return _git(root, "rev-parse", "--verify", "--quiet", ref + "^{commit}")[0] == 0
+
+
+def _default_branch(root):
+    rc, out = _git(root, "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD")
+    if rc == 0 and out.startswith("refs/remotes/origin/"):
+        return out[len("refs/remotes/origin/"):]
+    for cand in ("main", "master"):
+        if _has_ref(root, "refs/remotes/origin/" + cand) or _has_ref(root, "refs/heads/" + cand):
+            return cand
+    return "main"
+
+
+def worktree(data_dir, other):
+    """Create or update `<data>/linked-worktrees/<other>`, detached at origin/<default> of the other repo.
+    Only `git fetch` (remote refs) and `git worktree add` (a detached checkout in OUR data folder) touch the
+    other repo; its checked-out branch, index and working files are never changed. -> the line to print."""
+    entry = next((e for e in load_cache(data_dir) if e.get("name") == other), None)
+    if not entry or not isinstance(entry.get("root"), str) or not isinstance(entry.get("worktree"), str):
+        raise ValueError(f"{other} is not linked to this project (no entry in {os.path.join(data_dir, CACHE_NAME)})")
+    root, wt = entry["root"], entry["worktree"]
+    if _git(root, "rev-parse", "--git-dir")[0] != 0:
+        raise ValueError(f"{root} is not a git repository")
+    default = _default_branch(root)
+    fetched = _git(root, "fetch", "--quiet", "origin", default, timeout=90)[0] == 0
+    ref = "origin/" + default
+    if fetched and _has_ref(root, "refs/remotes/" + ref):
+        label, note = ref, ""
+    else:
+        fetched = False
+        note = " (not fetched: offline)"
+        if _has_ref(root, "refs/heads/" + default):
+            ref = default
+        elif not _has_ref(root, "refs/remotes/" + ref):
+            raise ValueError(f"cannot find {default} in {root}")
+        label = ref
+        ref = "refs/heads/" + ref if "/" not in ref else "refs/remotes/" + ref
+    rc, sha = _git(root, "rev-parse", "--short=7", ref)
+    if rc != 0:
+        raise ValueError(f"cannot resolve {ref}: {sha}")
+    if os.path.exists(os.path.join(wt, ".git")):
+        rc, out = _git(wt, "checkout", "--quiet", "--detach", ref)
+    elif os.path.exists(wt) and os.listdir(wt):
+        raise ValueError(f"{wt} exists and is not a worktree; move it away and run again")
+    else:
+        os.makedirs(os.path.dirname(wt), exist_ok=True)
+        _git(root, "worktree", "prune")
+        rc, out = _git(root, "worktree", "add", "--quiet", "--detach", wt, ref)
+    if rc != 0:
+        raise ValueError(f"git could not set up {wt}: {out}")
+    return f"{other}: {label} @ {sha}{note}"
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="links.py", description=__doc__.split("\n")[0])
     common = argparse.ArgumentParser(add_help=False)
@@ -441,7 +510,18 @@ def main(argv=None):
         if name == "plan":
             p.add_argument("--remove", action="store_true", help="show the changes of `remove` instead")
     sub.add_parser("check", parents=[common])
+    wp = sub.add_parser("worktree")
+    wp.add_argument("other")
+    wp.add_argument("--data", help="this project's data folder (default: where ./.uno points)")
     args = ap.parse_args(argv)
+    if args.cmd == "worktree":
+        try:
+            data = args.data or os.path.realpath(os.path.join(os.getcwd(), ".uno"))
+            print(worktree(data, args.other))
+        except (ValueError, OSError) as e:
+            print(f"links.py: {e}", file=sys.stderr)
+            return 2
+        return 0
     home = os.path.realpath(args.home) if args.home else default_home()
     registry = args.registry or os.path.join(home, "UNO", "uno", "registry", "projects.yaml")
     try:

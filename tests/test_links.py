@@ -88,8 +88,90 @@ def snapshot(home):
     return out
 
 
+def git(cwd, *args):
+    p = subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "init.defaultBranch=main", *args],
+                       cwd=cwd, capture_output=True, text=True)
+    if p.returncode != 0:
+        raise RuntimeError("git %s failed: %s" % (" ".join(args), p.stderr))
+    return p.stdout.strip()
+
+
+def cli_wt(data, *args):
+    p = subprocess.run([sys.executable, SCRIPT, "worktree", *args, "--data", data], capture_output=True, text=True)
+    return p.returncode, p.stdout.strip(), p.stderr
+
+
+def worktree_tests(L):
+    tmp = os.path.realpath(tempfile.mkdtemp(prefix="links-wt-"))
+    try:
+        origin, other, pusher = (os.path.join(tmp, n) for n in ("origin.git", "web-portal", "pusher"))
+        git(tmp, "init", "--bare", origin)
+        git(tmp, "clone", origin, other)
+        git(other, "checkout", "-b", "main")
+        with open(os.path.join(other, "a.txt"), "w") as fh:
+            fh.write("one\n")
+        git(other, "add", "a.txt")
+        git(other, "commit", "-m", "one")
+        git(other, "push", "-u", "origin", "main")
+        git(origin, "symbolic-ref", "HEAD", "refs/heads/main")
+        git(other, "remote", "set-head", "origin", "main")
+        # the other owner is mid-work on a feature branch with a dirty file: it must stay exactly so
+        git(other, "checkout", "-b", "feat/x")
+        with open(os.path.join(other, "wip.txt"), "w") as fh:
+            fh.write("dirty\n")
+        data = os.path.join(tmp, "data", "me")
+        wt = os.path.join(data, "linked-worktrees", "web-portal")
+        L.write_cache(data, [{"name": "web-portal", "root": other, "data": os.path.join(tmp, "data", "web-portal"),
+                              "tier": "internal", "worktree": wt}])
+        before = (git(other, "rev-parse", "HEAD"), git(other, "symbolic-ref", "HEAD"), git(other, "status", "--porcelain"))
+        sha1 = git(origin, "rev-parse", "--short=7", "main")
+        rc, out, err = cli_wt(data, "web-portal")
+        check("worktree: exit 0", rc, 0)
+        check("worktree_detaches_at_origin_default: line", out, "web-portal: origin/main @ %s" % sha1)
+        check("worktree_detaches_at_origin_default: detached", subprocess.run(["git", "symbolic-ref", "-q", "HEAD"], cwd=wt, capture_output=True).returncode, 1)
+        check("worktree_detaches_at_origin_default: file", os.path.exists(os.path.join(wt, "a.txt")), True)
+        check("worktree_detaches_at_origin_default: no dirty file", os.path.exists(os.path.join(wt, "wip.txt")), False)
+        check("worktree_leaves_the_other_checkout_alone",
+              (git(other, "rev-parse", "HEAD"), git(other, "symbolic-ref", "HEAD"), git(other, "status", "--porcelain")), before)
+        # second run after origin moved: updates in place
+        git(tmp, "clone", origin, pusher)
+        git(pusher, "checkout", "main")
+        with open(os.path.join(pusher, "b.txt"), "w") as fh:
+            fh.write("two\n")
+        git(pusher, "add", "b.txt")
+        git(pusher, "commit", "-m", "two")
+        git(pusher, "push", "origin", "main")
+        sha2 = git(origin, "rev-parse", "--short=7", "main")
+        marker = os.path.join(wt, ".marker")
+        open(marker, "w").close()
+        rc, out, err = cli_wt(data, "web-portal")
+        check("worktree_updates_in_place_on_second_run: line", out, "web-portal: origin/main @ %s" % sha2)
+        check("worktree_updates_in_place_on_second_run: new file", os.path.exists(os.path.join(wt, "b.txt")), True)
+        check("worktree_updates_in_place_on_second_run: same folder reused", os.path.exists(marker), True)
+        check("worktree: other checkout still alone",
+              (git(other, "rev-parse", "HEAD"), git(other, "symbolic-ref", "HEAD")), before[:2])
+        # offline: fetch fails -> local default, and it says so
+        git(other, "remote", "set-url", "origin", os.path.join(tmp, "gone.git"))
+        git(other, "update-ref", "refs/heads/main", git(other, "rev-parse", "refs/remotes/origin/main"))
+        sha3 = git(other, "rev-parse", "--short=7", "refs/heads/main")
+        rc, out, err = cli_wt(data, "web-portal")
+        check("worktree_offline_uses_local_default_and_says_so: exit", rc, 0)
+        check("worktree_offline_uses_local_default_and_says_so: line", out, "web-portal: main @ %s (not fetched: offline)" % sha3)
+        # unknown / unlinked name
+        rc, out, err = cli_wt(data, "nope")
+        check("worktree: unlinked name refused", rc, 2)
+        # not a repo -> clear error, exit 2
+        L.write_cache(data, [{"name": "plain", "root": os.path.join(tmp, "data"), "data": data, "tier": "open",
+                              "worktree": os.path.join(data, "linked-worktrees", "plain")}])
+        rc, out, err = cli_wt(data, "plain")
+        check("worktree: not a git repo refused", rc, 2)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def main():
     L = load_module()
+    worktree_tests(L)
     home, reg = make_home()
     try:
         # set_linked / read_links

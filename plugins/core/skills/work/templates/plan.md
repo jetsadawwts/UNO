@@ -7,6 +7,15 @@
 ## Goal and acceptance check
 <one or two lines; the exact command or observation that proves it is done>
 
+## ผลกระทบข้ามโปรเจ็ต / Cross-project impact — only when `.uno/links.json` lists linked projects; else write "none: no linked projects"
+<!-- one block per linked project, filled from Beta's impact answer (worktree files only) -->
+- <other>: origin/<default> @ <sha7>   <!-- exactly the line `links.py worktree <other>` printed; offline form: `<other>: <default> @ <sha7> (not fetched: offline)` -->
+  - Result: none | list | other side first
+  - Affected on the other side: <file:line and why; or "nothing">
+  - Needed from the other side: <what must exist first; or "nothing">
+  - Follow-up task for <other>: <`<other>:T<n>` made by link_task.py, or "will be proposed at handover", or "none">
+  - Merge order if this breaks existing use: <which PR first, or "no ordering needed">
+
 ## UI design (Gamma) — required when the task changes how anything looks; else write "none"
 <paste Gamma's DESIGN PROPOSAL here: intent, screens/components, before → after, states,
 sensitive fields and how they are shown, accessibility, new tokens/dependencies, needs human decision>
