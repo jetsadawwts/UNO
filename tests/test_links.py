@@ -456,6 +456,36 @@ def main():
     finally:
         shutil.rmtree(home, ignore_errors=True)
 
+    # upper-case project names (the owner's real names: BR-API, uno-sandbox; names are case-sensitive)
+    ureg = ("projects:\n  - name: BR-API\n    path: ~/code/BR-API\n    tier: internal\n    onboarding: done\n\n"
+            "  - name: uno-sandbox\n    path: ~/code/uno-sandbox\n    tier: open\n    onboarding: done\n\n"
+            "  - name: log_Smart-1\n    tier: open\n    onboarding: done\n")
+    check("NAME accepts upper case and _", [bool(L.NAME.match(n)) for n in ("BR-API", "Mediden", "rbt_chatbot-app", "A", "9x")], [True] * 5)
+    check("NAME refuses paths, dots, a leading - or _, 65 chars", [bool(L.NAME.match(n)) for n in ("../x", "a/b", ".x", "a.b", "-x", "_x", "", "a" * 65)], [False] * 8)
+    check("NAME allows 64 chars", bool(L.NAME.match("a" * 64)), True)
+    check("read_links keeps upper-case names", sorted(L.read_links(ureg)), ["BR-API", "log_Smart-1", "uno-sandbox"])
+    uhome = tempfile.mkdtemp(prefix="links-upper-")
+    try:
+        ureg_path = os.path.join(uhome, "UNO", "uno", "registry", "projects.yaml")
+        os.makedirs(os.path.dirname(ureg_path))
+        with open(ureg_path, "w", encoding="utf-8") as fh:
+            fh.write(ureg)
+        for rel in ("code/BR-API", "code/uno-sandbox", "UNO/data/BR-API", "UNO/data/uno-sandbox"):
+            os.makedirs(os.path.join(uhome, rel))
+        rc, out, err = cli(uhome, ureg_path, "plan", "BR-API", "uno-sandbox")
+        check("plan BR-API uno-sandbox", (rc, err, "registry: BR-API" in out and "registry: uno-sandbox" in out), (0, "", True))
+        rc, out, err = cli(uhome, ureg_path, "apply", "BR-API", "uno-sandbox")
+        check("apply BR-API uno-sandbox", (rc, err), (0, ""))
+        check("both upper-case entries linked", L.read_links(read(ureg_path))["BR-API"], ["uno-sandbox"])
+        check("upper-case cache written", [e["name"] for e in L.load_cache(os.path.join(uhome, "UNO", "data", "BR-API"))], ["uno-sandbox"])
+        check("check is clean with upper-case names", cli(uhome, ureg_path, "check")[0], 0)
+        rc, out, err = cli(uhome, ureg_path, "plan", "br-api", "uno-sandbox")
+        check("br-api is not BR-API (case-sensitive names)", rc != 0, True)
+        rc, out, err = cli(uhome, ureg_path, "plan", "BR-API", "../x")
+        check("path-like name refused", rc != 0, True)
+    finally:
+        shutil.rmtree(uhome, ignore_errors=True)
+
     bad = [x for x in results if not x[1]]
     for label, ok, got, want in results:
         if not ok:

@@ -26,9 +26,10 @@ DROPPED = {"dropped", "won't", "wont"}
 TASK_ID = re.compile(r"T[0-9]+")
 # Same as the dashboard: an id ends at any character that is not an ASCII letter or digit (Thai text, `_`, `(`).
 DEP_ID = re.compile(r"(?<![A-Za-z0-9])[Tt][0-9]+(?![A-Za-z0-9])")
-# `<project>:T<n>`: the name is the whole run of [A-Za-z0-9-] before the colon and must be lower-case
+# `<project>:T<n>`: the name is the whole run of [A-Za-z0-9_.-] before the colon; it must match the project-name rule
+# (case-sensitive, 1-64 chars, starts with a letter or digit, no dot, so `a.b:T1` is not cross)
 # (the dashboard scans the same way). It is cut out of the cell before DEP_ID, so `his-api:T5` is never a local T5.
-CROSS_ID = re.compile(r"(?<![A-Za-z0-9-])([a-z0-9][a-z0-9-]*):([Tt][0-9]+)(?![A-Za-z0-9])")
+CROSS_ID = re.compile(r"(?<![A-Za-z0-9_.-])([A-Za-z0-9][A-Za-z0-9_-]{0,63}):([Tt][0-9]+)(?![A-Za-z0-9])")
 GROUPS = ("ready", "proposed", "waiting")
 
 

@@ -19,7 +19,7 @@ pub use handoff::{handoffs, member, Call, Handoff, Step};
 pub use project::{Project, TokenUse};
 pub use queue::{queue, Cross, Group, QueueItem, Why};
 pub use sessions::{open_sessions, parse_time, SESSION_IDLE_SECS};
-pub use task::{clip, is_open, Task, DONE, DROPPED, RECENT_KEEP};
+pub use task::{clip, is_open, valid_project_name, Task, DONE, DROPPED, RECENT_KEEP};
 pub use settings::{
     edit_preview, edit_registry, edit_team, edit_zones, host_allowed, host_entries, read_preview, read_registry, read_team, read_zones, team_is_newer,
     validate, MEMBER_IDS,

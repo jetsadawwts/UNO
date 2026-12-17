@@ -357,6 +357,34 @@ fn task_from_other_project_shows_origin() {
     assert!(!t3.contains("his-api"), "a task with no origin has no badge");
 }
 
+struct UpperStore;
+impl ProjectStore for UpperStore {
+    fn projects(&self) -> Result<Vec<ProjectFiles>, String> {
+        let t = |id: &str, status: &str, origin: Option<(&str, &str)>, cross: &[(&str, &str)]| Task {
+            id: id.into(), title: format!("task {id}"), status: status.into(), priority: "P2".into(),
+            cross_deps: cross.iter().map(|(p, t)| (p.to_string(), t.to_string())).collect(),
+            origin: origin.map(|(p, t)| (p.to_string(), t.to_string())), ..Default::default()
+        };
+        let mut cross = BTreeMap::new();
+        cross.insert(("BR-API".to_string(), "T5".to_string()), domain::Cross::Open);
+        Ok(vec![
+            ProjectFiles { name: "uno-sandbox".into(), linked: vec!["BR-API".into()],
+                tasks: vec![t("T1", "ready", None, &[("BR-API", "T5")]), t("T2", "proposed", Some(("BR-API", "T5")), &[])], cross, ..Default::default() },
+            ProjectFiles { name: "BR-API".into(), linked: vec!["uno-sandbox".into()], tasks: vec![t("T5", "in-progress", None, &[])], ..Default::default() },
+        ])
+    }
+    fn stamp(&self) -> String { "s".into() }
+}
+
+#[test]
+fn upper_case_project_names_show_in_badge_and_wait() {
+    let d = app::build_dashboard(&UpperStore, &Sess(None), &Clk).unwrap();
+    let page = render_page(&d, &Man.manual(), "/d", &PageMode::File { watch: None }, None, None);
+    assert!(page.contains("from BR-API T5") && page.contains("จาก BR-API T5"), "badge");
+    assert!(page.contains("waits for BR-API T5") && page.contains("รอ BR-API T5"), "open cross wait");
+    assert!(card_of(&page, "uno-sandbox").contains("Works with BR-API"), "card");
+}
+
 #[test]
 fn waiting_on_other_project_is_named() {
     let page = link_page();

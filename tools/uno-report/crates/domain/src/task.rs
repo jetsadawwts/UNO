@@ -28,3 +28,11 @@ pub fn is_open(t: &Task) -> bool {
 pub fn clip(s: &str, n: usize) -> String {
     if s.chars().count() <= n { s.to_string() } else { format!("{}…", s.chars().take(n).collect::<String>()) }
 }
+
+/// The one project-name rule (same as `NAME` in `links.py`): `[A-Za-z0-9][A-Za-z0-9_-]*`, 1 to 64 characters, matched
+/// case-sensitively (`BR-API` and `br-api` are two names). No dots, no slashes.
+pub fn valid_project_name(n: &str) -> bool {
+    n.chars().next().is_some_and(|c| c.is_ascii_alphanumeric())
+        && n.chars().count() <= 64
+        && n.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+}

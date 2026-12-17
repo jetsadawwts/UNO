@@ -128,6 +128,29 @@ def main():
         check("breaking: P1, pipe and newline cannot break the row", (rc, out, t5.get("priority"), t5.get("title")),
               (0, "T5", 1, "Breaking / change next"))
 
+        # upper-case project names: --to BR-API, --from uno-sandbox:T3
+        home9, tasks9 = setup(os.path.join(tmp, "u"))
+        ud = os.path.join(home9, "UNO", "data")
+        os.makedirs(os.path.join(ud, "BR-API"), exist_ok=True)
+        os.makedirs(os.path.join(ud, "uno-sandbox"), exist_ok=True)
+        write(os.path.join(ud, "BR-API", "tasks.md"), TABLE)
+        write(os.path.join(ud, "uno-sandbox", "links.json"), json.dumps({"version": 1, "links": [{
+            "name": "BR-API", "root": os.path.join(home9, "UNO", "projects", "BR-API"), "data": os.path.join(ud, "BR-API"),
+            "tier": "internal", "worktree": os.path.join(ud, "uno-sandbox", "linked-worktrees", "BR-API")}]}))
+        sroot = os.path.join(home9, "UNO", "projects", "uno-sandbox")
+        os.makedirs(sroot, exist_ok=True)
+        os.symlink(os.path.join(ud, "uno-sandbox"), os.path.join(sroot, ".uno"))
+        rc, out, err = run(home9, "--to", "BR-API", "--from", "uno-sandbox:T3", "--title", "Upper", cwd="uno-sandbox")
+        check("upper-case names: row added", (rc, out, err), (0, "T3", ""))
+        row9 = next((l for l in read(os.path.join(ud, "BR-API", "tasks.md")).splitlines() if l.startswith("| T3 |")), "")
+        check("upper-case names: depends_on and Notes", ("uno-sandbox:T3" in row9, "from uno-sandbox T3" in row9), (True, True))
+        rc, out, err = run(home9, "--to", "BR-API", "--from", "uno-sandbox:T3", "--title", "Again", cwd="uno-sandbox")
+        check("upper-case names: idempotent", (rc, out), (0, "T3"))
+        rc, out, err = run(home9, "--to", "br-api", "--from", "uno-sandbox:T3", "--title", "x", cwd="uno-sandbox")
+        check("br-api is another name than BR-API: not linked", (rc, "not linked" in err), (2, True))
+        rc, out, err = run(home9, "--to", "a.b", "--from", "uno-sandbox:T3", "--title", "x", cwd="uno-sandbox")
+        check("dot in a name refused", rc, 2)
+
         home2, tasks2 = setup(os.path.join(tmp, "b"), linked=False)
         before = read(tasks2)
         rc, out, err = run(home2, "--to", "web-portal", "--from", "his-api:T5", "--title", "x")

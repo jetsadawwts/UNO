@@ -23,11 +23,11 @@ fn task_ids(cell: &str) -> Vec<String> {
 }
 
 /// Cut every `<project>:T<digits>` out of `cell` (replaced by a space): returns them (id upper-cased, no repeats) and the
-/// rest of the cell. Same scan as `CROSS_ID` in `task_queue.py`: the project name is the whole run of `[A-Za-z0-9-]`
-/// before the colon, must be lower-case and must not start with `-`; the id ends at a non-alphanumeric.
+/// rest of the cell. Same scan as `CROSS_ID` in `task_queue.py`: the project name is the whole run of `[A-Za-z0-9_.-]`
+/// before the colon, must follow the project-name rule (case-sensitive, no dot, 1-64 chars, starts with a letter or digit); the id ends at a non-alphanumeric.
 fn split_cross(cell: &str) -> (Vec<(String, String)>, String) {
     let chars: Vec<char> = cell.chars().collect();
-    let name_ch = |ch: char| ch.is_ascii_alphanumeric() || ch == '-';
+    let name_ch = |ch: char| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' || ch == '.';
     let (mut found, mut rest, mut copied) = (Vec::new(), String::new(), 0usize);
     let mut i = 0;
     while i < chars.len() {
@@ -44,8 +44,7 @@ fn split_cross(cell: &str) -> (Vec<(String, String)>, String) {
                 while chars.get(end).is_some_and(char::is_ascii_digit) {
                     end += 1;
                 }
-                let name_ok = !name.starts_with('-') && !name.is_empty()
-                    && name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
+                let name_ok = domain::valid_project_name(&name);
                 if end > digits && name_ok && !chars.get(end).is_some_and(char::is_ascii_alphanumeric) {
                     let id = format!("T{}", chars[digits..end].iter().collect::<String>());
                     if !found.contains(&(name.clone(), id.clone())) {
@@ -69,8 +68,7 @@ fn split_cross(cell: &str) -> (Vec<(String, String)>, String) {
 fn origin_of(notes: &str) -> Option<(String, String)> {
     let mut w = notes.strip_prefix("from ")?.split_whitespace();
     let (project, id) = (w.next()?, w.next()?.trim_end_matches([';', ',', '.', ':']));
-    let name_ok = project.chars().next().is_some_and(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
-        && project.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
+    let name_ok = domain::valid_project_name(project);
     let id_ok = id.len() > 1 && id.starts_with('T') && id[1..].chars().all(|c| c.is_ascii_digit());
     (name_ok && id_ok).then(|| (project.to_string(), id.to_string()))
 }

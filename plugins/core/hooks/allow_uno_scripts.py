@@ -30,8 +30,8 @@ SHELL_SYNTAX = re.compile(r"[;&|`$<>\n\r\\]")
 PLAIN_ARG = re.compile(r"[A-Za-z0-9_./:@=,+-]+\Z")
 
 
-PROJECT_NAME = re.compile(r"[a-z0-9][a-z0-9-]*\Z")
-SOURCE_ID = re.compile(r"[a-z0-9][a-z0-9-]*:T[0-9]+\Z")
+PROJECT_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}\Z")
+SOURCE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}:T[0-9]+\Z")
 # A free-text value for link_task.py: spaces and Thai are fine, but nothing the shell would expand (glob, brace, ~, quotes,
 # history) and nothing that looks like a flag, so a value can never become --home.
 TEXT_VALUE = re.compile(r"[^\x00-\x1f*?\[\]{}()!~#'\"\\$`&|;<>-][^\x00-\x1f*?\[\]{}()!~#'\"\\$`&|;<>]*\Z")

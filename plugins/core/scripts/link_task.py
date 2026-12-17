@@ -33,8 +33,8 @@ except ImportError:  # not on POSIX: no lock (UNO runs on macOS and Linux)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import links  # noqa: E402  (same folder)
 
-NAME = re.compile(r"[a-z0-9][a-z0-9-]*\Z")
-SOURCE = re.compile(r"([a-z0-9][a-z0-9-]*):(T[0-9]+)\Z")
+NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}\Z")
+SOURCE = re.compile(r"([A-Za-z0-9][A-Za-z0-9_-]{0,63}):(T[0-9]+)\Z")
 TASK_ID = re.compile(r"T[0-9]+\Z")
 
 

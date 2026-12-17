@@ -253,9 +253,7 @@ fn flow_list(v: &str) -> Vec<String> {
     let Some(body) = v.trim().strip_prefix('[').and_then(|b| b.strip_suffix(']')) else { return Vec::new() };
     let mut out: Vec<String> = Vec::new();
     for n in body.split(',').map(|n| n.trim().trim_matches(|c| c == '"' || c == '\'')) {
-        let ok = n.chars().next().is_some_and(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
-            && n.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
-        if ok && !out.iter().any(|o| o == n) {
+        if crate::task::valid_project_name(n) && !out.iter().any(|o| o == n) {
             out.push(n.to_string());
         }
     }
@@ -1351,9 +1349,9 @@ mod tests {
 
     #[test]
     fn linked_is_read_as_a_flow_list_and_cannot_be_edited() {
-        let reg = "projects:\n  - name: a\n    onboarding: done\n    linked: [b, c-d]  # x\n    notes: \"\"\n  - name: b\n    linked: []\n  - name: c\n    linked:\n      - a\n  - name: d\n    linked: [zed, ok, Bad, a b, ok]\n  - name: e\n";
+        let reg = "projects:\n  - name: a\n    onboarding: done\n    linked: [b, c-d]  # x\n    notes: \"\"\n  - name: b\n    linked: []\n  - name: c\n    linked:\n      - a\n  - name: d\n    linked: [zed, ok, Bad, a b, a.b, ../x, ok]\n  - name: e\n";
         let got: Vec<Vec<String>> = read_registry(reg).into_iter().map(|e| e.linked).collect();
-        assert_eq!(got, vec![vec!["b".to_string(), "c-d".to_string()], vec![], vec![], vec!["ok".to_string(), "zed".to_string()], vec![]]);
+        assert_eq!(got, vec![vec!["b".to_string(), "c-d".to_string()], vec![], vec![], vec!["Bad".to_string(), "ok".to_string(), "zed".to_string()], vec![]]);
         let snap = Snapshot { registry: read_registry(reg), ..Default::default() };
         let ch = Change { file: SettingFile::Registry, project: "a".into(), field: "linked".into(), old: "[b, c-d]".into(), new: "[]".into(), confirm: None };
         let e = validate(&[ch], &snap);

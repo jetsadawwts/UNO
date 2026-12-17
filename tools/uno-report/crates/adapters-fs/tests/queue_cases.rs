@@ -15,7 +15,7 @@ fn why(w: Why) -> &'static str {
 fn shared_cases_match_the_python_script() {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../../tests/fixtures/task_queue_cases.json");
     let cases: Vec<Value> = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
-    assert!(cases.len() >= 19);
+    assert!(cases.len() >= 21);
     for case in cases {
         let status = &case["cross_status"];
         let cross = |p: &str, t: &str| match status[format!("{p}:{t}")].as_str() {

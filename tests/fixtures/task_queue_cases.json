@@ -489,9 +489,10 @@
  },
  {
   "name": "tricky cross shapes",
-  "tasks_md": "| ID | Task | Priority | depends_on | Status |\n|---|---|---|---|---|\n| T1 | top | P1 | Foo:T9, a:T1:T2, his-api:t5, his-api:T5 | ready |\n| T2 | two | P2 | — | ready |\n| T9 | nine | P3 | — | ready |\n",
+  "tasks_md": "| ID | Task | Priority | depends_on | Status |\n|---|---|---|---|---|\n| T1 | top | P1 | Foo:T9, a:T1:T2, his-api:t5, his-api:T5 | ready |\n| T2 | two | P2 | — | ready |\n| T3 | three | P2 | -x:T9, a.b:T9 | ready |\n| T9 | nine | P3 | — | ready |\n",
   "cross_status": {
    "a:T1": "done",
+   "Foo:T9": "open",
    "his-api:T5": "open"
   },
   "queue": [
@@ -507,6 +508,79 @@
     "id": "T9",
     "group": "ready",
     "own": 3,
+    "effective": 2,
+    "raised_by": "T3",
+    "waits": []
+   },
+   {
+    "id": "T1",
+    "group": "waiting",
+    "own": 1,
+    "effective": 1,
+    "raised_by": null,
+    "waits": [
+     {
+      "id": "T2",
+      "why": "open"
+     },
+     {
+      "id": "Foo T9",
+      "why": "open"
+     },
+     {
+      "id": "his-api T5",
+      "why": "open"
+     }
+    ]
+   },
+   {
+    "id": "T3",
+    "group": "waiting",
+    "own": 2,
+    "effective": 2,
+    "raised_by": null,
+    "waits": [
+     {
+      "id": "T9",
+      "why": "open"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "upper-case project name",
+  "tasks_md": "| ID | Task | Priority | depends_on | Status |\n|---|---|---|---|---|\n| T1 | one | P2 | BR-API:T5 | ready |\n",
+  "cross_status": {
+   "BR-API:T5": "open"
+  },
+  "queue": [
+   {
+    "id": "T1",
+    "group": "waiting",
+    "own": 2,
+    "effective": 2,
+    "raised_by": null,
+    "waits": [
+     {
+      "id": "BR-API T5",
+      "why": "open"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "upper-case project name mixed with a local id",
+  "tasks_md": "| ID | Task | Priority | depends_on | Status |\n|---|---|---|---|---|\n| T1 | one | P1 | T2, BR-API:T5 | ready |\n| T2 | two | P2 | — | ready |\n",
+  "cross_status": {
+   "BR-API:T5": "done"
+  },
+  "queue": [
+   {
+    "id": "T2",
+    "group": "ready",
+    "own": 2,
     "effective": 1,
     "raised_by": "T1",
     "waits": []
@@ -519,15 +593,7 @@
     "raised_by": null,
     "waits": [
      {
-      "id": "T9",
-      "why": "open"
-     },
-     {
       "id": "T2",
-      "why": "open"
-     },
-     {
-      "id": "his-api T5",
       "why": "open"
      }
     ]

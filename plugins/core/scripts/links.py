@@ -33,7 +33,8 @@ import subprocess
 import sys
 import tempfile
 
-NAME = re.compile(r"[a-z0-9][a-z0-9-]*\Z")
+# One project-name rule everywhere (case-sensitive: BR-API and br-api are two names; no dots, no slashes)
+NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}\Z")
 TIERS = ("open", "internal", "sensitive")
 WRITE_TOOLS = ("Edit", "Write", "MultiEdit", "NotebookEdit")
 CACHE_NAME = "links.json"

@@ -155,11 +155,12 @@ fn parse_tasks_reads_priority_and_depends_on_when_present() {
 
 #[test]
 fn parse_tasks_splits_cross_project_ids_from_local_ones() {
-    let t = parse_tasks("| ID | Task | Priority | depends_on | Status |\n|---|---|---|---|---|\n| T3 | a | P2 | T2, his-api:T5 (api), his-api:t5, web-portal:T1 | ready |\n| T4 | b | P2 | Foo:T9, -x:T1, a:T1:T2 | ready |\n");
+    let t = parse_tasks("| ID | Task | Priority | depends_on | Status |\n|---|---|---|---|---|\n| T3 | a | P2 | T2, his-api:T5 (api), his-api:t5, web-portal:T1 | ready |\n| T4 | b | P2 | Foo:T9, -x:T1, a:T1:T2, a.b:T7, BR-API:T5, T8, x_y:T1 | ready |\n");
     assert_eq!(t[0].depends_on, vec!["T2".to_string()]);
     assert_eq!(t[0].cross_deps, vec![("his-api".to_string(), "T5".to_string()), ("web-portal".to_string(), "T1".to_string())]);
-    assert_eq!(t[1].cross_deps, vec![("a".to_string(), "T1".to_string())], "Foo:T9 and -x:T1 are not project names");
-    assert_eq!(t[1].depends_on, vec!["T9".to_string(), "T1".to_string(), "T2".to_string()]);
+    let cross: Vec<(String, String)> = [("Foo", "T9"), ("a", "T1"), ("BR-API", "T5"), ("x_y", "T1")].iter().map(|(p, t)| (p.to_string(), t.to_string())).collect();
+    assert_eq!(t[1].cross_deps, cross, "Foo:T9 and BR-API:T5 are project names (case-sensitive); -x:T1 and a.b:T7 are not");
+    assert_eq!(t[1].depends_on, vec!["T1".to_string(), "T2".to_string(), "T7".to_string(), "T8".to_string()]);
 }
 
 #[test]
@@ -182,12 +183,14 @@ fn store_resolves_cross_project_deps_from_the_other_tasks_md() {
 
 #[test]
 fn parse_tasks_reads_origin_only_from_the_start_of_notes() {
-    let t = parse_tasks("| ID | Task | Status | Notes |\n|---|---|---|---|\n| T1 | a | proposed | from his-api T5; changes: `x` at src/a.py:3 |\n| T2 | b | proposed | see: from his-api T5 |\n| T3 | c | proposed | from His-Api T5 |\n| T4 | d | proposed | from web T12: why |\n| T5 | e | proposed | from web T |\n");
+    let t = parse_tasks("| ID | Task | Status | Notes |\n|---|---|---|---|\n| T1 | a | proposed | from his-api T5; changes: `x` at src/a.py:3 |\n| T2 | b | proposed | see: from his-api T5 |\n| T3 | c | proposed | from a.b T5 |\n| T4 | d | proposed | from web T12: why |\n| T5 | e | proposed | from web T |\n| T6 | f | proposed | from BR-API T5; x |\n| T7 | g | proposed | from -x T5 |\n");
     assert_eq!(t[0].origin, Some(("his-api".to_string(), "T5".to_string())));
     assert_eq!(t[1].origin, None, "not at the start of the cell");
-    assert_eq!(t[2].origin, None, "not a project name");
+    assert_eq!(t[2].origin, None, "not a project name (dot)");
     assert_eq!(t[3].origin, Some(("web".to_string(), "T12".to_string())));
     assert_eq!(t[4].origin, None);
+    assert_eq!(t[5].origin, Some(("BR-API".to_string(), "T5".to_string())), "upper-case project name");
+    assert_eq!(t[6].origin, None, "a name does not start with -");
     let old = parse_tasks("| ID | Task | Status |\n|---|---|---|\n| T1 | a | ready |\n");
     assert_eq!(old[0].origin, None, "no Notes column");
 }
