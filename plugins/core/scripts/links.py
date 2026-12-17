@@ -6,7 +6,10 @@
   links.py remove <a> <b> [--home DIR] [--registry FILE]   remove the link (only what apply added)
   links.py check [--home DIR] [--registry FILE]           list one-sided links and stale caches (exit 1 if any)
   links.py worktree <other> [--data DIR]                  create or update the read-only worktree of a linked
-                                                          project (run from our own project; prints the pinned sha)
+                                                          project (run anywhere inside our own project: the first
+                                                          `.uno` upward gives the data folder; prints the pinned sha;
+                                                          git runs with the other repo's hooks, fsmonitor and
+                                                          filters off)
 
 A link lives in four places, all kept in step by `apply`/`remove`:
   1. the registry: `linked: [x, y]` (flow list, sorted, one line after `onboarding:`) in BOTH entries;
@@ -153,7 +156,7 @@ def _linked_of(lines, block):
     value = _get(lines, block, "linked")
     if not value:
         nxt = next((l for l in lines[i + 1:block[1] + 1] if l.strip() and not l.strip().startswith("#")), "")
-        if nxt.lstrip().startswith("-") and _indent(nxt) > block[2]:
+        if nxt.lstrip().startswith("-") and _indent(nxt) >= block[2]:
             raise ValueError("a block-style `linked:` list is not supported; write it as `linked: [a, b]`")
     return sorted(n for n in _parse_flow_list(value) if NAME.match(n))
 
@@ -463,6 +466,29 @@ def _filters_off(root):
     return off
 
 
+def _common_dir(path):
+    rc, out = _git(path, "rev-parse", "--git-common-dir")
+    return os.path.realpath(os.path.join(path, out)) if rc == 0 and out else None
+
+
+def _same_repo(wt, root):
+    """True when `wt` is a worktree of the repo at `root` (same shared .git)."""
+    mine = _common_dir(wt)
+    return mine is not None and mine == _common_dir(root)
+
+
+def own_data(cwd):
+    """This project's data folder: where the first `.uno` found upward from `cwd` points."""
+    cur = os.path.realpath(cwd)
+    while True:
+        if os.path.lexists(os.path.join(cur, ".uno")):
+            return os.path.realpath(os.path.join(cur, ".uno"))
+        parent = os.path.dirname(cur)
+        if parent == cur:
+            raise ValueError("no .uno folder above the working folder: run this from inside an onboarded project")
+        cur = parent
+
+
 def _has_ref(root, ref):
     return _git(root, "rev-parse", "--verify", "--quiet", ref + "^{commit}")[0] == 0
 
@@ -487,28 +513,25 @@ def worktree(data_dir, other):
     root, wt = entry["root"], entry["worktree"]
     if _git(root, "rev-parse", "--git-dir")[0] != 0:
         raise ValueError(f"{root} is not a git repository")
+    existing = os.path.exists(os.path.join(wt, ".git"))
+    if (existing and not _same_repo(wt, root)) or (not existing and os.path.isdir(wt) and os.listdir(wt)) \
+            or (os.path.lexists(wt) and not os.path.isdir(wt)):
+        raise ValueError(f"{wt} exists and is not a worktree of {root}; move it away and run again")
     default = _default_branch(root)
     fetched = _git(root, "fetch", "--quiet", "origin", default, timeout=90)[0] == 0
-    ref = "origin/" + default
-    if fetched and _has_ref(root, "refs/remotes/" + ref):
-        label, note = ref, ""
-    else:
-        fetched = False
+    label, ref, note = "origin/" + default, "refs/remotes/origin/" + default, ""
+    if not (fetched and _has_ref(root, ref)):
         note = " (not fetched: offline)"
-        if _has_ref(root, "refs/heads/" + default):
-            ref = default
-        elif not _has_ref(root, "refs/remotes/" + ref):
+        if _has_ref(root, "refs/heads/" + default):  # the ref kind is kept: a branch may hold a slash (release/1.0)
+            label, ref = default, "refs/heads/" + default
+        elif not _has_ref(root, ref):
             raise ValueError(f"cannot find {default} in {root}")
-        label = ref
-        ref = "refs/heads/" + ref if "/" not in ref else "refs/remotes/" + ref
     rc, sha = _git(root, "rev-parse", "--short=7", ref)
     if rc != 0:
         raise ValueError(f"cannot resolve {ref}: {sha}")
     off = _filters_off(root)
-    if os.path.exists(os.path.join(wt, ".git")):
+    if existing:
         rc, out = _git(wt, *off, "checkout", "--quiet", "--detach", ref)
-    elif os.path.exists(wt) and os.listdir(wt):
-        raise ValueError(f"{wt} exists and is not a worktree; move it away and run again")
     else:
         os.makedirs(os.path.dirname(wt), exist_ok=True)
         _git(root, "worktree", "prune")
@@ -533,11 +556,11 @@ def main(argv=None):
     sub.add_parser("check", parents=[common])
     wp = sub.add_parser("worktree")
     wp.add_argument("other")
-    wp.add_argument("--data", help="this project's data folder (default: where ./.uno points)")
+    wp.add_argument("--data", help="this project's data folder (default: where the first .uno upward points)")
     args = ap.parse_args(argv)
     if args.cmd == "worktree":
         try:
-            data = args.data or os.path.realpath(os.path.join(os.getcwd(), ".uno"))
+            data = args.data or own_data(os.getcwd())
             print(worktree(data, args.other))
         except (ValueError, OSError) as e:
             print(f"links.py: {e}", file=sys.stderr)

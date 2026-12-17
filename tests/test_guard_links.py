@@ -435,6 +435,29 @@ def main():
         check("D off (Linux default): case variant of the root is another folder",
               d(read("Read", os.path.join(upper, "secrets", "k.txt"))), None)
 
+        # final fix E: our own data folder is not a "holder" except below linked-worktrees/
+        for cmd in ("ls .uno/", "ls .uno", "ls -la .uno/", "stat .uno", "cat .uno/zones"):
+            check(f"E own data allow: {cmd!r}", d(bash(cmd)), None)
+        check("E own data allow: Glob path=.uno", d({"tool_name": "Glob", "tool_input": {"path": ".uno", "pattern": "*.md"}}), None)
+        check("E own data allow: Read .uno (folder)", d(read("Read", ".uno")), None)
+        check("E own data allow: Grep path=.uno/plans", d(read("Grep", ".uno/plans")), None)
+        for cmd in ("ls .uno/linked-worktrees/web-portal", "ls -R .uno", "grep -r x .uno", "rg x .uno/"):
+            check(f"E own data deny (walks the worktree): {cmd!r}", denied(bash(cmd)), True)
+        check("E own data deny: Grep path=.uno while the worktree holds forbidden files", denied(read("Grep", ".uno")), True)
+        # final fix E: a linked repo's .git is protected
+        write(os.path.join(other, "vendor", "lib", "a.md"), "x\n")
+        write(os.path.join(wt, ".git"), "gitdir: %s\n" % os.path.join(other, ".git", "worktrees", "web-portal"))
+        write(os.path.join(other, "vendor", "lib", ".git", "config"), "[remote]\n\turl = https://token@x\n")
+        for cmd in ("ls -R ../web-portal/.git", "cat ../web-portal/.git/config", "ls ../web-portal/.git",
+                    "cat ../web-portal/vendor/lib/.git/config", "grep -r x ../web-portal/vendor"):
+            check(f"E .git deny: {cmd!r}", denied(bash(cmd)), True)
+        for tool, path in (("Read", os.path.join(other, ".git", "config")), ("Grep", os.path.join(other, ".git")),
+                           ("Grep", os.path.join(other, "vendor")), ("Read", os.path.join(wt, ".git"))):
+            check(f"E .git deny: {tool} {path}", denied(read(tool, path)), True)
+        check("E .git: reason names git metadata", "git metadata" in (d(bash("cat ../web-portal/.git/config")) or ""), True)
+        check("E .git: clean folder still allowed", d(read("Grep", os.path.join(other, "vendor", "lib", "a.md"))), None)
+        check("E .git: own repo .git not affected", d(bash("cat .git/config")), None)
+
         # main(): deny_is_audited_with_rule_linked + exit code + stderr
         write_cache(me_data, cache)
         check("link_task add through the hook process exits 0", run_hook(bash(hand_off), me), (0, ""))

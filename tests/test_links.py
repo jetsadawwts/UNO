@@ -192,6 +192,61 @@ def worktree_tests(L):
                               "worktree": os.path.join(data, "linked-worktrees", "plain")}])
         rc, out, err = cli_wt(data, "plain")
         check("worktree: not a git repo refused", rc, 2)
+
+        # final fix E: run from a subfolder of our project (no --data): walks up to the first .uno
+        me_root = os.path.join(tmp, "me-root")
+        os.makedirs(os.path.join(me_root, "src", "deep"))
+        os.symlink(data, os.path.join(me_root, ".uno"))
+        L.write_cache(data, [{"name": "web-portal", "root": other, "data": os.path.join(tmp, "data", "web-portal"),
+                              "tier": "internal", "worktree": wt}])
+        p = subprocess.run([sys.executable, SCRIPT, "worktree", "web-portal"], cwd=os.path.join(me_root, "src", "deep"),
+                           capture_output=True, text=True)
+        check("worktree from a subfolder finds .uno upward", (p.returncode, p.stdout.startswith("web-portal: ")), (0, True))
+        p = subprocess.run([sys.executable, SCRIPT, "worktree", "web-portal"], cwd=tmp, capture_output=True, text=True)
+        check("worktree with no .uno above: refused with a clear error", (p.returncode, ".uno" in p.stderr), (2, True))
+
+        # final fix E: something else at the worktree path -> clear error, nothing touched
+        listed = git(other, "worktree", "list", "--porcelain")
+        junk = os.path.join(data, "linked-worktrees", "junk")
+        os.makedirs(junk)
+        with open(os.path.join(junk, "keep.txt"), "w") as fh:
+            fh.write("mine\n")
+        clone = os.path.join(data, "linked-worktrees", "clone")
+        git(tmp, "init", clone)
+        with open(os.path.join(clone, "c.txt"), "w") as fh:
+            fh.write("c\n")
+        git(clone, "add", "c.txt")
+        git(clone, "commit", "-m", "c")
+        clone_head = git(clone, "rev-parse", "HEAD")
+        L.write_cache(data, [{"name": n, "root": other, "data": os.path.join(tmp, "data", "web-portal"), "tier": "internal",
+                              "worktree": os.path.join(data, "linked-worktrees", n)} for n in ("clone", "junk")])
+        rc, out, err = cli_wt(data, "junk")
+        check("non-worktree folder at the worktree path: refused, clear error", (rc, "not a worktree" in err), (2, True))
+        check("non-worktree folder: left as it was", sorted(os.listdir(junk)), ["keep.txt"])
+        rc, out, err = cli_wt(data, "clone")
+        check("another repo at the worktree path: refused, clear error", (rc, "not a worktree" in err), (2, True))
+        check("another repo at the worktree path: its HEAD and files untouched",
+              (git(clone, "rev-parse", "HEAD"), git(clone, "status", "--porcelain"), sorted(os.listdir(clone))),
+              (clone_head, "", [".git", "c.txt"]))
+        check("other repo's worktree list unchanged", git(other, "worktree", "list", "--porcelain"), listed)
+
+        # final fix E: offline with a slash-named default branch (release/1.0) uses refs/heads/release/1.0
+        rel = os.path.join(tmp, "rel-repo")
+        git(tmp, "init", rel)
+        git(rel, "checkout", "-b", "release/1.0")
+        with open(os.path.join(rel, "r.txt"), "w") as fh:
+            fh.write("r\n")
+        git(rel, "add", "r.txt")
+        git(rel, "commit", "-m", "r")
+        git(rel, "remote", "add", "origin", os.path.join(tmp, "gone2.git"))
+        git(rel, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/release/1.0")
+        rel_sha = git(rel, "rev-parse", "--short=7", "HEAD")
+        rel_wt = os.path.join(data, "linked-worktrees", "rel")
+        L.write_cache(data, [{"name": "rel", "root": rel, "data": os.path.join(tmp, "data", "rel"), "tier": "internal",
+                              "worktree": rel_wt}])
+        rc, out, err = cli_wt(data, "rel")
+        check("offline slash-named default branch: line", (rc, out), (0, "rel: release/1.0 @ %s (not fetched: offline)" % rel_sha))
+        check("offline slash-named default branch: checked out", os.path.exists(os.path.join(rel_wt, "r.txt")), True)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
@@ -391,6 +446,12 @@ def main():
             check("block-style linked raises", False, True)
         except ValueError:
             check("block-style linked raises", True, True)
+        same_indent = REG.replace("    linked: [auth-service]  # keep me", "    linked:\n    - auth-service")
+        try:
+            L.read_links(same_indent)
+            check("block-style linked at the key's own indent raises", False, True)
+        except ValueError:
+            check("block-style linked at the key's own indent raises", True, True)
         check("default home is realpath", hasattr(L, "default_home") and os.path.realpath(L.default_home()) == L.default_home(), True)
     finally:
         shutil.rmtree(home, ignore_errors=True)

@@ -1,41 +1,60 @@
 #!/usr/bin/env python3
 """PreToolUse hook: a linked project's repo is read-only here and keeps its own rules (v0.5.52).
 
-Reads only this project's cache `.uno/links.json` (written by /core:link through scripts/links.py);
-no cache or no links = no checks. For a path (resolved with os.path.realpath, so symlinks count)
-under a linked project's root, data folder or read-only worktree:
-  - write (Edit/Write/MultiEdit/NotebookEdit; a Bash command that writes files, or redirects into
-    the linked path) -> deny always;
+Reads only this project's cache `.uno/links.json` (written by /core:link through scripts/links.py). No
+links.json = no checks: main() stats that one file before importing anything. A links.json with no links
+only protects the link record (below). For a path (resolved with os.path.realpath, so symlinks count;
+compared casefolded on macOS, CASE_FOLD) under a linked project's root, data folder or read-only worktree:
+  - write -> deny always: Edit/Write/MultiEdit/NotebookEdit; in Bash see the default-deny rules below;
   - read (Read/Grep/Glob/NotebookRead; every path-like word of a Bash command) -> deny when it
     matches that project's `.uno/zones` [forbidden], or [review] when its tier is sensitive, or
-    its `Read(...)` deny rules (same list guard_secrets uses for its own project);
+    its `Read(...)` deny rules (same list guard_secrets uses for its own project), or lies inside its
+    `.git` (git metadata; config may hold tokens);
   - its data folder -> only tasks.md and project-profile.md may be read;
   - a folder read (Grep/Glob path, or their cwd when no path is given; Read of a folder; a Bash
-    word that names a folder) that is inside a linked path or holds one is walked (no `.git`, no
-    symlinked folders): denied at the first file the rules above deny, or when it has more than
-    WALK_LIMIT entries;
+    word that names a folder) that is inside a linked path or holds one is walked (no symlinked
+    folders; a linked `.git` is denied, our own `.git` skipped): denied at the first file the rules
+    above deny, or when it has more than WALK_LIMIT entries. Our own data folder (`.uno`) is not a
+    holder except its linked-worktrees/: `ls .uno` passes, a recursive read of it walks linked-worktrees/;
   - a linked side whose zones file exists but cannot be read is closed to reads ("zones unreadable").
-In Bash, each segment (split on && || ; | & newlines, parentheses) has a run folder: the last
-`cd X` / `pushd X` target (option words like -P / -- skipped; `popd` pops), else a `-C X` / `-CX` /
-`--chdir` / `--directory` / `--git-dir` / `--work-tree` folder or a leading `GIT_DIR=` /
-`GIT_WORK_TREE=` assignment, else cwd. Relative words are checked against cwd, every cd target so
-far and the run folder. A run folder inside a linked path is ALWAYS walked as a folder read; when
-any word of the segment is git (`git`, backslash-git, `/usr/bin/git`, behind timeout/nice/sudo/env) or it
-sets GIT_DIR/GIT_WORK_TREE, the whole linked repo or worktree is walked, since git reads history.
-Following symlinks is decided per segment and tool: grep -R/--dereference-recursive, rg -L/--follow,
-find -L/-follow, ag/ack --follow, cp -L, tar -h. Then folder words in our own project, and the run
-folder when the segment names no existing path, are walked with links followed (loop-guarded), so a
-symlink into a linked forbidden folder is caught.
-A folder that only holds a linked path counts as a write only when a redirect or a writing command
-(cp, mv, rm, sed -i, ...) targets it; otherwise it gets the read rules.
+The link record is protected: Edit-family tools, redirects and any Bash command that is not read-only
+are denied on `.uno/links.json`, `.uno/linked-worktrees/`, the data folder (or a folder above it) and
+the `.uno` link itself (rm/ln/mv .uno). Only links.py, run as a script, writes them.
+
+Bash (_bash_find) is default-deny around linked paths. The command is tokenised with shlex (quotes and
+backslashes removed, `#` not a comment), braces expanded ({a,b}, nested, {x..y}); an unreadable command
+(unbalanced quotes, too many brace words) that names a linked folder is denied. Segments split on
+&& || ; | & newlines and parentheses; redirect targets ([n]> >> >| &> &>> >& <>) are writes. Then:
+  - a word naming `.../<linked folder name>/...` that cannot be resolved into a linked path, our own
+    project or the temp folder ($VAR, $(...), backticks, another folder) -> deny;
+  - a redirect into a linked path (or a folder holding one, or the link record) -> deny;
+  - a segment whose run folder is inside a linked path -> deny, except a pure cd/pushd/popd. The run
+    folder is the last `cd X` / `pushd X` (`popd` pops), for a command that is not read-only also a
+    `-C X` / `--chdir` / `--directory` / `--git-dir` / `--work-tree` folder or a leading `GIT_DIR=` /
+    `GIT_WORK_TREE=`, else cwd; relative words are resolved against cwd, every cd target and the run folder;
+  - when any word of the command is inside a linked path, EVERY segment must be read-only: one of
+    cat head tail less more grep egrep fgrep rg ls wc file stat diff cmp find, or a pure consumer
+    (head tail wc sort uniq cut tr less more), without a flag that writes or runs a program
+    (rg --pre/--pre-glob/--hostname-bin; find -exec -execdir -ok -okdir -delete -fls -fprint
+    -fprint0 -fprintf; file -C/--compile; sort -o/--output/--compress-program; a second uniq file;
+    less/more -o/-O/--log-file/+cmd), else deny (`find ../x | xargs rm`, `cat ../x/a.sh | sh`);
+  - a folder holding a linked path, or the link record, named by a segment that is not read-only -> deny;
+  - then the read rules above for every word. Following symlinks is decided per segment and tool:
+    grep -R/--dereference-recursive, rg -L/--follow, find -L/-follow, ag/ack --follow, cp -L, tar -h;
+    folder words in our own project, and the run folder when the segment names no existing path, are
+    then walked with links followed (loop-guarded), so a symlink into a linked forbidden folder is caught.
 Deny = exit 2 with an English then Thai reason, logged to .uno/audit.log with "rule": "linked".
 Any other internal error allows the call (exit 0). This is the second layer next to the Claude Code
 deny rules that /core:link writes, and the only one covering Bash, reads and zones.
 
-Known limits: `bash -c` / `sh -c` strings are not parsed as commands (only their path-like words are
-checked); scripts and programs can read beyond the words they are given; paths held in shell variables or built with $(...) or backticks are not seen
-(`f=../web-portal/.env; cat $f`); neither are paths a program computes at run time
-(`python -c "open('../web-portal/.env')"` with the path split up). Same limits as guard_secrets.
+Known limits: `bash -c` / `sh -c` / eval strings are not parsed as commands (their words are checked as
+words, so a linked path in them still triggers the read-only rule); scripts and programs read beyond the
+words they are given; a path held in a shell variable or built with $(...) or backticks is seen only where
+it is spelled out (`f=../web-portal/.env; cat $f` is denied, since the assignment names the linked path and is
+not read-only); a path a program computes at run time is not seen (`python -c "open('../web-' + 'portal/.env')"`). Wrappers (timeout, nice, env, sudo, command, nohup,
+stdbuf, ionice) are not unwrapped: `timeout 5 cat ../linked/x` is denied (over-denial; use the Read
+tool). Same for `cp ../linked/README ./x` and `git diff --no-index ../linked/...`. The Grep and Glob tools
+are assumed not to follow symlinked folders during their own walk.
 """
 import json
 import os
@@ -184,6 +203,8 @@ def _read_rule(path, link, memo):
         return _data_rule(_rel(path, link["data"]))
     base = link["worktree"] if "worktree" in link and _under(path, link["worktree"]) else link["root"]
     rel = _rel(path, base)
+    if ".git" in _fold(rel).split("/"):
+        return "git metadata (.git), may hold tokens"
     if _fold(rel).startswith(".uno/"):
         return _data_rule(rel[len(".uno/"):])
     if _fold(rel) == ".uno":
@@ -218,7 +239,14 @@ def _walk_rule(folder, links, limit, memo, follow=False):
             dirnames[:] = []
             continue
         visited.add(real_dir)
-        dirnames[:] = [d for d in dirnames if d != ".git"]
+        for d in dirnames:
+            if _fold(d) == ".git":
+                full = os.path.realpath(os.path.join(dirpath, d))
+                link = _owner(full, links)
+                if link:  # a linked repo's .git is never read
+                    rel = os.path.relpath(os.path.join(dirpath, d), folder).replace(os.sep, "/")
+                    return link["name"], f"holds {rel}: git metadata (.git), may hold tokens"
+        dirnames[:] = [d for d in dirnames if _fold(d) != ".git"]  # our own .git: not ours to check
         for name in filenames:
             full = os.path.realpath(os.path.join(dirpath, name))
             link = _owner(full, links)
@@ -594,6 +622,13 @@ def _read_hit(shown, path, follow, recursive, ctx):
     link = _owner(path, links)
     is_dir = os.path.isdir(path)
     holder = _contained(path, links) if is_dir and not link else None
+    own = ctx.get("own")
+    if holder and own and _under(path, own["data"]) and not _under(path, own["worktrees"]):
+        # our own data folder: only its linked-worktrees/ holds linked files, and only a recursive read gets there
+        if not recursive or not os.path.isdir(own["worktrees"]):
+            return None
+        hit = _walk_rule(own["worktrees"], links, ctx["limit"], ctx["memo"], follow)
+        return (shown, hit[0], hit[1].replace("holds ", "holds linked-worktrees/", 1), True) if hit else None
     if is_dir and (link or holder or (follow and _under(path, ctx["root"]))):
         hit = _walk_rule(path, links, ctx["limit"], ctx["memo"], follow)
         return (shown, hit[0], hit[1], True) if hit else None

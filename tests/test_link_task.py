@@ -9,6 +9,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
+import fcntl
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPT = os.path.join(ROOT, "plugins", "core", "scripts", "link_task.py")
@@ -104,6 +106,20 @@ def main():
         rc, out, _ = run(home, "--to", "web-portal", "--from", "his-api:T5", "--title", "Other words")
         check("idempotent per source: prints the existing id", (rc, out), (0, "T3"))
         check("idempotent per source: file unchanged", read(tasks), before)
+        # final fix E: a second hand-off from the same source adds its new changes/hits to that row's Notes
+        rc, out, _ = run(home, "--to", "web-portal", "--from", "his-api:T5", "--title", "Other words",
+                         "--change", "field renamed", "--change", "new header", "--hit", "src/billing.py:42",
+                         "--hit", "src/api.py:7")
+        notes = next(l for l in read(tasks).splitlines() if l.startswith("| T3 |")).strip().strip("|").split("|")[-1].strip()
+        check("dedupe: prints the existing id", (rc, out), (0, "T3"))
+        check("dedupe: new change and hit added once, old ones not repeated",
+              notes, "from his-api T5. changes: field renamed; endpoint removed; new header. hits: src/billing.py:42, src/api.py:7")
+        check("dedupe: still one row from his-api T5", sum(1 for l in read(tasks).splitlines() if "from his-api T5" in l), 1)
+        check("dedupe: other rows and the title untouched", [t["title"] for t in tq.parse(read(tasks))], ["first", "second", "Update billing client"])
+        before = read(tasks)
+        rc, out, _ = run(home, "--to", "web-portal", "--from", "his-api:T5", "--title", "x", "--change", "new header",
+                         "--hit", "src/api.py:7")
+        check("dedupe: the same text again changes nothing", (rc, out, read(tasks)), (0, "T3", before))
         rc, out, _ = run(home, "--to", "web-portal", "--from", "his-api:T50", "--title", "Other task")
         check("T50 is not T5: new row T4", (rc, out), (0, "T4"))
 
@@ -159,8 +175,31 @@ def main():
         check("--change/--hit with | and newlines: one row, 12 cells", (rc, len([c for c in row.strip().strip("|").split("|")])), (0, 12))
         check("--change/--hit flattened", ("a / b c" in row, "x.py:1 / y z" in row), (True, True))
 
-        # the temp file is not a fixed name and is gone afterwards
-        check("no leftover temp files", sorted(os.listdir(os.path.dirname(tasks10))), ["tasks.md"])
+        # the temp file is not a fixed name and is gone afterwards (tasks.md.lock is the lock file, kept)
+        check("no leftover temp files", sorted(os.listdir(os.path.dirname(tasks10))), ["tasks.md", "tasks.md.lock"])
+
+        # final fix E: read-modify-write holds an fcntl lock on <data>/tasks.md.lock
+        home11, tasks11 = setup(os.path.join(tmp, "k"))
+        lock = open(os.path.join(os.path.dirname(tasks11), "tasks.md.lock"), "a")
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        proc = subprocess.Popen([sys.executable, SCRIPT, "add", "--home", home11, "--to", "web-portal", "--from", "his-api:T5",
+                                 "--title", "x"], cwd=os.path.join(home11, "UNO", "projects", "his-api"),
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        time.sleep(1.0)
+        waiting = proc.poll() is None
+        unchanged = "| T3 |" not in read(tasks11)
+        fcntl.flock(lock, fcntl.LOCK_UN)
+        lock.close()
+        out, err = proc.communicate(timeout=30)
+        check("lock: waits while another writer holds tasks.md.lock", (waiting, unchanged), (True, True))
+        check("lock: then writes", (proc.returncode, out.strip()), (0, "T3"))
+        procs = [subprocess.Popen([sys.executable, SCRIPT, "add", "--home", home11, "--to", "web-portal", "--from",
+                                   "his-api:T%d" % (20 + i), "--title", "p%d" % i],
+                                  cwd=os.path.join(home11, "UNO", "projects", "his-api"),
+                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) for i in range(8)]
+        outs = sorted(p.communicate(timeout=60)[0].strip() for p in procs)
+        rows = [t["id"] for t in tq.parse(read(tasks11))]
+        check("lock: 8 parallel hand-offs give 8 distinct rows", (len(set(outs)), len(rows), len(set(rows))), (8, 11, 11))
 
         home4, tasks4 = setup(os.path.join(tmp, "d"), table="# UNO tasks\n\nno table here\n")
         rc, out, err = run(home4, "--to", "web-portal", "--from", "his-api:T5", "--title", "x")

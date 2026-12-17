@@ -11,15 +11,24 @@ changes and `file:line` hits. Prints the new task id. The row is written through
 `--from` must be the session's own project: walk up from the working folder to the first folder holding `.uno`, and
 take the name of the data folder it points to. A different name, or no `.uno`, is refused (so a session in A cannot
 write on behalf of B). Refuses (exit 2, nothing written) when the two projects are not linked (the cache `<data of --from>/links.json`, written
-by links.py, is the only source), when `tasks.md` has no task table (or no depends_on column), or on bad arguments.
-When a row `from <from-project> T<n>` already exists, prints its id and exits 0 (running twice adds one task).
-`--home` is for tests (default: the passwd home, never $HOME). Python 3 stdlib only.
+by links.py, is the only source), when `tasks.md` has no task table (`| ID | ... | Status |`), when that table lacks a
+Task, depends_on or Notes column, or on bad arguments.
+When a row whose Notes start `from <from-project> T<n>` already exists, the new --change/--hit texts it does not list
+yet are added to that row's Notes (each once), nothing else changes, and its id is printed (exit 0): one source task
+gives one row. The read-modify-write holds an fcntl lock on `<data>/tasks.md.lock`, so parallel hand-offs never lose a
+row. `--home` is for tests (default: the passwd home, never $HOME). Python 3 stdlib only.
 """
 import argparse
+import contextlib
 import os
 import re
 import sys
 import tempfile
+
+try:
+    import fcntl
+except ImportError:  # not on POSIX: no lock (UNO runs on macOS and Linux)
+    fcntl = None
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import links  # noqa: E402  (same folder)
@@ -72,6 +81,32 @@ def find_table(lines):
     return None
 
 
+@contextlib.contextmanager
+def locked(path):
+    """Hold an exclusive fcntl lock on `<path>.lock` (e.g. tasks.md.lock) for a read-modify-write of `path`."""
+    if fcntl is None:
+        yield
+        return
+    fd = os.open(path + ".lock", os.O_RDWR | os.O_CREAT, 0o644)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)  # closing releases the lock
+
+
+def merge_notes(note, changes, hits):
+    """`note` (a Notes cell written by add) with the changes and hits it does not list yet, each once."""
+    m = re.match(r"(.*?)(?:\. changes: (.*?))?(?:\. hits: (.*))?\Z", note)
+    head, old_c, old_h = m.group(1), m.group(2), m.group(3)
+    cs = old_c.split("; ") if old_c else []
+    hs = old_h.split(", ") if old_h else []
+    cs += [x for x in dict.fromkeys(flat(c) for c in changes) if x and x not in cs]
+    hs += [x for x in dict.fromkeys(flat(h) for h in hits) if x and x not in hs]
+    parts = [head] + (["changes: " + "; ".join(cs)] if cs else []) + (["hits: " + ", ".join(hs)] if hs else [])
+    return ". ".join(parts)
+
+
 def add(home, to, source, title, breaking=False, changes=(), hits=(), cwd=None):
     """-> task id. Raises ValueError on a refusal."""
     proj, src_id = source
@@ -80,6 +115,11 @@ def add(home, to, source, title, breaking=False, changes=(), hits=(), cwd=None):
         raise ValueError(f"--from names {proj}, but this session works in {mine}: a task can only be sent on behalf of your own project")
     data = linked_data(home, proj, to)
     path = os.path.join(data, "tasks.md")
+    with locked(path):
+        return _add_locked(path, proj, src_id, title, breaking, changes, hits)
+
+
+def _add_locked(path, proj, src_id, title, breaking, changes, hits):
     try:
         with open(path, encoding="utf-8", newline="") as fh:
             text = fh.read()
@@ -94,15 +134,21 @@ def add(home, to, source, title, breaking=False, changes=(), hits=(), cwd=None):
         raise ValueError(f"{path}: the task table needs Task, depends_on and Notes columns")
     origin = f"from {proj} {src_id}"
     seen = re.compile(re.escape(origin) + r"(?![A-Za-z0-9])")
-    top = 0
-    for line in lines:
+    top, at = 0, cols.index("Notes")
+    for i, line in enumerate(lines):
         if not line.strip().startswith("|"):
             continue
         c = cells(line)
         if c and TASK_ID.match(c[0]):
             top = max(top, int(c[0][1:]))
-            notes = c[cols.index("Notes")] if len(c) > cols.index("Notes") else ""
+            notes = c[at] if len(c) > at else ""
             if seen.match(notes):  # only at the start of the Notes cell
+                merged = merge_notes(notes, changes, hits)
+                if merged != notes:
+                    c += [""] * (len(cols) - len(c))
+                    c[at] = merged
+                    lines[i] = "| " + " | ".join(c) + " |" + ("\r" if line.endswith("\r") else "")
+                    _write(path, lines)
                 return c[0]
     tid = f"T{top + 1}"
     notes = [origin + (" (breaking)" if breaking else "")]
@@ -116,6 +162,12 @@ def add(home, to, source, title, breaking=False, changes=(), hits=(), cwd=None):
     crlf = lines[head].endswith("\r")  # keep the file's line endings
     new = "| " + " | ".join(row.get(name, "") for name in cols) + " |" + ("\r" if crlf else "")
     lines.insert(last + 1, new)
+    _write(path, lines)
+    return tid
+
+
+def _write(path, lines):
+    crlf = any(l.endswith("\r") for l in lines)
     out = "\n".join(lines)
     if not out.endswith("\n"):
         out += "\r\n" if crlf else "\n"
@@ -129,7 +181,6 @@ def add(home, to, source, title, breaking=False, changes=(), hits=(), cwd=None):
         if os.path.exists(tmp):
             os.remove(tmp)
         raise
-    return tid
 
 
 def main(argv=None):
