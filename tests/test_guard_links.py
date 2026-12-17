@@ -82,6 +82,9 @@ def setup(tmp):
         write(os.path.join(other, "docs", f"g{i}.md"), "x\n")
     write(os.path.join(me, "a.txt"), "a\n")
     os.symlink(os.path.join(other, "secrets"), os.path.join(me, "sneaky"))
+    write(os.path.join(me, "lib", "m.py"), "x\n")
+    os.symlink(os.path.join(other, "secrets"), os.path.join(me, "lib", "inner"))
+    os.symlink(os.path.join(me, "lib"), os.path.join(me, "lib", "loop"))
     real = os.path.realpath
     entry = {"name": "web-portal", "root": real(other), "data": real(other_data), "tier": "internal",
              "worktree": real(os.path.join(me_data, "linked-worktrees", "web-portal"))}
@@ -181,6 +184,45 @@ def main():
         check("bash cd ../web-portal && cat README.md allowed", denied(bash("cd ../web-portal && cat README.md")), False)
         check("bash cd .. alone allowed", denied(bash("cd ..")), False)
         check("bash cd into linked then write denied", denied(bash("cd ../web-portal && echo x > README.md")), True)
+
+        # fix round 2: a cd base inside a linked path is a folder read for recursive / pathless commands
+        check("bash cd ../web-portal && rg x denied", denied(bash("cd ../web-portal && rg x")), True)
+        check("bash cd ../web-portal && grep -r x denied", denied(bash("cd ../web-portal && grep -r x")), True)
+        check("bash cd ../web-portal && find -exec cat denied",
+              denied(bash("cd ../web-portal && find -type f -exec cat {} +")), True)
+        check("bash cd ../web-portal && rg src denied (src is the pattern)", denied(bash("cd ../web-portal && rg src")), True)
+        check("bash cd ../web-portal && make denied (no path words)", denied(bash("cd ../web-portal && make")), True)
+        check("bash cd ../web-portal/docs && rg x allowed", denied(bash("cd ../web-portal/docs && rg x")), False)
+        check("bash cd ../web-portal && cat README.md && wc -l README.md allowed",
+              denied(bash("cd ../web-portal && cat README.md && wc -l README.md")), False)
+        check("bash later segment rg x after cat denied", denied(bash("cd ../web-portal && cat README.md; rg x")), True)
+        check("bash rg x with cwd inside linked root denied", denied(dict(bash("rg x"), cwd=other)), True)
+        check("bash cat README.md with cwd inside linked root allowed", denied(dict(bash("cat README.md"), cwd=other)), False)
+        cd_reason = d(bash("cd ../web-portal && rg x")) or ""
+        check("cd base reason names the folder and hint", cd_reason.startswith("UNO: '../web-portal' belongs") and "Narrow the path" in cd_reason, True)
+
+        # (a) symlink-following flags walk our own folders with links followed
+        check("bash grep -R x . from root denied", denied(bash("grep -R x .")), True)
+        check("bash rg -L x . from root denied", denied(bash("rg -L x .")), True)
+        check("bash grep -R x lib denied (lib/inner -> linked secrets)", denied(bash("grep -R x lib")), True)
+        check("bash rg --follow x lib denied", denied(bash("rg --follow x lib")), True)
+        check("bash find -L lib -follow denied", denied(bash("find lib -follow -type f")), True)
+        check("bash grep -r x lib allowed (only route is the symlink)", denied(bash("grep -r x lib")), False)
+        check("bash grep -r x . allowed (only route is a symlink)", denied(bash("grep -r x .")), False)
+        check("bash cd lib && rg -L x denied", denied(bash("cd lib && rg -L x")), True)
+        check("bash cd lib && rg x allowed", denied(bash("cd lib && rg x")), False)
+
+        # (b) an ancestor folder that is only read gets the read reason
+        anc = d(bash("echo hi > out.txt && ls ..")) or ""
+        check("ancestor read word denied with walk reason", "holds " in anc and "writes are not allowed" not in anc, True)
+        check("ancestor as write destination is a write", "writes are not allowed" in (d(bash("rm -rf ..")) or ""), True)
+        check("ancestor as cp destination is a write",
+              "writes are not allowed" in (d(bash("cp a.txt " + os.path.dirname(other))) or ""), True)
+
+        # (c) cd option words are skipped
+        check("bash cd -P ../web-portal && cat README.md allowed", denied(bash("cd -P ../web-portal && cat README.md")), False)
+        check("bash cd -- ../web-portal && cat secrets/k.txt denied", denied(bash("cd -- ../web-portal && cat secrets/k.txt")), True)
+        check("bash cd -P ../web-portal && rg x denied", denied(bash("cd -P ../web-portal && rg x")), True)
 
         # linked_data_only_tasks_and_profile_readable
         check("data tasks.md readable", d(read("Read", os.path.join(other_data, "tasks.md"))), None)

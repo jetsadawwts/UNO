@@ -15,13 +15,21 @@ under a linked project's root, data folder or read-only worktree:
     symlinked folders): denied at the first file the rules above deny, or when it has more than
     WALK_LIMIT entries;
   - a linked side whose zones file exists but cannot be read is closed to reads ("zones unreadable").
-In Bash, `cd X` / `pushd X` targets are followed: relative words are checked against cwd and
-against each target in turn.
+In Bash, `cd X` / `pushd X` targets are followed (option words like -P / -- skipped): relative words
+are checked against cwd and against each target in turn. The folder a segment runs in (cwd or the
+last cd target) is walked as a folder read when it is inside a linked path and the segment runs a
+recursive tool (rg, find, grep -r, git grep, ...) or names no existing path (`make`, `rg x`).
+With a symlink-following flag (-R, -L, --follow, --dereference-recursive, find -follow) folder words
+in our own project, and its run folder when the segment names no existing path, are walked with
+links followed (loop-guarded), so a symlink into a linked forbidden folder is caught.
+A folder that only holds a linked path counts as a write only when a redirect or a writing command
+(cp, mv, rm, sed -i, ...) targets it; otherwise it gets the read rules.
 Deny = exit 2 with an English then Thai reason, logged to .uno/audit.log with "rule": "linked".
 Any other internal error allows the call (exit 0). This is the second layer next to the Claude Code
 deny rules that /core:link writes, and the only one covering Bash, reads and zones.
 
-Known limits: paths held in shell variables or built with $(...) or backticks are not seen
+Known limits: a script or program run inside a linked folder with a path word (`sh run.sh`) may read
+more than the words show; paths held in shell variables or built with $(...) or backticks are not seen
 (`f=../web-portal/.env; cat $f`); neither are paths a program computes at run time
 (`python -c "open('../web-portal/.env')"` with the path split up). Same limits as guard_secrets.
 """
@@ -43,7 +51,12 @@ READ_TOOLS = ("Read", "Grep", "Glob", "NotebookRead")
 TIERS = ("open", "internal", "sensitive")
 DATA_READABLE = ("tasks.md", "project-profile.md")
 WALK_LIMIT = 20000
-CD = re.compile(r"(?:^|[;&|(\n])\s*(?:cd|pushd)\s+([^\s;&|()<>]+)")
+SEGMENT = re.compile(r"&&|\|\||[;|&\n()]")
+WRAPPERS = {"sudo", "env", "time", "nice", "command", "exec", "nohup"}
+RECURSIVE_HEADS = {"rg", "ag", "ack", "fd", "fdfind", "find", "tree", "du", "rsync", "tar", "zip"}
+GIT_RECURSIVE = re.compile(r"\bgit\s+(?:grep|archive|ls-files)\b")
+RECURSIVE_FLAG = re.compile(r"-[a-zA-Z]*[rR][a-zA-Z]*|--recursive|--dereference-recursive")
+FOLLOW_FLAG = re.compile(r"-[a-zA-Z]*[RL][a-zA-Z]*|--follow|--dereference-recursive|-follow")
 HINT_EN = " Narrow the path or Read specific files."
 HINT_TH = " ระบุ path ให้แคบลง หรือ Read ทีละไฟล์"
 
@@ -133,10 +146,16 @@ def _read_rule(path, link, memo):
     return None
 
 
-def _walk_rule(folder, links, limit, memo):
-    """-> (link name, rule) for the first file under `folder` that may not be read, or None."""
-    seen = 0
-    for dirpath, dirnames, filenames in os.walk(folder):  # symlinked folders are not followed
+def _walk_rule(folder, links, limit, memo, follow=False):
+    """-> (link name, rule) for the first file under `folder` that may not be read, or None.
+    follow=True follows symlinked folders (for -R/-L/--follow commands), with a realpath loop guard."""
+    seen, visited = 0, set()
+    for dirpath, dirnames, filenames in os.walk(folder, followlinks=follow):
+        real_dir = os.path.realpath(dirpath)
+        if real_dir in visited:
+            dirnames[:] = []
+            continue
+        visited.add(real_dir)
         dirnames[:] = [d for d in dirnames if d != ".git"]
         for name in filenames:
             full = os.path.realpath(os.path.join(dirpath, name))
@@ -147,7 +166,7 @@ def _walk_rule(folder, links, limit, memo):
                 return link["name"], f"holds {rel}: {rule}"
         seen += len(dirnames) + len(filenames)
         if seen > limit:
-            link = _owner(folder, links) or _contained(folder, links)
+            link = _owner(folder, links) or _contained(folder, links) or links[0]
             return link["name"], f"too large to check, over {limit} entries"
     return None
 
@@ -156,33 +175,69 @@ def _resolve(cwd, p):
     return os.path.realpath(os.path.join(cwd, os.path.expanduser(p)))
 
 
-def _bash_targets(cmd, cwd):
-    """-> [(shown, resolved, writes?)] for every path-like word, following `cd`/`pushd` targets."""
-    bases = [os.path.realpath(cwd)]
-    for m in CD.finditer(cmd):
-        target = m.group(1)
-        if target == "-":
+def _head(seg):
+    """The command word of a shell segment (after VAR=x assignments and sudo/env/time/nice/command)."""
+    for word in seg.split():
+        if "=" in word and not word.startswith(("-", "/", ".")) or word in WRAPPERS:
             continue
-        full = next((f for _, f in guard_secrets.candidates(target, bases[-1])), None)
-        if full:
-            bases.append(os.path.realpath(full))
-    # a cd target itself is not a read: drop it from the words
-    words = CD.sub(lambda m: m.group(0)[:m.start(1) - m.start(0)], cmd)
+        return os.path.basename(word)
+    return ""
+
+
+def _recursive(seg):
+    if _head(seg) in RECURSIVE_HEADS or GIT_RECURSIVE.search(seg):
+        return True
+    return any(RECURSIVE_FLAG.fullmatch(w) for w in seg.split())
+
+
+def _bash_targets(cmd, cwd, own_root, links):
+    """-> [(shown, resolved, writes?, write target?, follow?)] for every path-like word, following
+    `cd`/`pushd` targets. A cd base is added as a folder read for a segment that runs a recursive
+    tool or names no existing path (inside a linked path), or, with a follow flag, names no existing
+    path (inside our own project)."""
+    follow = any(FOLLOW_FLAG.fullmatch(w) for w in cmd.split())
     writes = guard_plan.writes_files(cmd)
-    redirected = {os.path.realpath(full) for base in bases for t in guard_plan.REDIRECT.findall(cmd)
-                  for _, full in guard_secrets.candidates(t, base)}
+    base = os.path.realpath(cwd)
+    bases, plain, extra, shown = [base], [], [], "."
+    for seg in SEGMENT.split(cmd):
+        words = seg.split()
+        if words and words[0] in ("cd", "pushd"):
+            target = next((w for w in words[1:] if not w.startswith("-")), None)
+            full = next((f for _, f in guard_secrets.candidates(target, base)), None) if target else None
+            if full:
+                base = os.path.realpath(full)
+                bases.append(base)
+                shown = target
+            continue
+        if not words:
+            continue
+        plain.append(seg)
+        head = words[0]
+        path_words = [f for w, f in guard_secrets.candidates(seg, base)
+                      if w != head and os.path.exists(os.path.realpath(f))]
+        inside = _owner(base, links) is not None
+        if inside and (_recursive(seg) or not path_words):
+            extra.append((shown, base, False, False, follow))
+        elif follow and not inside and _under(base, own_root) and not path_words:
+            extra.append((shown, base, False, False, True))
+    # write targets: redirect targets, and every word of a segment that runs a writing command
+    redirected = {os.path.realpath(full) for b in bases for t in guard_plan.REDIRECT.findall(cmd)
+                  for _, full in guard_secrets.candidates(t, b)}
+    destinations = {os.path.realpath(full) for b in bases for seg in plain if guard_plan.WRITE_CMDS.search(seg)
+                    for _, full in guard_secrets.candidates(seg, b)}
     out, seen = [], set()
-    for base in dict.fromkeys(bases):
-        for shown, full in guard_secrets.candidates(words, base):
+    for b in dict.fromkeys(bases):
+        for shown_word, full in guard_secrets.candidates(" ; ".join(plain), b):
             real = os.path.realpath(full)
             if real not in seen:
                 seen.add(real)
-                out.append((shown, real, writes or real in redirected))
-    return out
+                target = real in redirected or real in destinations
+                out.append((shown_word, real, writes or target, target, follow))
+    return out + extra
 
 
-def _targets(event, cwd):
-    """-> [(shown, resolved, writes?)] for the paths this call touches."""
+def _targets(event, cwd, own_root, links):
+    """-> [(shown, resolved, writes?, write target?, follow?)] for the paths this call touches."""
     tool = event.get("tool_name")
     tin = event.get("tool_input") or {}
     if not isinstance(tin, dict):
@@ -193,9 +248,10 @@ def _targets(event, cwd):
             found.append(cwd)
         if tool == "Glob" and isinstance(tin.get("pattern"), str) and tin["pattern"]:
             found.append(os.path.join(tin.get("path") or cwd, tin["pattern"]))
-        return [(p, _resolve(cwd, p), tool in EDIT_TOOLS) for p in found]
+        edit = tool in EDIT_TOOLS
+        return [(p, _resolve(cwd, p), edit, edit, False) for p in found]
     if tool == "Bash" and isinstance(tin.get("command"), str):
-        return _bash_targets(tin["command"], cwd)
+        return _bash_targets(tin["command"], cwd, own_root, links)
     return []
 
 
@@ -206,17 +262,18 @@ def _find(event, project_root, cache, limit):
         return None
     _deps()
     memo = {}
+    own_root = os.path.realpath(project_root)
     cwd = event.get("cwd") if isinstance(event.get("cwd"), str) and event.get("cwd") else project_root
-    for shown, path, write in _targets(event, cwd):
+    for shown, path, write, write_target, follow in _targets(event, cwd, own_root, links):
         link = _owner(path, links)
         is_dir = os.path.isdir(path)
-        if write:
-            link = link or (_contained(path, links) if is_dir else None)
-            if link:
-                return shown, link["name"], "writes are not allowed", False
-            continue
-        if is_dir and (link or _contained(path, links)):
-            hit = _walk_rule(path, links, limit, memo)
+        if write and link:
+            return shown, link["name"], "writes are not allowed", False
+        holder = _contained(path, links) if is_dir and not link else None
+        if write_target and holder:
+            return shown, holder["name"], "writes are not allowed", False
+        if is_dir and (link or holder or (follow and _under(path, own_root))):
+            hit = _walk_rule(path, links, limit, memo, follow)
             if hit:
                 return shown, hit[0], hit[1], True
             continue
