@@ -51,6 +51,24 @@ def links_args_ok(args):
     return False
 
 
+def links_change_ok(command, plugin_root):
+    """Exactly `python3 <this plugin>/scripts/links.py apply|remove <a> <b>`: two project names, no flags, no shell
+    syntax. This is NOT an auto-allow (allowed() still refuses apply/remove, so Claude Code's permission prompt is the
+    owner's yes); guard_lead_bash uses it only so Uno's read-only Bash lets the command reach that prompt."""
+    if not isinstance(command, str) or SHELL_SYNTAX.search(command):
+        return False
+    try:
+        parts = shlex.split(command)
+    except ValueError:
+        return False
+    if len(parts) != 5 or parts[0] != "python3" or parts[2] not in ("apply", "remove"):
+        return False
+    wanted = os.path.realpath(os.path.join(plugin_root, "scripts", "links.py"))
+    if os.path.realpath(parts[1]) != wanted or not os.path.isfile(parts[1]):
+        return False
+    return all(PROJECT_NAME.match(a) for a in parts[3:])
+
+
 def link_task_args_ok(args):
     """link_task.py: only `add` with the exact flags --to --from --title (required) and --breaking --change --hit.
     No --home (it would point the write at another data folder), no abbreviations, no globbable values."""

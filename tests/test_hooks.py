@@ -634,6 +634,33 @@ def main():
     log = open(os.path.join(repo, ".uno", "audit.log"), encoding="utf-8").read()
     check("guard_lead_bash: logs the rule, not the command", ("lead-one-command" in log, "whoami" in log), (True, False))
 
+    # links.py apply/remove: Uno's read-only Bash lets them through to Claude Code's own permission prompt,
+    # but allow_uno_scripts never auto-allows them
+    links_py = os.path.join(ROOT, "plugins", "core", "scripts", "links.py")
+    tmp_links = os.path.join(elsewhere, "links.py")
+    shutil.copy(links_py, tmp_links)
+    for label, cmd, want in (
+        ("links apply reaches the prompt", f'python3 "{links_py}" apply BR-API rbt-chatbot-app', 0),
+        ("links remove reaches the prompt", f'python3 "{links_py}" remove BR-API rbt-chatbot-app', 0),
+        ("links apply, plain path", f"python3 {links_py} apply web-portal his_api", 0),
+        ("links apply with --registry", f'python3 "{links_py}" apply BR-API rbt-chatbot-app --registry /x', 2),
+        ("links apply with --home", f'python3 "{links_py}" remove BR-API rbt-chatbot-app --home /x', 2),
+        ("links apply with ../x", f'python3 "{links_py}" apply ../x y', 2),
+        ("links apply with one name", f'python3 "{links_py}" apply a', 2),
+        ("links apply with three names", f'python3 "{links_py}" apply a b c', 2),
+        ("links apply, a links.py outside the plugin", f"python3 {tmp_links} apply a b", 2),
+        ("links apply, links.py in /tmp", "python3 /tmp/links.py apply a b", 2),
+        ("links apply chained", f'python3 "{links_py}" apply a b; rm x', 2),
+        ("links apply with a dotted name", f'python3 "{links_py}" apply a.b c', 2),
+        ("links apply with a flag as name", f'python3 "{links_py}" apply --x y', 2),
+        ("links change, other subcommand", f'python3 "{links_py}" plan2 a b', 2),
+    ):
+        check(f"guard_lead_bash: {label}", lead(cmd), want)
+    check("allow_uno_scripts: links apply still not allowed (prompt stays)",
+          allows(f'python3 "{links_py}" apply BR-API rbt-chatbot-app'), False)
+    check("allow_uno_scripts: links remove still not allowed (prompt stays)",
+          allows(f'python3 "{links_py}" remove BR-API rbt-chatbot-app'), False)
+
     # --- v0.5.31 member scopes (guard_zones) ---
     def as_member(kind, path, env=None):
         ev = {**edit(path), "agent_id": "m1", "agent_type": f"core:{kind}"}

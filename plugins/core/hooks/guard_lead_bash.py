@@ -8,6 +8,9 @@ leading `VAR=value` assignment. Chained or scripted commands make Claude Code as
 when each part is allowed, and phase 4 of the flow redesign makes Uno's Bash read-only.
 Since v0.5.31 (phase 4) Uno's Bash is also read-only: only the commands in `read_only()` pass
 (read-only git and gh, ls/cat/head/tail/wc/grep/find, pwd/date, and this plugin's route.py/ledger.py/task_queue.py).
+Also passes `python3 <this plugin>/scripts/links.py apply|remove <a> <b>` (exactly two project names, no flags;
+`allow_uno_scripts.links_change_ok`): it is not auto-allowed, so Claude Code's permission prompt, the owner's real yes,
+still appears.
 `UNO_LEAD_BASH=allow` turns this off. Logs the rule, never the command. Never blocks on its own bug.
 Added in v0.5.29 (dry-run fix 7).
 """
@@ -100,9 +103,9 @@ def read_only(cmd):
     if head == "python3":
         try:
             sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
-            from allow_uno_scripts import allowed
+            from allow_uno_scripts import allowed, links_change_ok
             root = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
-            if allowed(cmd, root):
+            if allowed(cmd, root) or links_change_ok(cmd, root):
                 return None
         except Exception:
             pass
@@ -146,7 +149,7 @@ def main():
             print(f"UNO: Uno's Bash is read-only; {what} changes or runs something. Brief the member who "
                   "owns it: Mu (branch, commit, push, PR, builds), Delta (tests and checks), Iota (infra), "
                   "Kappa (database). Read-only git, gh pr view/list, ls, cat, grep, find and route.py/"
-                  "ledger.py/task_queue.py are fine.", file=sys.stderr)
+                  "ledger.py/task_queue.py, and links.py apply/remove, which ask you first, are fine.", file=sys.stderr)
         return 2
     except Exception:
         return 0
