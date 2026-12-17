@@ -207,7 +207,29 @@ def main():
         check("bash cd docs && git log -p denied (git walks the repo)", denied(bash("cd ../web-portal/docs && git log -p")), True)
         check("bash git -C docs show HEAD:secrets/k.txt denied",
               denied(bash("git -C ../web-portal/docs show HEAD:secrets/k.txt")), True)
-        check("bash git --git-dir=<other>/.git log denied", denied(bash(f"git --git-dir={other}/.git --work-tree={other}/docs log")), True)
+        check("bash git --work-tree=<other>/docs log denied", denied(bash(f"git --work-tree={other}/docs log")), True)
+        check("bash git --git-dir with no .git yet is not a run folder", denied(bash(f"git --git-dir {other}/.git log -p")), False)
+        subprocess.run(["git", "init", "-q", other], check=True, capture_output=True, env=CLEAN_ENV)
+        check("bash git --git-dir <other>/.git log -p denied (repo initialised)",
+              denied(bash(f"git --git-dir {other}/.git log -p")), True)
+        check("bash git --git-dir=<other>/.git log -p denied", denied(bash(f"git --git-dir={other}/.git log -p")), True)
+
+        # fix round 4: attached -C<dir>, git behind wrappers, GIT_DIR=, popd
+        check("bash env -C<docs> cat ../secrets/k.txt denied", denied(bash("env -C../web-portal/docs cat ../secrets/k.txt")), True)
+        check("bash make -C<other> denied", denied(bash("make -C../web-portal")), True)
+        check("bash tar -C<other> -cf denied", denied(bash("tar -C../web-portal -cf /tmp/x.tar .")), True)
+        check("bash make -C<docs> allowed (clean)", denied(bash("make -C../web-portal/docs")), False)
+        for cmd in ("timeout 30 git log -p", "nice -n 5 git log -p", "sudo -u root git log -p",
+                    "env -u X git log -p", "\\git log -p", "/usr/bin/git log -p"):
+            check(f"bash cd docs && {cmd} denied (git walks the repo)", denied(bash("cd ../web-portal/docs && " + cmd)), True)
+        check("bash GIT_DIR=<other>/.git git log -p denied", denied(bash("GIT_DIR=../web-portal/.git git log -p")), True)
+        check("bash GIT_WORK_TREE=<docs> git log denied", denied(bash("GIT_WORK_TREE=../web-portal/docs git log")), True)
+        check("bash pushd docs; popd; git status allowed",
+              denied(bash("pushd ../web-portal/docs && cat g0.md; popd; git status")), False)
+        check("bash pushd docs; popd; rg x runs in own root (allowed)",
+              denied(bash("pushd ../web-portal/docs; popd; rg x")), False)
+        check("bash pushd own; pushd other; popd; rg x denied (still in other)",
+              denied(bash("pushd lib; pushd ../../web-portal; popd; popd; pushd ../web-portal; rg x")), True)
         check("bash env -C docs cat ../secrets/k.txt denied", denied(bash("env -C ../web-portal/docs cat ../secrets/k.txt")), True)
         check("bash make -C docs allowed (clean)", denied(bash("make -C ../web-portal/docs")), False)
         check("bash make --directory=docs allowed (clean)", denied(bash("make --directory=../web-portal/docs")), False)

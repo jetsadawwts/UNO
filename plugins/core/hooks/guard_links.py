@@ -16,10 +16,12 @@ under a linked project's root, data folder or read-only worktree:
     WALK_LIMIT entries;
   - a linked side whose zones file exists but cannot be read is closed to reads ("zones unreadable").
 In Bash, each segment (split on && || ; | & newlines, parentheses) has a run folder: the last
-`cd X` / `pushd X` target (option words like -P / -- skipped), else a `-C` / `--chdir` /
-`--directory` / `--git-dir` / `--work-tree` folder, else cwd. Relative words are checked against cwd,
-every cd target so far and the run folder. A run folder inside a linked path is ALWAYS walked as a
-folder read (for `git`, the whole linked repo or worktree that holds it, since git reads history).
+`cd X` / `pushd X` target (option words like -P / -- skipped; `popd` pops), else a `-C X` / `-CX` /
+`--chdir` / `--directory` / `--git-dir` / `--work-tree` folder or a leading `GIT_DIR=` /
+`GIT_WORK_TREE=` assignment, else cwd. Relative words are checked against cwd, every cd target so
+far and the run folder. A run folder inside a linked path is ALWAYS walked as a folder read; when
+any word of the segment is git (`git`, backslash-git, `/usr/bin/git`, behind timeout/nice/sudo/env) or it
+sets GIT_DIR/GIT_WORK_TREE, the whole linked repo or worktree is walked, since git reads history.
 Following symlinks is decided per segment and tool: grep -R/--dereference-recursive, rg -L/--follow,
 find -L/-follow, ag/ack --follow, cp -L, tar -h. Then folder words in our own project, and the run
 folder when the segment names no existing path, are walked with links followed (loop-guarded), so a
@@ -56,6 +58,7 @@ WALK_LIMIT = 20000
 SEGMENT = re.compile(r"&&|\|\||[;|&\n()]")
 WRAPPERS = {"sudo", "env", "time", "nice", "command", "exec", "nohup"}
 ANY_REDIRECT = re.compile(r"[0-9]*>{1,2}\s*([^\s;&|<>]+)")  # also 2>/dev/null, which guard_plan.REDIRECT skips
+GIT_ENV = {"GIT_DIR", "GIT_WORK_TREE"}
 CHDIR_OPTS = {"-C", "--chdir", "--directory", "--git-dir", "--work-tree"}
 HINT_EN = " Narrow the path, or read single files with the Read tool."
 HINT_TH = " ระบุ path ให้แคบลง หรืออ่านทีละไฟล์ด้วย Read tool"
@@ -186,19 +189,40 @@ def _command(words):
         elif w.startswith("-"):
             skip = w in CHDIR_OPTS
         else:
-            return os.path.basename(w)
+            return os.path.basename(w.lstrip("\\"))
     return ""
 
 
+def _runs_git(words):
+    """True when any word is the git program (`git`, `\\git`, `/usr/bin/git`, behind timeout/nice/sudo/env)
+    or the segment starts with a GIT_DIR= / GIT_WORK_TREE= assignment."""
+    if any(os.path.basename(w.lstrip("\\")) == "git" for w in words):
+        return True
+    for w in words:
+        if not ("=" in w and not w.startswith(("-", "/", "."))):
+            return False
+        if w.split("=", 1)[0] in GIT_ENV:
+            return True
+    return False
+
+
 def _run_folder(words, base):
-    """-> (shown, resolved) of a `-C X` / `--chdir X` / `--directory=X` / `--git-dir X` / `--work-tree X`
-    argument that names an existing folder, or None (then the segment runs in `base`)."""
+    """-> (shown, resolved) of a `-C X` / `-CX` / `--chdir X` / `--directory=X` / `--git-dir X` /
+    `--work-tree X` argument, or a leading `GIT_DIR=X` / `GIT_WORK_TREE=X` assignment, that names an
+    existing folder; or None (then the segment runs in `base`)."""
+    leading = True
     for i, w in enumerate(words):
         arg = None
-        if w in CHDIR_OPTS and i + 1 < len(words):
+        assignment = "=" in w and not w.startswith(("-", "/", "."))
+        leading = leading and assignment
+        if leading and w.split("=", 1)[0] in GIT_ENV:
+            arg = w.split("=", 1)[1]
+        elif w in CHDIR_OPTS and i + 1 < len(words):
             arg = words[i + 1]
         elif "=" in w and w.split("=", 1)[0] in CHDIR_OPTS:
             arg = w.split("=", 1)[1]
+        elif w.startswith("-C") and len(w) > 2:
+            arg = w[2:]
         if arg:
             full = next((f for _, f in guard_secrets.candidates(arg, base)), None)
             if full and os.path.isdir(os.path.realpath(full)):
@@ -245,15 +269,21 @@ def _bash_targets(cmd, cwd, own_root, links):
     our own project when the segment names no existing path."""
     writes = guard_plan.writes_files(cmd)
     base = os.path.realpath(cwd)
-    base_shown, bases, out, seen = ".", [base], [], set()
+    base_shown, bases, out, seen, stack = ".", [base], [], set(), []
     for seg in SEGMENT.split(cmd):
         words = seg.split()
         if not words:
+            continue
+        if words[0] == "popd":
+            if stack:
+                base, base_shown = stack.pop()
             continue
         if words[0] in ("cd", "pushd"):
             target = next((w for w in words[1:] if not w.startswith("-")), None)
             full = next((f for _, f in guard_secrets.candidates(target, base)), None) if target else None
             if full:
+                if words[0] == "pushd":
+                    stack.append((base, base_shown))
                 base, base_shown = os.path.realpath(full), target
                 bases.append(base)
             continue
@@ -277,7 +307,7 @@ def _bash_targets(cmd, cwd, own_root, links):
                 out.append((shown, real, writes or target, target, follow))
         link = _owner(run, links)
         if link:
-            folder = _git_scope(run, link) if _command(words) == "git" else run
+            folder = _git_scope(run, link) if _runs_git(words) else run
             out.append((run_shown, folder, False, False, follow))
         elif follow and _under(run, own_root) and not path_words:
             out.append((run_shown, run, False, False, True))
