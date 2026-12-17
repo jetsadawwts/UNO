@@ -3,10 +3,10 @@
 
 Allows a command only when it is exactly
     python3 "<this plugin>/scripts/route.py" <plain arguments>
-or the same with ledger.py or task_queue.py (v0.5.48, read-only) or team_models.py (v0.5.51, read-only) or links.py
-(v0.5.52: `plan`, `check` and `worktree <name>`; never `apply`/`remove`, never --home/--registry. `worktree` does a
+or the same with ledger.py or task_queue.py (v0.5.48, read-only) or team_models.py (v0.5.53, read-only) or links.py
+(v0.5.54: `plan`, `check` and `worktree <name>`; never `apply`/`remove`, never --home/--registry. `worktree` does a
 network `git fetch origin <default>` in the linked repo (fetch refs only, with its hooks and filters off) and checks out
-a detached read-only worktree in our own data folder) or link_task.py (v0.5.52, only `add`, exact flags, never --home;
+a detached read-only worktree in our own data folder) or link_task.py (v0.5.54, only `add`, exact flags, never --home;
 it only adds or extends a `proposed` row in the linked project's tasks.md), where <this plugin> resolves to the plugin
 this hook belongs to and
 the arguments hold no shell syntax (no ; & | ` $ < > or newlines, no quotes inside arguments).

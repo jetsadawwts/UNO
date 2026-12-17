@@ -14,7 +14,7 @@ pub enum Group {
     Waiting,
 }
 
-/// State of a task in another project (v0.5.52), read from that project's `tasks.md`.
+/// State of a task in another project (v0.5.54), read from that project's `tasks.md`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Cross {
     /// `done` or `merged`.
@@ -46,7 +46,7 @@ pub struct QueueItem {
     pub raised_by: Option<String>,
     /// What the task waits for: a local id (`T4`) or `<project> T<n>` for a cross-project dependency.
     pub waits: Vec<(String, Why)>,
-    /// `(project, T<n>)` of the task in another project this one was proposed from (v0.5.52).
+    /// `(project, T<n>)` of the task in another project this one was proposed from (v0.5.54).
     pub origin: Option<(String, String)>,
 }
 

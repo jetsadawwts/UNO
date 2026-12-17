@@ -39,7 +39,7 @@ pub struct RegistryEntry {
     pub autonomy: String,
     pub onboarding: String,
     pub notes: String,
-    /// `linked: [a, b]` (v0.5.52), written by `/core:link`; read-only here. Anything but a flow list is no links.
+    /// `linked: [a, b]` (v0.5.54), written by `/core:link`; read-only here. Anything but a flow list is no links.
     pub linked: Vec<String>,
 }
 

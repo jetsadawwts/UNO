@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for linked projects (v0.5.52): plugins/core/scripts/link_task.py (the hand-off of a proposed task).
+"""Tests for linked projects (v0.5.54): plugins/core/scripts/link_task.py (the hand-off of a proposed task).
 Run: python3 tests/test_link_task.py (exit 0 = pass). Everything runs on a temp home; the real ~/UNO is never touched.
 """
 import importlib.util

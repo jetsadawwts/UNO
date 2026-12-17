@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""PreToolUse hook (Task|Agent): enforce the owner's pinned model for a UNO member (v0.5.51).
+"""PreToolUse hook (Task|Agent): enforce the owner's pinned model for a UNO member (v0.5.53).
 
 Reads ~/UNO/data/team-models.json through scripts/team_models.py. For `subagent_type` core:<id> with
 a pinned value v: inherit -> `model` must be absent or empty (Claude Code's Agent tool takes only an

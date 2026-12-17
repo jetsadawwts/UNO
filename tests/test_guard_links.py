@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for linked projects (v0.5.52): plugins/core/hooks/guard_links.py.
+"""Tests for linked projects (v0.5.54): plugins/core/hooks/guard_links.py.
 Run: python3 tests/test_guard_links.py (exit 0 = pass). Builds two fake projects in a temp folder
 (this project `me` and the linked `web-portal`, each with `.uno` -> its data folder) and feeds hook
 events to decide() and to the real hook script. Nothing outside the temp folder is touched.
@@ -125,7 +125,7 @@ def main():
             check(f"bash write denied: {cmd}", denied(bash(cmd)), True)
         check("bash write in own repo allowed", denied(bash("echo x > a.txt")), False)
         check("bash read of linked normal file allowed", denied(bash("cat ../web-portal/README.md")), False)
-        # link_task.py add names a project, not a path: the intended hand-off passes (v0.5.52 task 3)
+        # link_task.py add names a project, not a path: the intended hand-off passes (v0.5.54 task 3)
         plugin_scripts = os.path.join(ROOT, "plugins", "core", "scripts")
         hand_off = (f'python3 "{os.path.join(plugin_scripts, "link_task.py")}" add --to web-portal --from me:T1 '
                     '--title "Update billing client" --change "field renamed" --hit src/billing.py:42')

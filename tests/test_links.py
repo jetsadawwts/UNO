@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for linked projects (v0.5.52): plugins/core/scripts/links.py.
+"""Tests for linked projects (v0.5.54): plugins/core/scripts/links.py.
 Run: python3 tests/test_links.py (exit 0 = pass). Everything runs on a temp home with two fake
 projects; the real ~/UNO is never read or written.
 """

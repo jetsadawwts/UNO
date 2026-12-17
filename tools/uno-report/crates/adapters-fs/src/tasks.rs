@@ -78,7 +78,7 @@ fn origin_of(notes: &str) -> Option<(String, String)> {
 /// Rows of Markdown tables whose header row starts with `ID` and has a `Status` column.
 /// IDs must be `T` + ASCII digits; the first row of a duplicated ID and the first column of a repeated
 /// header name win. Status is lower-cased, loses every `*` and backtick, and is cut to its first word. Since v0.5.48 the optional `Priority`
-/// column (P1–P3, any case, same stripping) and `depends_on` column (every `T<digits>`) are read too. Since v0.5.52 a `<project>:T<digits>` token in `depends_on` is a cross-project dependency (`cross_deps`) and never a local id.
+/// column (P1–P3, any case, same stripping) and `depends_on` column (every `T<digits>`) are read too. Since v0.5.54 a `<project>:T<digits>` token in `depends_on` is a cross-project dependency (`cross_deps`) and never a local id.
 pub fn parse_tasks(text: &str) -> Vec<Task> {
     let mut tasks: Vec<Task> = Vec::new();
     let (mut id_col, mut task_col, mut status_col) = (None, None, None);

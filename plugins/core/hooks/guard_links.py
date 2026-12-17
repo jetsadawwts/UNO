@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""PreToolUse hook: a linked project's repo is read-only here and keeps its own rules (v0.5.52).
+"""PreToolUse hook: a linked project's repo is read-only here and keeps its own rules (v0.5.54).
 
 Reads only this project's cache `.uno/links.json` (written by /core:link through scripts/links.py). No
 links.json = no checks: main() stats that one file before importing anything. A links.json with no links

@@ -10,7 +10,7 @@ Rules (the Rust dashboard follows the same ones; both pass tests/fixtures/task_q
   directly or through others. `raised_by` names the waiting task that raised it.
 - Groups, in order: ready (ready, nothing to wait for) · proposed (needs the owner) ·
   waiting (a dependency is open, dropped, missing, or leads back to the task: cycle).
-- Cross-project dependency (v0.5.52): `<project>:T<n>` in depends_on waits on that task in
+- Cross-project dependency (v0.5.54): `<project>:T<n>` in depends_on waits on that task in
   `<data-root>/<project>/tasks.md` (default `~/UNO/data`). done/merged = finished; any other status = open;
   unknown project or task, or an unreadable file = missing. It shows as `waits for <project> T<n>`.
 - Within a group: effective priority, own priority, task number.

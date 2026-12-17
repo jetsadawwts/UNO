@@ -75,7 +75,7 @@ details.more{margin-top:0}details.more summary{cursor:pointer;font-size:13px;col
 .feed li{display:flex;gap:12px;padding:7px 14px;border-bottom:1px solid var(--line);font-size:14px}.feed li:last-child{border-bottom:0}
 .feed .ago{color:var(--muted);width:110px;flex:none}.feed .fp{color:var(--c1);width:170px;flex:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .iconbtn{background:none;border:0;color:var(--fg);cursor:pointer;padding:4px;border-radius:8px}
-/* settings tab (v0.5.50) */
+/* settings tab (v0.5.52) */
 .shead h1{margin:0;font-size:28px;font-weight:600}.shead p{margin:4px 0 16px;font-size:14px}
 .slock{display:flex;flex-wrap:wrap;align-items:center;gap:12px 16px;padding:14px 18px;margin-bottom:20px}.slock-t{flex:1 1 320px;min-width:0;display:flex;align-items:center;gap:8px;font-size:14px}.slock-t .ic{color:var(--muted)}
 .slock [data-for]{display:none}.slock[data-state=locked] span[data-for=locked],.slock[data-state=unlocked] span[data-for=unlocked],.slock[data-state=readonly] span[data-for=readonly]{display:inline}
@@ -450,7 +450,7 @@ read();setInterval(read,1000);requestAnimationFrame(step)})();
 "#;
 
 
-/// The Settings tab's editing half (v0.5.50): menu, project chips, then, on a live page with a
+/// The Settings tab's editing half (v0.5.52): menu, project chips, then, on a live page with a
 /// token, unlock, change tracking, review and save over `/api`.
 pub(crate) const SETTINGS_JS: &str = r#"
 (function(){var root=document.getElementById('settings');if(!root)return;

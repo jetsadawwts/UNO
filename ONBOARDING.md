@@ -121,7 +121,7 @@ Project files (`.uno/`) are not touched by a rollback.
 
 **Third-party plugins (Superpowers, frontend-design):** check in `/plugin` whether their marketplace auto-updates; turn it off if you want to update only on purpose. To roll one back, uninstall and reinstall the version you noted, if its marketplace offers it.
 
-## Linking projects (v0.5.52)
+## Linking projects (v0.5.54)
 
 Two onboarded projects in separate repos can be linked, for example a portal and the API it calls.
 
@@ -141,7 +141,7 @@ How to read a linked repo: Read for single files, Grep/Glob on narrow subfolders
 - The onboard ignore check (v0.5.46) reports; it does not block commits and does not scan file contents for secrets. Use a secret scanner for that.
 - `guard_git` reads simple command shapes. Aliases, scripts or `sh -c "..."` can get around it; branch protection on the remote is the real control.
 - `ui-designer` preloads Anthropic's `frontend-design` skill via `skills:` and reports `loaded` / `not loaded`. Plugin agents preloading skills has had bugs in some Claude Code versions; check the report line. The skill is used only if it is installed (`/plugin install frontend-design@claude-plugins-official`). Enable it per project.
-- `guard_links` (v0.5.52) cannot see a path a program builds at run time, or scripts that read beyond their arguments; a path in a shell variable, `$(...)`, `eval` or a `bash -c` string is seen only where it is spelled out. Wrappers (`timeout`, `nice`, `env`, `sudo`, …) are not unwrapped, so they are denied next to a linked path. It is a second layer next to the deny rules `/core:link` writes.
+- `guard_links` (v0.5.54) cannot see a path a program builds at run time, or scripts that read beyond their arguments; a path in a shell variable, `$(...)`, `eval` or a `bash -c` string is seen only where it is spelled out. Wrappers (`timeout`, `nice`, `env`, `sudo`, …) are not unwrapped, so they are denied next to a linked path. It is a second layer next to the deny rules `/core:link` writes.
 - Superpowers is a third-party project; its skill names may change. `/core:work` falls back to the built-in loop if a skill is missing.
 
 ## One installed UNO for daily use

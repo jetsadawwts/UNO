@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read the owner's per-member model pins from ~/UNO/data/team-models.json (v0.5.51).
+"""Read the owner's per-member model pins from ~/UNO/data/team-models.json (v0.5.53).
 
   team_models.py <agent id>     prints the pinned value (inherit|opus|sonnet|haiku) or `auto`
 

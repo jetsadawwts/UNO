@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Hand a follow-up task to a linked project (v0.5.52).
+"""Hand a follow-up task to a linked project (v0.5.54).
 
   link_task.py add --to <project> --from <project>:T<n> --title "..." [--breaking]
                    [--change "..."]... [--hit file:line]... [--home DIR]

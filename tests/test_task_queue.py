@@ -27,7 +27,7 @@ def main():
         for n, case in enumerate(json.load(open(CASES, encoding="utf-8"))):
             path = os.path.join(tmp, "tasks.md")
             open(path, "w", encoding="utf-8").write(case["tasks_md"])
-            root = os.path.join(tmp, f"data{n}")  # other projects' tasks.md for the cross deps (v0.5.52)
+            root = os.path.join(tmp, f"data{n}")  # other projects' tasks.md for the cross deps (v0.5.54)
             os.makedirs(root)
             for key, state in case.get("cross_status", {}).items():
                 proj, tid = key.split(":")

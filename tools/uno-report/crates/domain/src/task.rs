@@ -8,10 +8,10 @@ pub struct Task {
     pub priority: String,
     /// Every `T<digits>` in the `depends_on` column, first occurrence only (v0.5.48).
     pub depends_on: Vec<String>,
-    /// `<project>:T<n>` tokens of the `depends_on` column as (project, `T<n>`), first occurrence only (v0.5.52).
+    /// `<project>:T<n>` tokens of the `depends_on` column as (project, `T<n>`), first occurrence only (v0.5.54).
     /// They are never in `depends_on`.
     pub cross_deps: Vec<(String, String)>,
-    /// The task came from another project: its Notes cell starts with `from <project> T<n>` (v0.5.52).
+    /// The task came from another project: its Notes cell starts with `from <project> T<n>` (v0.5.54).
     pub origin: Option<(String, String)>,
 }
 

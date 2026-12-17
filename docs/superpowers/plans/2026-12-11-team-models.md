@@ -1,14 +1,14 @@
-# Team models (v0.5.51) Implementation Plan
+# Team models (v0.5.53) Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** The owner pins a model per UNO member from the Settings page; Uno passes it, a hook enforces it, the dashboard compares against it.
 
-**Architecture:** `~/UNO/data/team-models.json` becomes a fifth settings file in the v0.5.50 write path (domain editor + rules → `apply_changes` → `FsSettings`), shown as an editable table in the Team AI section. The plugin gets one shared reader (`scripts/team_models.py`), a PreToolUse hook (`guard_model.py`) and `expected_model` precedence in `trace_tokens.py`.
+**Architecture:** `~/UNO/data/team-models.json` becomes a fifth settings file in the v0.5.52 write path (domain editor + rules → `apply_changes` → `FsSettings`), shown as an editable table in the Team AI section. The plugin gets one shared reader (`scripts/team_models.py`), a PreToolUse hook (`guard_model.py`) and `expected_model` precedence in `trace_tokens.py`.
 
 **Tech Stack:** Rust workspace `tools/uno-report`; Python 3 hooks/scripts in `plugins/core`.
 
-**Spec:** `docs/superpowers/specs/2026-12-11-team-models-design.md` (and v0.5.50's `2026-12-10-settings-page-design.md` for the write path rules)
+**Spec:** `docs/superpowers/specs/2026-12-11-team-models-design.md` (and v0.5.52's `2026-12-10-settings-page-design.md` for the write path rules)
 
 ## Global Constraints
 
@@ -16,11 +16,11 @@
 - Agent ids (exactly 12): architect, codebase-explorer, data-engineer, developer, devops-engineer, doc-writer, incident-scribe, intake-triager, release-manager, security-reviewer, test-writer, ui-designer.
 - Values: `inherit|opus|sonnet|haiku`; the UI value `auto` means "remove the member from the file".
 - Unreadable / unparseable / wrong-shape file ⇒ everyone is auto (never blocks work), and the dashboard shows a warning.
-- Writes go through the v0.5.50 path unchanged: unlock + Origin + token + cookie, all-or-nothing, rev = sha256 of bytes, atomic O_NOFOLLOW writer, `.bak`, history line, default folders only.
+- Writes go through the v0.5.52 path unchanged: unlock + Origin + token + cookie, all-or-nothing, rev = sha256 of bytes, atomic O_NOFOLLOW writer, `.bak`, history line, default folders only.
 - Hook rule: for `subagent_type` `core:<id>` with a pinned value v: v=`inherit` ⇒ allowed only when `model` is absent or `inherit`; v∈opus/sonnet/haiku ⇒ allowed only when `model` == v. Otherwise deny (exit 2) with an English + Thai reason naming the member (Greek name from agent.rs), the pinned value and the exact fix "call again with model: <v>" (or "without model" for inherit). Non-`core:` or unpinned ⇒ allow. Any error ⇒ allow (exit 0).
 - The plugin locates the file via `pwd.getpwuid(os.getuid()).pw_dir`, never `$HOME`; functions take an explicit path so tests never touch the real home.
 - `expected_model`: pinned value first (`inherit` ⇒ "" = Uno's model; alias ⇒ through `ANTHROPIC_DEFAULT_<ALIAS>_MODEL` when set), else today's rule.
-- Version 0.5.51 in plugin.json, workspace Cargo.toml, Cargo.lock.
+- Version 0.5.53 in plugin.json, workspace Cargo.toml, Cargo.lock.
 
 ## Review Focus
 
@@ -62,7 +62,7 @@
 
 **Interfaces — Consumes:** Tasks 1–2. **Produces:**
 - `POST /api/settings` accepts `file: "team"`; GET `/api/settings` includes `snapshot.team` and `snapshot.team_error`.
-- Team table: columns สมาชิก · หน้าที่ · การตั้ง (select `data-file="team" data-field="<id>"`, options อัตโนมัติ/ตามตัวหลัก/Opus/Sonnet/Haiku, disabled until unlocked) · ใช้จริง 7 วัน (existing data). Remove the "แก้ได้ใน v0.5.51" note. Confirm-dialog effect line: "มีผลกับการเรียกครั้งถัดไป (session ที่เปิดอยู่ใช้ได้ทันที)" / EN equivalent.
+- Team table: columns สมาชิก · หน้าที่ · การตั้ง (select `data-file="team" data-field="<id>"`, options อัตโนมัติ/ตามตัวหลัก/Opus/Sonnet/Haiku, disabled until unlocked) · ใช้จริง 7 วัน (existing data). Remove the "แก้ได้ใน v0.5.53" note. Confirm-dialog effect line: "มีผลกับการเรียกครั้งถัดไป (session ที่เปิดอยู่ใช้ได้ทันที)" / EN equivalent.
 - `team_error` ⇒ a Settings-page warning and one dashboard "ต้องจัดการ" item (kind Model, project "UNO", text "team-models.json อ่านไม่ได้ ทุกคนใช้แบบอัตโนมัติ" / EN).
 
 - [ ] Step 1: failing tests: `team_change_saves_over_api` (server), `team_table_has_a_select_per_member_disabled_when_locked`, `team_error_shows_a_warning` (web).
@@ -88,6 +88,6 @@
 
 **Files:** `CHANGELOG.md`, `tools/uno-report/ARCHITECTURE.md`, versions (plugin.json, Cargo.toml, Cargo.lock), manual working copies `/home/claude/manual/manual.md` and `manual.th.md`.
 
-- [ ] Step 1: CHANGELOG v0.5.51 (what, the 5 values, hook behaviour, live effect, the Mu qwen pin note, same-user limit), ARCHITECTURE (fifth file, plugin reader/hook), manual Team AI subsection in both languages + guard table row for guard_model.
-- [ ] Step 2: bump to 0.5.51; full suites (`cargo test -q --workspace --no-fail-fast`, clippy, Python scripts) with real counts.
-- [ ] Step 3: commit `chore(release): v0.5.51 team models`.
+- [ ] Step 1: CHANGELOG v0.5.53 (what, the 5 values, hook behaviour, live effect, the Mu qwen pin note, same-user limit), ARCHITECTURE (fifth file, plugin reader/hook), manual Team AI subsection in both languages + guard table row for guard_model.
+- [ ] Step 2: bump to 0.5.53; full suites (`cargo test -q --workspace --no-fail-fast`, clippy, Python scripts) with real counts.
+- [ ] Step 3: commit `chore(release): v0.5.53 team models`.

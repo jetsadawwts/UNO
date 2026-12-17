@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for team-models pins (v0.5.51): scripts/team_models.py, hooks/guard_model.py and
+"""Tests for team-models pins (v0.5.53): scripts/team_models.py, hooks/guard_model.py and
 trace_tokens.expected_model. Run: python3 tests/test_team_models.py (exit 0 = pass).
 Everything runs on a temp folder or a faked default_path; the real ~/UNO is never read (the real home
 is found through the passwd entry, and the CLI test replaces default_path).

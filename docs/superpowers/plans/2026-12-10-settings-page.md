@@ -1,4 +1,4 @@
-# Settings page (v0.5.50) Implementation Plan
+# Settings page (v0.5.52) Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Version 0.5.50 in `plugins/core/.claude-plugin/plugin.json`, `tools/uno-report/Cargo.toml` (workspace) and `Cargo.lock`.
+- Version 0.5.52 in `plugins/core/.claude-plugin/plugin.json`, `tools/uno-report/Cargo.toml` (workspace) and `Cargo.lock`.
 - Writable files only: `<uno>/registry/projects.yaml`, `<data>/<name>/project-profile.md` (`## Preview` lines), `<data>/<name>/zones`, `<data>/team-models.json` (read-only in this release: never written), `<data>/settings.json`. `<uno>` = `--uno DIR`, default `~/UNO/uno`; `<data>` = `--data`, default `~/UNO/data`.
 - Every POST: Origin `http://localhost:<port>` or `http://127.0.0.1:<port>`, header `X-UNO-Token` = the per-run page token, `Content-Type: application/json`, body ≤ 64 KB. `POST /api/settings` also needs a live `uno_s` cookie. Failures → 403, nothing written.
 - TOTP: SHA1, 6 digits, 30 s, accept current and previous step, a code is never accepted twice; 5 failures in a row → 5 min pause for everyone; 10 recovery codes, stored as sha256 hex, removed when used.
@@ -148,7 +148,7 @@
 
 **Interfaces:**
 - Consumes: `domain::Snapshot`, `PageMode`.
-- Produces: `pub fn settings_view(s: Option<&domain::Snapshot>, mode: &PageMode, token: Option<&str>) -> String` — layout exactly as the canvas (artboards 1–7): lock bar, section menu (`data-sec` display|project|team|security), display rows (same `localStorage` keys as today: `uno-lang`, `uno-theme`, `uno-day`, `uno-night`, `uno-reload`, `uno-window`, `uno-start`, `uno-live`, `uno-srv`), project chips + three cards with the source file shown, team table (read-only in this release, note "แก้ได้ใน v0.5.51"), security card (paired?, recovery codes left, auto-lock), history (last 20). Every editable control has `data-file`, `data-project`, `data-field`; all `disabled` until unlocked. File mode: same view, read-only, line "แก้ได้เมื่อเปิดผ่าน uno-report --serve". The token goes in `<meta name="uno-token">` only in Live mode.
+- Produces: `pub fn settings_view(s: Option<&domain::Snapshot>, mode: &PageMode, token: Option<&str>) -> String` — layout exactly as the canvas (artboards 1–7): lock bar, section menu (`data-sec` display|project|team|security), display rows (same `localStorage` keys as today: `uno-lang`, `uno-theme`, `uno-day`, `uno-night`, `uno-reload`, `uno-window`, `uno-start`, `uno-live`, `uno-srv`), project chips + three cards with the source file shown, team table (read-only in this release, note "แก้ได้ใน v0.5.53"), security card (paired?, recovery codes left, auto-lock), history (last 20). Every editable control has `data-file`, `data-project`, `data-field`; all `disabled` until unlocked. File mode: same view, read-only, line "แก้ได้เมื่อเปิดผ่าน uno-report --serve". The token goes in `<meta name="uno-token">` only in Live mode.
 - JS: `unlock()` (dialog with one numeric input, `autocomplete="one-time-code"`), `lockNow()`, dirty tracking (orange outline, bottom bar "เปลี่ยน N ค่า…"), `review()` builds the confirm dialog from the dirty fields (old → new, file, effect text per field), `save()` POSTs `{changes, revs}` with `X-UNO-Token`, shows 422 errors under fields, on 409 reloads values and says why; timer text from `remaining`; type-to-confirm input for Data→fake and forbidden removals.
 
 - [ ] **Step 1: Failing tests** in `tests/web.rs`: `settings_tab_replaces_the_gear_dialog` (no `id="settings"` dialog, nav has `data-v="settings"`), `file_mode_settings_are_read_only_and_say_how_to_edit`, `every_editable_control_names_its_file_and_field`, `live_mode_page_carries_a_token_meta_and_file_mode_does_not`, `display_keys_are_the_old_local_storage_keys`, `team_table_lists_twelve_members_read_only`.
@@ -162,5 +162,5 @@
 
 - [ ] **Step 1: Failing test** `test_guard_secrets_blocks_uno_auth_folder`: Read/Bash on `~/UNO/data/.auth/totp` and `$HOME/UNO/data/.auth/recovery` → deny, from any project root.
 - [ ] **Step 2–4:** fail → add an absolute deny for `<home>/UNO/data/.auth/**` → `python3 -m pytest -q tests/test_hooks.py` PASS.
-- [ ] **Step 5:** ARCHITECTURE (new ports, write path, auth), CHANGELOG v0.5.50 (what, how to set up: `uno-report --setup-auth`, Keychain prompt after each `cargo install`), versions 0.5.50; full suites: `cargo test -q --workspace --no-fail-fast`, `python3 -m pytest -q`, `cargo clippy -q --workspace --all-targets`.
-- [ ] **Step 6:** commit `chore(release): v0.5.50 settings page`.
+- [ ] **Step 5:** ARCHITECTURE (new ports, write path, auth), CHANGELOG v0.5.52 (what, how to set up: `uno-report --setup-auth`, Keychain prompt after each `cargo install`), versions 0.5.52; full suites: `cargo test -q --workspace --no-fail-fast`, `python3 -m pytest -q`, `cargo clippy -q --workspace --all-targets`.
+- [ ] **Step 6:** commit `chore(release): v0.5.52 settings page`.

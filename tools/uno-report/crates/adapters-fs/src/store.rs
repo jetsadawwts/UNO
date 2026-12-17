@@ -10,7 +10,7 @@ use crate::{parse_audit, parse_tasks};
 /// `~/UNO/data`: one folder per project.
 pub struct FsStore {
     pub root: PathBuf,
-    /// `<uno>/registry/projects.yaml`, for each project's `linked:` (v0.5.52). None or unreadable = no links.
+    /// `<uno>/registry/projects.yaml`, for each project's `linked:` (v0.5.54). None or unreadable = no links.
     pub registry: Option<PathBuf>,
 }
 
@@ -79,7 +79,7 @@ impl ProjectStore for FsStore {
     }
 }
 
-/// Fill `cross` of every project from the other projects' `tasks.md` (v0.5.52): `done`/`merged` is done, any other status
+/// Fill `cross` of every project from the other projects' `tasks.md` (v0.5.54): `done`/`merged` is done, any other status
 /// is open, a project or task that is not here is left out (the queue reads that as missing).
 fn resolve_cross(files: &mut [ProjectFiles]) {
     let status: BTreeMap<(String, String), Cross> = files.iter()
@@ -94,7 +94,7 @@ fn resolve_cross(files: &mut [ProjectFiles]) {
     }
 }
 
-/// Fill `linked` from the registry (v0.5.52). A missing or unreadable registry is no links.
+/// Fill `linked` from the registry (v0.5.54). A missing or unreadable registry is no links.
 fn resolve_links(files: &mut [ProjectFiles], registry: Option<&Path>) {
     let Some(text) = registry.and_then(|r| fs::read_to_string(r).ok()) else { return };
     for e in domain::read_registry(&text) {

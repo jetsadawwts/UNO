@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Linked projects (v0.5.52): record a two-way link between two onboarded UNO projects.
+"""Linked projects (v0.5.54): record a two-way link between two onboarded UNO projects.
 
   links.py plan   <a> <b> [--remove] [--home DIR] [--registry FILE]   print every change, write nothing
   links.py apply  <a> <b> [--home DIR] [--registry FILE]   write the link (idempotent; repairs a one-sided link)

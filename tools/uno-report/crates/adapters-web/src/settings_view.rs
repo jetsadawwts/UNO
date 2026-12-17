@@ -1,4 +1,4 @@
-//! The Settings tab (v0.5.50): the owner's page for display choices (kept in this browser) and
+//! The Settings tab (v0.5.52): the owner's page for display choices (kept in this browser) and
 //! for the files UNO reads (registry, project profile, zones). The server renders the layout and
 //! the current values; `SETTINGS_JS` unlocks, tracks changes and saves over `/api`.
 //! Every control that edits a file carries `data-file`, `data-project` and `data-field`, and is

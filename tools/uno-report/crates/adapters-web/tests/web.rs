@@ -251,7 +251,7 @@ fn team_table_has_a_select_per_member_disabled_when_locked() {
         assert!(alpha.contains(&format!("<option value=\"{v}\"")), "{v}");
     }
     assert!(alpha.contains("อัตโนมัติ") && alpha.contains("ตามตัวหลัก"));
-    assert!(!page.contains("แก้ได้ใน v0.5.51") && !page.contains("Editable in v0.5.51"), "the read-only note is gone");
+    assert!(!page.contains("แก้ได้ใน v0.5.53") && !page.contains("Editable in v0.5.53"), "the read-only note is gone");
     assert!(!team.contains("team-models.json อ่านไม่ได้"), "no warning when the file is fine");
     // a file page edits nothing: still disabled, same controls
     let file = settings_page(&PageMode::File { watch: None }, None, Some(&sn));
@@ -300,7 +300,7 @@ fn newer_team_file_shows_a_warning_and_locks_the_selects() {
     assert!(page.contains("hasAttribute('data-locked')"), "page script keeps locked selects disabled");
 }
 
-// ---- Linked projects (v0.5.52, Task 5)
+// ---- Linked projects (v0.5.54, Task 5)
 
 struct LinkStore;
 impl ProjectStore for LinkStore {

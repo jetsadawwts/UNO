@@ -1,4 +1,4 @@
-# Linked projects (v0.5.52) Implementation Plan
+# Linked projects (v0.5.54) Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -8,7 +8,7 @@
 
 **Tech Stack:** Python 3 (plugin hooks/scripts, stdlib only); Rust workspace `tools/uno-report`.
 
-**Spec:** `docs/superpowers/specs/2026-12-16-linked-projects-design.md` (approved 2026-12-16). Builds on v0.5.51 (`docs/superpowers/plans/2026-12-11-team-models.md`) — start from a branch that contains v0.5.51.
+**Spec:** `docs/superpowers/specs/2026-12-16-linked-projects-design.md` (approved 2026-12-16). Builds on v0.5.53 (`docs/superpowers/plans/2026-12-11-team-models.md`) — start from a branch that contains v0.5.53.
 
 ## Global Constraints
 
@@ -25,7 +25,7 @@
 - `link_task.py` row: status `proposed`, priority `P2` (or `P1` with `--breaking`), `depends_on` `<from-project>:T<n>`, Notes start with `from <from-project> T<n>` and list the changes and `file:line` hits; written only through `tasks.md`'s table, next free `T<n>`.
 - Read-only worktree path: `<data>/linked-worktrees/<other>`, detached at `origin/<default>` after `git fetch origin <default>`; offline → local `<default>` with the note `not fetched (offline)`. The plan records `<other>: origin/<default> @ <sha7>`.
 - Unlinked projects: no behaviour change, no new prompts, all existing tests pass unchanged.
-- Version 0.5.52 in plugin.json, workspace Cargo.toml, Cargo.lock.
+- Version 0.5.54 in plugin.json, workspace Cargo.toml, Cargo.lock.
 
 ## Review Focus
 
@@ -107,13 +107,13 @@
 
 - [ ] Step 1: failing tests `card_lists_linked_projects`, `task_from_other_project_shows_origin`, `waiting_on_other_project_is_named`, `settings_shows_links_read_only`, `linked_field_cannot_be_saved`.
 - [ ] Steps 2–4: fail → implement → `cargo test -q --workspace` green, clippy clean, golden regenerated and inspected.
-- [ ] Step 5: browser check in the cloud sandbox only (same `/root/UNO` setup as v0.5.51 Task 3, two linked fixture projects): card line, origin badge, waiting text, settings read-only line; light/dark/390 screenshots; no JS errors; remove `/root/UNO` afterwards.
+- [ ] Step 5: browser check in the cloud sandbox only (same `/root/UNO` setup as v0.5.53 Task 3, two linked fixture projects): card line, origin badge, waiting text, settings read-only line; light/dark/390 screenshots; no JS errors; remove `/root/UNO` afterwards.
 - [ ] Step 6: commit `feat(links): show links, origins and cross-project waits`.
 
 ### Task 6: Docs and release
 
 **Files:** `CHANGELOG.md`, `tools/uno-report/ARCHITECTURE.md`, `ONBOARDING.md` (linking section), versions (plugin.json, Cargo.toml, Cargo.lock), manual working copies `/home/claude/manual/manual.md` and `manual.th.md`.
 
-- [ ] Step 1: CHANGELOG v0.5.52 (what links do and do not do, `/core:link`, read-only rule and zones, impact check, `link_task`, `<project>:T<n>`, new sessions needed after linking), ARCHITECTURE (links.py, guard_links, cross deps in both queues), manual sections in both languages + guard table row for guard_links.
-- [ ] Step 2: bump to 0.5.52; full suites (`cargo test -q --workspace --no-fail-fast`, clippy, every Python test script) with real counts.
-- [ ] Step 3: commit `chore(release): v0.5.52 linked projects`.
+- [ ] Step 1: CHANGELOG v0.5.54 (what links do and do not do, `/core:link`, read-only rule and zones, impact check, `link_task`, `<project>:T<n>`, new sessions needed after linking), ARCHITECTURE (links.py, guard_links, cross deps in both queues), manual sections in both languages + guard table row for guard_links.
+- [ ] Step 2: bump to 0.5.54; full suites (`cargo test -q --workspace --no-fail-fast`, clippy, every Python test script) with real counts.
+- [ ] Step 3: commit `chore(release): v0.5.54 linked projects`.
