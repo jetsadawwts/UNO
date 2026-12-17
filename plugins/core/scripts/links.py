@@ -16,7 +16,7 @@ A link lives in four places, all kept in step by `apply`/`remove`:
      one-line edit, comments and every other line kept byte for byte (same rule as the Rust editor
      in tools/uno-report/crates/domain/src/settings.rs);
   2. `<root>/.claude/settings.local.json` of both projects: the other root in
-     `permissions.additionalDirectories` and four write denies for it in `permissions.deny`;
+     `permissions.additionalDirectories` and one write deny for it (Edit, which covers every editing tool) in `permissions.deny`;
   3. the cache `<data>/links.json` of both projects, the only thing hooks read;
   4. (made later by /core:work) the read-only worktree `<data>/linked-worktrees/<other>`.
 
@@ -36,7 +36,9 @@ import tempfile
 # One project-name rule everywhere (case-sensitive: BR-API and br-api are two names; no dots, no slashes)
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}\Z")
 TIERS = ("open", "internal", "sensitive")
-WRITE_TOOLS = ("Edit", "Write", "MultiEdit", "NotebookEdit")
+# In Claude Code one Edit(path) rule covers every file-editing tool; Write / MultiEdit / NotebookEdit
+# rules are dead (Claude Code warns about them). Older versions of this script wrote all four.
+LEGACY_TOOLS = ("Write", "MultiEdit", "NotebookEdit")
 CACHE_NAME = "links.json"
 
 
@@ -219,7 +221,12 @@ def _onboarding(registry_text, name):
 
 def _denies(other_root):
     # Claude Code's absolute-path form is a double slash; the root already starts with one slash
-    return [f"{tool}(/{other_root}/**)" for tool in WRITE_TOOLS]
+    return [f"Edit(/{other_root}/**)"]
+
+
+def _legacy_denies(other_root):
+    """The three dead rules older versions wrote for this root."""
+    return [f"{tool}(/{other_root}/**)" for tool in LEGACY_TOOLS]
 
 
 def _load_settings(text):
@@ -236,7 +243,8 @@ def _dump_settings(data):
 
 
 def merge_settings(text_or_empty, other_root):
-    """Add the other root to additionalDirectories and the four write denies to deny.
+    """Add the other root to additionalDirectories and the one Edit deny to deny;
+    the three legacy deny rules for that root are dropped.
     Existing keys and order are kept; nothing is added twice. Raises ValueError on bad JSON."""
     try:
         data = _load_settings(text_or_empty)
@@ -249,19 +257,23 @@ def merge_settings(text_or_empty, other_root):
         cur = perms.setdefault(key, [])
         if not isinstance(cur, list):
             raise ValueError(f"settings.local.json: permissions.{key} is not a list")
+        if key == "deny":
+            legacy = _legacy_denies(other_root)
+            cur[:] = [x for x in cur if x not in legacy]
         cur.extend(w for w in wanted if w not in cur)
     return _dump_settings(data)
 
 
 def strip_settings(text, other_root):
-    """Remove exactly the strings merge_settings adds, nothing else."""
+    """Remove exactly the strings merge_settings adds (and the legacy ones it drops), nothing else."""
     try:
         data = _load_settings(text)
     except json.JSONDecodeError as e:
         raise ValueError(f"settings.local.json is not valid JSON: {e}")
     perms = data.get("permissions")
     if isinstance(perms, dict):
-        for key, drop in (("additionalDirectories", [other_root]), ("deny", _denies(other_root))):
+        for key, drop in (("additionalDirectories", [other_root]),
+                          ("deny", _denies(other_root) + _legacy_denies(other_root))):
             if isinstance(perms.get(key), list):
                 perms[key] = [x for x in perms[key] if x not in drop]
     return _dump_settings(data)
@@ -375,7 +387,7 @@ def _changes(registry_text, a, b, home, add):
         new = merge_settings(old, other_root) if add else (strip_settings(old, other_root) if old.strip() else old)
         if new != old:
             files.append((path, new))
-            notes.append(f"settings: {path}: {'add' if add else 'remove'} {other_root} and 4 write denies")
+            notes.append(f"settings: {path}: {'add' if add else 'remove'} {other_root} and 1 write deny (Edit, which covers every editing tool)")
         else:
             notes.append(f"settings: {path}: no change")
         entries = _cache_entries(text, me, home)

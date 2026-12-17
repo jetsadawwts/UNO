@@ -289,8 +289,15 @@ def main():
         m = L.merge_settings(base, "/o")
         j = json.loads(m)
         check("merge keeps keys and order", list(j), ["model", "permissions", "env"])
-        check("merge adds dir and 4 denies", (j["permissions"]["additionalDirectories"], j["permissions"]["deny"]),
-              (["/d", "/o"], ["Read(./.env)", "Edit(//o/**)", "Write(//o/**)", "MultiEdit(//o/**)", "NotebookEdit(//o/**)"]))
+        check("merge adds dir and 1 Edit deny", (j["permissions"]["additionalDirectories"], j["permissions"]["deny"]),
+              (["/d", "/o"], ["Read(./.env)", "Edit(//o/**)"]))
+        legacy = json.dumps({"permissions": {"deny": ["Read(./.env)", "Edit(//o/**)", "Write(//o/**)", "MultiEdit(//o/**)",
+                                                      "NotebookEdit(//o/**)", "Write(//p/**)", "Edit(//p/**)"],
+                                              "additionalDirectories": ["/o"]}})
+        check("merge drops legacy 3, keeps others", json.loads(L.merge_settings(legacy, "/o"))["permissions"]["deny"],
+              ["Read(./.env)", "Edit(//o/**)", "Write(//p/**)", "Edit(//p/**)"])
+        check("strip drops Edit and legacy 3 for that root only", json.loads(L.strip_settings(legacy, "/o"))["permissions"],
+              {"deny": ["Read(./.env)", "Write(//p/**)", "Edit(//p/**)"], "additionalDirectories": []})
         check("merge format", m.endswith("}\n") and '\n  "model": "x"' in m, True)
         check("merge twice is the same", L.merge_settings(m, "/o"), m)
         check("merge from empty", json.loads(L.merge_settings("", "/o"))["permissions"]["additionalDirectories"], ["/o"])
@@ -316,6 +323,7 @@ def main():
         rc, out, err = cli(home, reg, "plan", "web-portal", "his-api")
         check("plan_writes_nothing: rc", rc, 0)
         check("plan_writes_nothing: files", snapshot(home) == before, True)
+        check("plan says 1 write deny", ("1 write deny (Edit, which covers every editing tool)" in out, "4 write denies" in out), (True, False))
         check("plan lists registry, settings, cache", all(w in out for w in ("registry: web-portal", "registry: his-api", "settings:", "cache:")), True)
 
         # link_writes_both_entries_settings_and_caches
@@ -332,7 +340,7 @@ def main():
         check("comment kept in registry", "linked: [auth-service, web-portal] # keep me" in read(reg), True)
         s = json.loads(read(settings_path(home, "UNO/projects/web-portal")))
         check("web-portal settings", (s["permissions"]["additionalDirectories"], s["permissions"]["deny"], s["env"]),
-              ([his_root], ["Bash(rm -rf:*)"] + [f"{t}(/{his_root}/**)" for t in ("Edit", "Write", "MultiEdit", "NotebookEdit")], {"K": "v"}))
+              ([his_root], ["Bash(rm -rf:*)"] + [f"Edit(/{his_root}/**)"], {"K": "v"}))
         s2 = json.loads(read(settings_path(home, "code/his-api")))
         check("his-api settings created", s2["permissions"]["additionalDirectories"], [wp_root])
         c = json.loads(read(os.path.join(home, "UNO", "data", "web-portal", "links.json")))
@@ -347,6 +355,24 @@ def main():
         rc, _, _ = cli(home, reg, "apply", "his-api", "web-portal")
         check("link_is_idempotent: rc", rc, 0)
         check("link_is_idempotent: nothing changed", snapshot(home) == snap, True)
+
+        # apply on an already-linked pair cleans legacy rules left by the old code
+        sp = settings_path(home, "UNO/projects/web-portal")
+        with open(sp) as fh:
+            cur = json.load(fh)
+        cur["permissions"]["deny"] += [f"{t}(/{his_root}/**)" for t in ("Write", "MultiEdit", "NotebookEdit")] + [f"Write(/{wp_root}/**)"]
+        with open(sp, "w") as fh:
+            fh.write(json.dumps(cur, indent=2) + "\n")
+        rc, _, _ = cli(home, reg, "apply", "web-portal", "his-api")
+        s = json.loads(read(sp))
+        check("apply cleans legacy denies", (rc, s["permissions"]["deny"]),
+              (0, ["Bash(rm -rf:*)", f"Edit(/{his_root}/**)", f"Write(/{wp_root}/**)"]))
+        rc, _, _ = cli(home, reg, "apply", "web-portal", "his-api")
+        check("apply cleaned twice is stable", json.loads(read(sp))["permissions"]["deny"], s["permissions"]["deny"])
+        cur = json.loads(read(sp))
+        cur["permissions"]["deny"].remove(f"Write(/{wp_root}/**)")
+        with open(sp, "w") as fh:
+            fh.write(json.dumps(cur, indent=2) + "\n")
 
         # remove_keeps_owner_rules
         with open(settings_path(home, "UNO/projects/web-portal")) as fh:
