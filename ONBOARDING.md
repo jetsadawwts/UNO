@@ -121,6 +121,18 @@ Project files (`.uno/`) are not touched by a rollback.
 
 **Third-party plugins (Superpowers, frontend-design):** check in `/plugin` whether their marketplace auto-updates; turn it off if you want to update only on purpose. To roll one back, uninstall and reinstall the version you noted, if its marketplace offers it.
 
+## Linking projects (v0.5.52)
+
+Two onboarded projects in separate repos can be linked, for example a portal and the API it calls.
+
+1. Onboard both (`/core:onboard`). At the end of discovery it asks whether the project works with another one.
+2. In Claude Code run `/core:link <a> <b>`. It shows the plan (the `linked:` lines in the registry, `.claude/settings.local.json` in both projects, the `.uno/links.json` caches) and waits for your yes; then `links.py apply` shows Claude Code's permission prompt, which is the real approval.
+3. **Open new sessions in both projects.** Settings are read when a session starts.
+
+What it gives: each session can read the other repo, within that repo's own zones (its `[forbidden]` files, its `[review]` files when it is `sensitive`, and secrets stay closed; of its data folder only `tasks.md` and `project-profile.md`). Neither side can write to the other. `/core:work` checks cross-project impact before planning and can hand a follow-up to the other side as a `proposed` task (`link_task.py`), linked by `depends_on: <project>:T<n>`.
+
+How to read a linked repo: Read for single files, Grep/Glob on narrow subfolders (for example `src/`); do not use Bash on it (`cd`, `rg`, `git -C` into it are walked or denied). Remove a link with `/core:link --remove <a> <b>`; `python3 .../links.py check` lists one-sided links and stale caches.
+
 ## Known limits
 
 - Patient-data detection is keyword based; treat it as a hint.
@@ -129,6 +141,7 @@ Project files (`.uno/`) are not touched by a rollback.
 - The onboard ignore check (v0.5.46) reports; it does not block commits and does not scan file contents for secrets. Use a secret scanner for that.
 - `guard_git` reads simple command shapes. Aliases, scripts or `sh -c "..."` can get around it; branch protection on the remote is the real control.
 - `ui-designer` preloads Anthropic's `frontend-design` skill via `skills:` and reports `loaded` / `not loaded`. Plugin agents preloading skills has had bugs in some Claude Code versions; check the report line. The skill is used only if it is installed (`/plugin install frontend-design@claude-plugins-official`). Enable it per project.
+- `guard_links` (v0.5.52) cannot see paths hidden in shell variables, `$(...)`, `eval` or `bash -c` strings, or scripts that read beyond their arguments; it is a second layer next to the deny rules `/core:link` writes.
 - Superpowers is a third-party project; its skill names may change. `/core:work` falls back to the built-in loop if a skill is missing.
 
 ## One installed UNO for daily use
@@ -169,4 +182,3 @@ export UNO_LOCAL_URL=http://<ollama-host>:<port>
 - Plans, tasks and approvals in `.uno` are shared by both. A plan approved in a local session records `backend:` and its PR is always `review: careful`.
 - Some models' chat templates fail on tool-result turns ("500 no user query found in messages"); `qwen3-coder` works better than general Qwen models for this.
 - After updating anything: `sh ~/UNO/uno/scripts/smoke_test.sh ~/UNO/projects/<project> local`.
-
