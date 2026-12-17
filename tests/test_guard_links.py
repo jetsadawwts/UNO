@@ -409,6 +409,32 @@ def main():
         check("B allow: Write .uno/tasks.md", d(edit("Write", ".uno/tasks.md")), None)
         check("B allow: Read .uno/links.json", d(read("Read", ".uno/links.json")), None)
 
+        # final fix D: macOS (case-insensitive file system) - forced through the module flag on Linux
+        upper = os.path.join(os.path.dirname(other), "Web-Portal")
+        case_cases = [
+            ("Read secrets through a case variant of the root", read("Read", os.path.join(upper, "secrets", "k.txt"))),
+            ("Read a case variant of the forbidden folder", read("Read", os.path.join(other, "SECRETS", "k.txt"))),
+            ("Read .ENV", read("Read", os.path.join(other, ".ENV"))),
+            ("Read review zone case variant (sensitive)", read("Read", os.path.join(other, "SRC", "Billing", "x.py"))),
+            ("Edit through a case variant", edit("Edit", os.path.join(upper, "README.md"))),
+            ("Write the data folder in another case", edit("Write", os.path.join(os.path.dirname(other_data), "WEB-PORTAL", "tasks.md"))),
+            ("Read data plan in another case", read("Read", os.path.join(other_data, "PLANS", "T1.md"))),
+            ("Bash rm -rf ../WEB-PORTAL/docs", bash("rm -rf ../WEB-PORTAL/docs")),
+            ("Bash cat ../Web-Portal/.env", bash("cat ../Web-Portal/.env")),
+            ("Bash echo > case variant", bash("echo x > ../web-PORTAL/README.md")),
+            ("Write .UNO/LINKS.JSON", edit("Write", ".UNO/LINKS.JSON")),
+        ]
+        G.CASE_FOLD = True
+        try:
+            for label, event in case_cases:
+                check(f"D deny (case-fold): {label}", denied(event, sens if "sensitive" in label else None), True)
+            check("D allow (case-fold): Read README in another case", d(read("Read", os.path.join(upper, "README.md"))), None)
+            check("D allow (case-fold): data TASKS.md readable", d(read("Read", os.path.join(other_data, "TASKS.md"))), None)
+        finally:
+            G.CASE_FOLD = False
+        check("D off (Linux default): case variant of the root is another folder",
+              d(read("Read", os.path.join(upper, "secrets", "k.txt"))), None)
+
         # main(): deny_is_audited_with_rule_linked + exit code + stderr
         write_cache(me_data, cache)
         check("link_task add through the hook process exits 0", run_hook(bash(hand_off), me), (0, ""))

@@ -86,12 +86,29 @@ def _deps():
     import guard_zones
 
 
+def _fold(text):
+    """Text as the file system compares it: casefolded on macOS (CASE_FOLD), else unchanged."""
+    return text.casefold() if CASE_FOLD else text
+
+
+def _parts(path):
+    return [p for p in path.split(os.sep) if p]
+
+
 def _under(path, base):
-    return path == base or path.startswith(base + os.sep)
+    if not CASE_FOLD:
+        return path == base or path.startswith(base + os.sep)
+    pp, bp = _parts(path), _parts(base)
+    return len(pp) >= len(bp) and all(a.casefold() == b.casefold() for a, b in zip(pp, bp))
 
 
 def _same(a, b):
-    return a == b
+    return _fold(a) == _fold(b)
+
+
+def _rel(path, base):
+    """`path` relative to `base` (path is under base), with `/`; case kept as written in `path`."""
+    return "/".join(_parts(path)[len(_parts(base)):]) or "."
 
 
 def _valid_links(cache):
@@ -141,11 +158,13 @@ def _protected(real, lexical, own):
         return False
     if _under(real, own["cache"]) or _under(real, own["worktrees"]) or _same(lexical, own["uno"]):
         return True
+    if any(_under(lexical, os.path.join(own["uno"], n)) for n in (CACHE_NAME, "linked-worktrees")):
+        return True  # through the .uno link, also when it cannot be resolved (macOS case variant)
     return _under(own["data"], real) and not _under(own["root"], real)
 
 
 def _data_rule(rel):
-    return None if rel in DATA_READABLE else "data folder: only tasks.md and project-profile.md"
+    return None if _fold(rel) in DATA_READABLE else "data folder: only tasks.md and project-profile.md"
 
 
 def _root_rules(root, memo):
@@ -162,12 +181,12 @@ def _root_rules(root, memo):
 def _read_rule(path, link, memo):
     """Why reading the file `path` (inside `link`) is denied, or None."""
     if "data" in link and _under(path, link["data"]):
-        return _data_rule(os.path.relpath(path, link["data"]).replace(os.sep, "/"))
+        return _data_rule(_rel(path, link["data"]))
     base = link["worktree"] if "worktree" in link and _under(path, link["worktree"]) else link["root"]
-    rel = os.path.relpath(path, base).replace(os.sep, "/")
-    if rel.startswith(".uno/"):
+    rel = _rel(path, base)
+    if _fold(rel).startswith(".uno/"):
         return _data_rule(rel[len(".uno/"):])
-    if rel == ".uno":
+    if _fold(rel) == ".uno":
         return _data_rule("")
     root = link["root"]
     rules = _root_rules(root, memo)
@@ -175,16 +194,16 @@ def _read_rule(path, link, memo):
         return "zones unreadable"
     zones, patterns = rules
     for pattern in zones["forbidden"]:
-        if guard_zones.matches(rel, pattern):
+        if guard_zones.matches(_fold(rel), _fold(pattern)):
             return f"forbidden zone {pattern}"
     if link["tier"] == "sensitive":
         for pattern in zones["review"]:
-            if guard_zones.matches(rel, pattern):
+            if guard_zones.matches(_fold(rel), _fold(pattern)):
                 return f"review zone {pattern}, sensitive project"
-    if not path.endswith(guard_secrets.EXAMPLE_SUFFIXES):
+    if not _fold(path).endswith(guard_secrets.EXAMPLE_SUFFIXES):
         same = os.path.join(root, rel) if rel != "." else root
         for pattern in patterns:
-            if guard_secrets.matches(same, root, pattern):
+            if guard_secrets.matches(_fold(same), _fold(root), _fold(pattern)):
                 return f"Read deny rule {pattern}"
     return None
 
