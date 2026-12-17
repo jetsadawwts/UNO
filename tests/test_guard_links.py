@@ -78,6 +78,8 @@ def setup(tmp):
     for base in (other, os.path.join(me_data, "linked-worktrees", "web-portal")):
         for rel in ("README.md", "secrets/k.txt", "src/billing/x.py", "src/app.py", "config/private.yml", ".env"):
             write(os.path.join(base, rel), "x\n")
+    for i in range(5):
+        write(os.path.join(other, "docs", f"g{i}.md"), "x\n")
     write(os.path.join(me, "a.txt"), "a\n")
     os.symlink(os.path.join(other, "secrets"), os.path.join(me, "sneaky"))
     real = os.path.realpath
@@ -141,7 +143,44 @@ def main():
         # read_linked_normal_file_allowed
         for tool in ("Read", "Grep", "Glob", "NotebookRead"):
             check(f"{tool} linked normal file allowed", d(read(tool, os.path.join(other, "README.md"))), None)
-        check("Grep linked root allowed", d(read("Grep", other)), None)
+        check("Grep linked root denied (holds forbidden files)", denied(read("Grep", other)), True)
+
+        # recursive folder reads (review fix round 1, item 1)
+        check("Grep on parent folder of linked root denied", denied(read("Grep", os.path.dirname(other))), True)
+        check("Grep on src allowed when internal", denied(read("Grep", os.path.join(other, "src"))), False)
+        check("Grep on src denied when sensitive (src/billing is review)", denied(read("Grep", os.path.join(other, "src")), sens), True)
+        check("Grep on clean subfolder allowed", d(read("Grep", os.path.join(other, "docs"))), None)
+        check("Grep on clean subfolder allowed when sensitive", d(read("Grep", os.path.join(other, "docs")), sens), None)
+        check("Glob root **/* denied", denied({"tool_name": "Glob", "tool_input": {"path": other, "pattern": "**/*"}}), True)
+        check("Read on linked root folder denied", denied(read("Read", other)), True)
+        check("bash grep -rn x ../web-portal denied", denied(bash("grep -rn x ../web-portal")), True)
+        check("bash ls clean subfolder allowed", denied(bash("ls ../web-portal/docs")), False)
+        check("Grep with no path uses cwd inside linked root",
+              denied({"tool_name": "Grep", "tool_input": {"pattern": "x"}, "cwd": other}), True)
+        check("Grep with no path in own project allowed", d({"tool_name": "Grep", "tool_input": {"pattern": "x"}}), None)
+        check("Grep own project folder allowed", d(read("Grep", me)), None)
+        folder_reason = d(read("Grep", other)) or ""
+        check("folder reason has English hint", "Narrow the path or Read specific files." in folder_reason.split("\n")[0], True)
+        check("folder reason has Thai hint", len(folder_reason.split("\n")) == 2 and "ระบุ path ให้แคบลง" in folder_reason.split("\n")[1], True)
+        check("folder reason keeps the fixed sentence",
+              folder_reason.startswith(f"UNO: '{other}' belongs to linked project web-portal (") and
+              "). Its own rules apply here; read-only." in folder_reason, True)
+        def capped(limit):
+            try:
+                return G.decide(dict(read("Grep", os.path.join(other, "docs")), cwd=me), me, cache, limit=limit)
+            except TypeError as exc:
+                return f"TypeError: {exc}"
+        over = capped(3) or ""
+        check("walk over the limit denied", "too large to check" in over and "Narrow the path" in over, True)
+        check("walk under the limit allowed", capped(100), None)
+
+        # cd / pushd targets (review fix round 1, item 2)
+        check("bash cd ../web-portal && cat secrets/k.txt denied", denied(bash("cd ../web-portal && cat secrets/k.txt")), True)
+        check("bash cd ../web-portal; grep -r x . denied", denied(bash("cd ../web-portal; grep -r x .")), True)
+        check("bash pushd chain into secrets denied", denied(bash("pushd .. && cd web-portal/secrets && cat k.txt")), True)
+        check("bash cd ../web-portal && cat README.md allowed", denied(bash("cd ../web-portal && cat README.md")), False)
+        check("bash cd .. alone allowed", denied(bash("cd ..")), False)
+        check("bash cd into linked then write denied", denied(bash("cd ../web-portal && echo x > README.md")), True)
 
         # linked_data_only_tasks_and_profile_readable
         check("data tasks.md readable", d(read("Read", os.path.join(other_data, "tasks.md"))), None)
@@ -236,9 +275,20 @@ def main():
         write_cache(me_data, cache)
         os.rename(os.path.join(other_data, "zones"), os.path.join(other_data, "zones.bak"))
         os.makedirs(os.path.join(other_data, "zones"))
-        rc, err = run_hook(read("Read", os.path.join(other, "secrets", "k.txt")), me)
-        check("unreadable other zones: internal error allows", (rc, err), (0, ""))
+        rc, err = run_hook(read("Read", os.path.join(other, "README.md")), me)
+        check("unreadable other zones: reads denied", rc, 2)
+        check("unreadable other zones: reason says zones unreadable", "zones unreadable" in err, True)
         os.rmdir(os.path.join(other_data, "zones"))
+        with open(os.path.join(other_data, "zones"), "wb") as fh:
+            fh.write(b"\xff\xfe[forbidden]\n")
+        try:
+            unparsable = d(read("Read", os.path.join(other, "README.md"))) or ""
+        except Exception as exc:
+            unparsable = f"{type(exc).__name__}"
+        check("unparsable other zones: reads denied", "zones unreadable" in unparsable, True)
+        os.remove(os.path.join(other_data, "zones"))
+        check("missing other zones: normal read allowed", d(read("Read", os.path.join(other, "README.md"))), None)
+        check("missing other zones: deny rules still apply", denied(read("Read", os.path.join(other, ".env"))), True)
         os.rename(os.path.join(other_data, "zones.bak"), os.path.join(other_data, "zones"))
         check("missing tier treated as sensitive",
               denied(read("Read", billing), [{k: v for k, v in entry.items() if k != "tier"}]), True)
@@ -253,6 +303,24 @@ def main():
         check("no cache: every event allowed silently", outs, [(0, "")] * len(events))
         check("no cache: decide([]) is None", [G.decide(dict(e, cwd=me), me, []) for e in events], [None] * len(events))
         check("no cache: audit untouched", open(audit, encoding="utf-8").read(), before)
+        # unlinked events never import the guard modules
+        import io
+        dep_names = ("guard_plan", "guard_secrets", "guard_zones")
+        saved = {n: sys.modules.pop(n) for n in dep_names if n in sys.modules}
+        old_stdin, old_dir = sys.stdin, os.environ.get("CLAUDE_PROJECT_DIR")
+        try:
+            sys.stdin = io.StringIO(json.dumps(dict(read("Read", os.path.join(other, "secrets", "k.txt")), cwd=me)))
+            os.environ["CLAUDE_PROJECT_DIR"] = me
+            rc = load_module().main()
+            check("unlinked: main allows", rc, 0)
+            check("unlinked: guard modules not imported", [n for n in dep_names if n in sys.modules], [])
+        finally:
+            sys.stdin = old_stdin
+            if old_dir is None:
+                os.environ.pop("CLAUDE_PROJECT_DIR", None)
+            else:
+                os.environ["CLAUDE_PROJECT_DIR"] = old_dir
+            sys.modules.update(saved)
         plain = os.path.join(tmp, "plain")
         os.makedirs(plain)
         check("not onboarded: allowed", run_hook(bash("rm -rf /x"), plain), (0, ""))
