@@ -200,7 +200,7 @@ def main():
               denied(bash("cd ../web-portal && find -type f -exec cat {} +")), True)
         check("bash cd ../web-portal && rg src denied (src is the pattern)", denied(bash("cd ../web-portal && rg src")), True)
         check("bash cd ../web-portal && make denied (no path words)", denied(bash("cd ../web-portal && make")), True)
-        check("bash cd ../web-portal/docs && rg x allowed", denied(bash("cd ../web-portal/docs && rg x")), False)
+        check("bash cd ../web-portal/docs && rg x denied (final fix A.5: runs inside a linked path)", denied(bash("cd ../web-portal/docs && rg x")), True)
         check("bash cd ../web-portal && cat README.md && wc -l README.md denied",
               denied(bash("cd ../web-portal && cat README.md && wc -l README.md")), True)
         check("bash later segment rg x after cat denied", denied(bash("cd ../web-portal && cat README.md; rg x")), True)
@@ -208,12 +208,12 @@ def main():
         check("bash cat README.md with cwd inside linked root denied", denied(dict(bash("cat README.md"), cwd=other)), True)
 
         # fix round 3: every run folder inside a linked path is walked; git walks the whole repo
-        check("bash cd docs && cat g0.md allowed (clean)", denied(bash("cd ../web-portal/docs && cat g0.md")), False)
+        check("bash cd docs && cat g0.md denied (final fix A.5: runs inside a linked path)", denied(bash("cd ../web-portal/docs && cat g0.md")), True)
         check("bash cd docs && git log -p denied (git walks the repo)", denied(bash("cd ../web-portal/docs && git log -p")), True)
         check("bash git -C docs show HEAD:secrets/k.txt denied",
               denied(bash("git -C ../web-portal/docs show HEAD:secrets/k.txt")), True)
         check("bash git --work-tree=<other>/docs log denied", denied(bash(f"git --work-tree={other}/docs log")), True)
-        check("bash git --git-dir with no .git yet is not a run folder", denied(bash(f"git --git-dir {other}/.git log -p")), False)
+        check("bash git --git-dir with no .git yet denied (final fix A.2: git names a linked path)", denied(bash(f"git --git-dir {other}/.git log -p")), True)
         subprocess.run(["git", "init", "-q", other], check=True, capture_output=True, env=CLEAN_ENV)
         check("bash git --git-dir <other>/.git log -p denied (repo initialised)",
               denied(bash(f"git --git-dir {other}/.git log -p")), True)
@@ -223,21 +223,21 @@ def main():
         check("bash env -C<docs> cat ../secrets/k.txt denied", denied(bash("env -C../web-portal/docs cat ../secrets/k.txt")), True)
         check("bash make -C<other> denied", denied(bash("make -C../web-portal")), True)
         check("bash tar -C<other> -cf denied", denied(bash("tar -C../web-portal -cf /tmp/x.tar .")), True)
-        check("bash make -C<docs> allowed (clean)", denied(bash("make -C../web-portal/docs")), False)
+        check("bash make -C<docs> denied (final fix A.2)", denied(bash("make -C../web-portal/docs")), True)
         for cmd in ("timeout 30 git log -p", "nice -n 5 git log -p", "sudo -u root git log -p",
                     "env -u X git log -p", "\\git log -p", "/usr/bin/git log -p"):
             check(f"bash cd docs && {cmd} denied (git walks the repo)", denied(bash("cd ../web-portal/docs && " + cmd)), True)
         check("bash GIT_DIR=<other>/.git git log -p denied", denied(bash("GIT_DIR=../web-portal/.git git log -p")), True)
         check("bash GIT_WORK_TREE=<docs> git log denied", denied(bash("GIT_WORK_TREE=../web-portal/docs git log")), True)
-        check("bash pushd docs; popd; git status allowed",
-              denied(bash("pushd ../web-portal/docs && cat g0.md; popd; git status")), False)
+        check("bash pushd docs && cat; popd; git status denied (final fix A.2/A.5)",
+              denied(bash("pushd ../web-portal/docs && cat g0.md; popd; git status")), True)
         check("bash pushd docs; popd; rg x runs in own root (allowed)",
               denied(bash("pushd ../web-portal/docs; popd; rg x")), False)
         check("bash pushd own; pushd other; popd; rg x denied (still in other)",
               denied(bash("pushd lib; pushd ../../web-portal; popd; popd; pushd ../web-portal; rg x")), True)
         check("bash env -C docs cat ../secrets/k.txt denied", denied(bash("env -C ../web-portal/docs cat ../secrets/k.txt")), True)
-        check("bash make -C docs allowed (clean)", denied(bash("make -C ../web-portal/docs")), False)
-        check("bash make --directory=docs allowed (clean)", denied(bash("make --directory=../web-portal/docs")), False)
+        check("bash make -C docs denied (final fix A.2)", denied(bash("make -C ../web-portal/docs")), True)
+        check("bash make --directory=docs denied (final fix A.2)", denied(bash("make --directory=../web-portal/docs")), True)
         check("bash tar -C <other> denied", denied(bash("tar -C ../web-portal -cf /tmp/x.tar .")), True)
         for cmd in ("cd ../web-portal && make 2>/dev/null", "cd ../web-portal && git log -p 2>/dev/null",
                     "cd ../web-portal && npm test > /dev/null"):
@@ -278,7 +278,7 @@ def main():
               "writes are not allowed" in (d(bash("cp a.txt " + os.path.dirname(other))) or ""), True)
 
         # (c) cd option words are skipped
-        check("bash cd -P ../web-portal/docs && cat g0.md allowed", denied(bash("cd -P ../web-portal/docs && cat g0.md")), False)
+        check("bash cd -P ../web-portal/docs && cat g0.md denied (final fix A.5)", denied(bash("cd -P ../web-portal/docs && cat g0.md")), True)
         check("bash cd -- ../web-portal && cat secrets/k.txt denied", denied(bash("cd -- ../web-portal && cat secrets/k.txt")), True)
         check("bash cd -P ../web-portal && rg x denied", denied(bash("cd -P ../web-portal && rg x")), True)
 
@@ -337,6 +337,59 @@ def main():
               len(lines) > 1 and lines[1].startswith(f"UNO: '{p}' เป็นของโปรเจ็ตที่ลิงก์ web-portal (") and
               lines[1].endswith(") ใช้กฎของฝั่งนั้น อ่านได้อย่างเดียว"), True)
         check("reason names the zone", "secrets/**" in (reason or ""), True)
+
+        # final fix A: Bash default-deny when a command touches a linked path
+        old_home = os.environ.get("HOME")
+        os.environ["HOME"] = home
+        try:
+            for cmd in ("mkdir ../web-portal/new", "ln -s x ../web-portal/y", "rsync -a x ../web-portal/",
+                        "dd if=x of=../web-portal/f", "git -C ../web-portal/docs commit -am x",
+                        "git -C ../web-portal/docs reset --hard", "cd ../web-portal/docs && git clean -fd",
+                        "cd ../web-portal/docs && npm install", "find ../web-portal/docs -name x | xargs rm",
+                        "cat ../web-portal/docs/x.sh | sh", "ls 2>../web-portal/src/x", "echo hi >| ../web-portal/src/new",
+                        "rg --pre bash x ../web-portal/docs", "rg --pre=bash x ../web-portal/docs",
+                        "rg --pre-glob '*.md' x ../web-portal/docs", "find ../web-portal/docs -fls /tmp/x",
+                        "find ../web-portal/docs -delete", "find ../web-portal/docs -exec cat {} +",
+                        "rm -rf ../web-po\"\"rtal/docs", "rm -rf ../w'e'b-portal/docs", "rm -rf ../w\\eb-portal/docs",
+                        "rm -rf ../{web-portal,x}/docs", "cat ~/UNO/projects/web-po\"\"rtal/.env",
+                        "cat ../web-portal/{secrets,docs}/*",
+                        "ls ../web-portal/docs | while read f; do rm $f; done",
+                        "echo x &> ../web-portal/docs/n", "echo x &>> ../web-portal/docs/n", "echo x >& ../web-portal/docs/n",
+                        "cat <> ../web-portal/docs/g0.md", "echo x 1>../web-portal/docs/n",
+                        "sort -o ../web-portal/docs/n ../web-portal/docs/g0.md",
+                        "ls ../web-portal/docs | uniq - ../web-portal/docs/n",
+                        "less -o ../web-portal/docs/n ../web-portal/docs/g0.md", "file -C -m ../web-portal/docs/g0.md",
+                        "diff <(rm -rf ../web-portal/docs) a.txt", "echo $(rm -rf ../web-portal/docs)",
+                        "ls ../web-portal/docs # c\nrm -rf ../web-portal/docs", "ls ../web-portal/docs\nrm -rf ../web-portal/docs",
+                        "{rm,-rf,../web-portal/docs}", "rm -rf ../{web-portal,{a,b}}/docs", "rm -rf ../web-porta{l..l}/docs",
+                        "rm -rf ${X}/web-portal/docs", "rm -rf $X/../web-portal/docs", "rm -rf ../web-portal/docs '",
+                        "timeout 5 cat ../web-portal/docs/g0.md", "cp ../web-portal/docs/g0.md ./x",
+                        "git diff --no-index ../web-portal/docs/g0.md a.txt",
+                        "cd ../web-portal/docs && cat g0.md", "cat README.md"):
+                event = dict(bash(cmd), cwd=other) if cmd == "cat README.md" else bash(cmd)
+                check(f"A deny: {cmd!r}", denied(event), True)
+            for cmd in ("cat ../web-portal/README.md", "rg x ../web-portal/src", "ls ../web-portal/src",
+                        "cat ../web-portal/docs/g0.md | head -5 | sort | uniq | cut -c1-3 | tr a b | wc -l",
+                        "grep x ../web-portal/docs/g0.md 2>/dev/null", "cat ../web-portal/README.md > /tmp/out.txt",
+                        "find ../web-portal/docs -name '*.md'", "diff ../web-portal/docs/g0.md a.txt",
+                        "stat ../web-portal/docs/g0.md", "cd ../web-portal/docs", "cd ../web-portal; cd /tmp; ls",
+                        "pushd ../web-portal/docs; popd; rg x",
+                        "git status", "npm test", "cargo test", "ls -R lib", "timeout 60 cargo test",
+                        "git commit -m 'fix the web-portal/billing call'", "git checkout -b feat/web-portal",
+                        "cat <<EOF > /tmp/n.txt\nit's fine\nEOF",
+                        'python3 "%s" worktree web-portal' % os.path.join(plugin_scripts, "links.py"),
+                        'python3 "%s" add --to web-portal --from me:T1 --title "Fix x" --hit src/billing/x.py:3 '
+                        '--hit README.md:1' % os.path.join(plugin_scripts, "link_task.py")):
+                check(f"A allow: {cmd!r}", d(bash(cmd)), None)
+            check("A allow: cd /tmp with cwd inside the linked repo", d(dict(bash("cd /tmp"), cwd=other)), None)
+            check("A allow: cd /tmp && ls with cwd inside the linked repo", d(dict(bash("cd /tmp && ls"), cwd=other)), None)
+            check("A deny reason for a write names a write",
+                  "writes are not allowed" in (d(bash("mkdir ../web-portal/new")) or ""), True)
+        finally:
+            if old_home is None:
+                os.environ.pop("HOME", None)
+            else:
+                os.environ["HOME"] = old_home
 
         # main(): deny_is_audited_with_rule_linked + exit code + stderr
         write_cache(me_data, cache)

@@ -40,7 +40,9 @@ checked); scripts and programs can read beyond the words they are given; paths h
 import json
 import os
 import re
+import shlex
 import sys
+import tempfile
 from datetime import datetime, timezone
 
 _HERE = os.path.dirname(os.path.realpath(__file__))
@@ -48,16 +50,29 @@ for _p in (os.path.join(os.path.dirname(_HERE), "scripts"), _HERE):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-guard_plan = guard_secrets = guard_zones = None  # imported on first use, so unlinked projects pay nothing
+guard_secrets = guard_zones = None  # imported on first use, so unlinked projects pay nothing
 
 EDIT_TOOLS = ("Edit", "Write", "MultiEdit", "NotebookEdit")
 READ_TOOLS = ("Read", "Grep", "Glob", "NotebookRead")
 TIERS = ("open", "internal", "sensitive")
 DATA_READABLE = ("tasks.md", "project-profile.md")
 WALK_LIMIT = 20000
-SEGMENT = re.compile(r"&&|\|\||[;|&\n()]")
 WRAPPERS = {"sudo", "env", "time", "nice", "command", "exec", "nohup"}
-ANY_REDIRECT = re.compile(r"[0-9]*>{1,2}\s*([^\s;&|<>]+)")  # also 2>/dev/null, which guard_plan.REDIRECT skips
+# Bash: only these commands may name a linked path (and only without the flags _read_only refuses)
+READ_ONLY = frozenset(("cat", "head", "tail", "less", "more", "grep", "egrep", "fgrep", "rg", "ls", "wc", "file",
+                       "stat", "diff", "cmp", "find"))
+CONSUMERS = frozenset(("head", "tail", "wc", "sort", "uniq", "cut", "tr", "less", "more"))
+NOT_RECURSIVE = frozenset(("cat", "head", "tail", "less", "more", "wc", "file", "stat", "cmp", "cut", "tr", "sort", "uniq"))
+MOVES = frozenset(("cd", "pushd", "popd"))
+FIND_WRITES = frozenset(("-exec", "-execdir", "-ok", "-okdir", "-delete", "-fls", "-fprint", "-fprint0", "-fprintf"))
+OUT_OPS = frozenset((">", ">>", ">|", "&>", "&>>", ">&", "<>"))
+IN_OPS = frozenset(("<", "<<", "<<<", "<&"))
+PUNCT = "();<>|&\n"
+LOOSE = re.compile(r"[();<>|&\n]+|[^\s();<>|&]+")  # tokens when shlex cannot read the command
+SEQUENCE = re.compile(r"(-?\d+)\.\.(-?\d+)(?:\.\.(-?\d+))?\Z|([A-Za-z])\.\.([A-Za-z])(?:\.\.(-?\d+))?\Z")
+BRACE_LIMIT = 256
+EXPANSION = re.compile(r"\$(?!HOME(?![A-Za-z0-9_])|\{HOME\})|`")
+CASE_FOLD = sys.platform == "darwin"  # macOS file systems ignore case
 GIT_ENV = {"GIT_DIR", "GIT_WORK_TREE"}
 CHDIR_OPTS = {"-C", "--chdir", "--directory", "--git-dir", "--work-tree"}
 HINT_EN = " Narrow the path, or read single files with the Read tool."
@@ -65,8 +80,7 @@ HINT_TH = " ระบุ path ให้แคบลง หรืออ่าน�
 
 
 def _deps():
-    global guard_plan, guard_secrets, guard_zones
-    import guard_plan
+    global guard_secrets, guard_zones
     import guard_secrets
     import guard_zones
 
@@ -193,19 +207,6 @@ def _command(words):
     return ""
 
 
-def _runs_git(words):
-    """True when any word is the git program (`git`, `\\git`, `/usr/bin/git`, behind timeout/nice/sudo/env)
-    or the segment starts with a GIT_DIR= / GIT_WORK_TREE= assignment."""
-    if any(os.path.basename(w.lstrip("\\")) == "git" for w in words):
-        return True
-    for w in words:
-        if not ("=" in w and not w.startswith(("-", "/", "."))):
-            return False
-        if w.split("=", 1)[0] in GIT_ENV:
-            return True
-    return False
-
-
 def _run_folder(words, base):
     """-> (shown, resolved) of a `-C X` / `-CX` / `--chdir X` / `--directory=X` / `--git-dir X` /
     `--work-tree X` argument, or a leading `GIT_DIR=X` / `GIT_WORK_TREE=X` assignment, that names an
@@ -250,87 +251,319 @@ def _follows(words):
     return False
 
 
-def _git_scope(path, link):
-    """The whole linked repo (root or worktree) that holds `path`; git reads history across it."""
-    for key in ("worktree", "root", "data"):
-        if key in link and _under(path, link[key]):
-            return link[key]
-    return path
+# ---------- Bash: tokens, segments, read-only commands ----------
+
+def _sequence(body):
+    """Bash `{a..c}` / `{1..9..2}` -> its words, or None when `body` is not a sequence."""
+    m = SEQUENCE.match(body)
+    if not m:
+        return None
+    if m.group(1) is not None:
+        a, b, step = int(m.group(1)), int(m.group(2)), abs(int(m.group(3) or 1)) or 1
+        to = str
+    else:
+        a, b, step = ord(m.group(4)), ord(m.group(5)), abs(int(m.group(6) or 1)) or 1
+        to = chr
+    if abs(b - a) // step > BRACE_LIMIT:
+        raise ValueError("brace sequence too long")
+    return [to(i) for i in (range(a, b + 1, step) if a <= b else range(a, b - 1, -step))]
 
 
-def _bash_targets(cmd, cwd, own_root, links):
-    """-> [(shown, resolved, writes?, write target?, follow?)] for a Bash command.
-
-    Segments (split on && || ; | & newlines and parentheses) are read in order. `cd`/`pushd` move the
-    base; a segment's run folder is its `-C`/`--chdir`/`--directory`/`--git-dir`/`--work-tree` folder,
-    else the base. Words are resolved against cwd, every base so far and the run folder. A run folder
-    inside a linked path is always walked (git: the whole linked repo). With a content-reading
-    follow flag (_follows) folder words are walked with links followed, and so is the run folder in
-    our own project when the segment names no existing path."""
-    writes = guard_plan.writes_files(cmd)
-    base = os.path.realpath(cwd)
-    base_shown, bases, out, seen, stack = ".", [base], [], set(), []
-    for seg in SEGMENT.split(cmd):
-        words = seg.split()
-        if not words:
+def _braces(word):
+    """Bash brace expansion of one word (`{a,b}`, nested, `{x..y}`); `${...}` is left alone.
+    Raises ValueError past BRACE_LIMIT words."""
+    i = 0
+    while i < len(word):
+        if word[i] != "{" or (i and word[i - 1] == "$"):
+            i += 1
             continue
-        if words[0] == "popd":
+        depth, commas, end = 0, [], None
+        for j in range(i, len(word)):
+            if word[j] == "{":
+                depth += 1
+            elif word[j] == "}":
+                depth -= 1
+                if depth == 0:
+                    end = j
+                    break
+            elif word[j] == "," and depth == 1:
+                commas.append(j)
+        if end is None:
+            return [word]
+        if commas:
+            cuts = [i] + commas + [end]
+            parts = [word[cuts[k] + 1:cuts[k + 1]] for k in range(len(cuts) - 1)]
+        else:
+            parts = _sequence(word[i + 1:end])
+            if parts is None:
+                i += 1
+                continue
+        out = []
+        for part in parts:
+            out.extend(_braces(word[:i] + part + word[end + 1:]))
+            if len(out) > BRACE_LIMIT:
+                raise ValueError("brace expansion too long")
+        return out
+    return [word]
+
+
+def _segments(tokens, braces=True):
+    """Tokens -> [{"words", "outs", "ins"}]: one entry per simple command (split on && || ; | & newlines and
+    parentheses). `outs` are the targets of > >> >| &> &>> >& <>, `ins` of < << <<< <&; an fd number
+    before a redirect is dropped."""
+    segs, cur, pending = [], {"words": [], "outs": [], "ins": []}, None
+    for t in tokens:
+        if t and all(c in PUNCT for c in t):
+            if t in OUT_OPS or t in IN_OPS:
+                if cur["words"] and cur["words"][-1].isdigit():
+                    cur["words"].pop()
+                pending = "outs" if t in OUT_OPS else "ins"
+                continue
+            if any(cur.values()):
+                segs.append(cur)
+            cur, pending = {"words": [], "outs": [], "ins": []}, None
+            continue
+        words = _braces(t) if braces else [t]
+        cur[pending or "words"].extend(words)
+        pending = None
+    if any(cur.values()):
+        segs.append(cur)
+    return segs
+
+
+def _split(cmd):
+    """A Bash command -> segments, after quote and backslash removal (shlex, POSIX) and brace expansion.
+    Raises ValueError when it cannot be read (unbalanced quotes, too many brace words)."""
+    lex = shlex.shlex(cmd, posix=True, punctuation_chars=PUNCT)
+    lex.whitespace_split = True
+    lex.whitespace = " \t\r"
+    lex.commenters = ""
+    return _segments(list(lex))
+
+
+def _unquote(cmd):
+    return cmd.replace('"', "").replace("'", "").replace("\\", "")
+
+
+def _mentions(text, links):
+    """The first link whose root/data/worktree folder name appears in `text` as a path part next to a `/`."""
+    flags = re.IGNORECASE if CASE_FOLD else 0
+    for link in links:
+        for key in ("root", "data", "worktree"):
+            if key in link:
+                b = re.escape(os.path.basename(link[key]))
+                if re.search(r"(?<![^\s/=:])%s(?=/)|(?<=/)%s(?![^\s/])" % (b, b), text, flags):
+                    return link
+    return None
+
+
+def _short_flags(args):
+    return "".join(a[1:] for a in args if a.startswith("-") and not a.startswith("--"))
+
+
+def _read_only(words):
+    """True when the segment is one of the read-only commands (READ_ONLY, or a pure consumer in CONSUMERS)
+    without a flag that writes or runs a program."""
+    if not words:
+        return True  # only redirects: their targets are checked as writes
+    tool, args = words[0], words[1:]
+    if tool not in READ_ONLY and tool not in CONSUMERS:
+        return False
+    if tool == "rg":
+        return not any(a.startswith(("--pre", "--hostname-bin")) for a in args)
+    if tool == "find":
+        return not any(a in FIND_WRITES for a in args)
+    if tool == "file":
+        return not any(a == "--compile" for a in args) and "C" not in _short_flags(args)
+    if tool == "sort":
+        return not any(a.startswith(("--output", "--compress-program")) for a in args) and "o" not in _short_flags(args)
+    if tool == "uniq":
+        rest, skip = [], False
+        for a in args:
+            if skip:
+                skip = False
+            elif a in ("-f", "-s", "-w"):
+                skip = True
+            elif a == "-" or not a.startswith("-"):
+                rest.append(a)
+        return len(rest) <= 1  # a second file name is uniq's output
+    if tool in ("less", "more"):
+        return not any(a.startswith(("--log-file", "--LOG-FILE", "+")) for a in args) and \
+            not set("oO") & set(_short_flags(args))
+    return True
+
+
+def _recursive(words):
+    """True when the segment's tool may read below a folder it is given."""
+    tool, args = (words[0], words[1:]) if words else ("", [])
+    if tool in NOT_RECURSIVE or tool in MOVES:
+        return False
+    short = _short_flags(args)
+    if tool == "ls":
+        return "R" in short or "--recursive" in args
+    if tool == "diff":
+        return "r" in short or "--recursive" in args
+    return True
+
+
+def _bash_find(cmd, cwd, ctx):
+    """-> (shown, link name, rule, folder?) for the first denied part of a Bash command, or None.
+
+    The command is split into segments with quotes, backslashes and braces removed (unreadable + names a
+    linked folder -> deny). Each segment has a run folder: the last `cd X` / `pushd X` (`popd` pops), for a
+    command that is not read-only also its `-C X` / `--chdir` / `--directory` / `--git-dir` / `--work-tree`
+    folder or a leading `GIT_DIR=` / `GIT_WORK_TREE=`, else cwd. Relative words are resolved against cwd,
+    every cd target so far and the run folder. Denied, in this order:
+      - a word that names a linked folder (`.../<linked name>/...`) but cannot be resolved there or to our
+        own project or the temp folder (shell variables, $(...), an unknown folder);
+      - a redirect target inside a linked path, or a folder holding one;
+      - a segment (other than a pure cd/pushd/popd) whose run folder is inside a linked path;
+      - when any word is inside a linked path: any segment that is not a read-only command (READ_ONLY or a
+        pure consumer, without the flags _read_only refuses);
+      - a folder holding a linked path named by a segment that is not read-only;
+      - then the read rules for every word (files: zones / deny rules / data folder; folders: walked)."""
+    links, links_hit = ctx["links"], None
+    try:
+        segs = _split(cmd)
+    except ValueError:
+        links_hit = _mentions(_unquote(cmd), links)
+        if links_hit:
+            return cmd[:80], links_hit["name"], "the command cannot be read safely (quotes or braces)", False
+        segs = _segments(LOOSE.findall(_unquote(cmd)), braces=False)
+    base = os.path.realpath(cwd)
+    base_shown, bases, stack, infos = ".", [base], [], []
+    for seg in segs:
+        words = seg["words"]
+        head = words[0] if words else ""
+        if head == "popd":
             if stack:
                 base, base_shown = stack.pop()
+            infos.append((seg, "move", base_shown, base, list(bases)))
             continue
-        if words[0] in ("cd", "pushd"):
+        if head in ("cd", "pushd"):
             target = next((w for w in words[1:] if not w.startswith("-")), None)
             full = next((f for _, f in guard_secrets.candidates(target, base)), None) if target else None
             if full:
-                if words[0] == "pushd":
+                if head == "pushd":
                     stack.append((base, base_shown))
                 base, base_shown = os.path.realpath(full), target
                 bases.append(base)
+            infos.append((seg, "move", base_shown, base, list(bases)))
             continue
-        run_shown, run = _run_folder(words, base) or (base_shown, base)
+        kind = "read" if _read_only(words) else "other"
+        run_shown, run = (_run_folder(words, base) if kind == "other" else None) or (base_shown, base)
+        infos.append((seg, kind, run_shown, run, list(dict.fromkeys(bases + [run]))))
+
+    tmp = [os.path.realpath(tempfile.gettempdir()), os.path.realpath("/tmp")]
+    resolved, seen = [], set()
+    for i, (seg, kind, run_shown, run, seg_bases) in enumerate(infos):
+        for token in seg["words"] + seg["outs"] + seg["ins"]:
+            link = _unresolved(token, seg_bases, links, ctx["root"], tmp)
+            if link:
+                return token, link["name"], "a path to it that cannot be resolved (shell variable, $(...), unknown folder)", False
+        for token in seg["outs"]:
+            for b in seg_bases:
+                for shown, full in guard_secrets.candidates(token, b):
+                    real = os.path.realpath(full)
+                    link = _owner(real, links) or (_contained(real, links) if os.path.isdir(real) else None)
+                    if link:
+                        return shown, link["name"], "writes are not allowed", False
+        if kind != "move":
+            link = _owner(run, links)
+            if link:
+                return run_shown, link["name"], "no command may run inside it, only cd out of it", True
+        for token in seg["words"] + seg["ins"]:
+            for b in seg_bases:
+                for shown, full in guard_secrets.candidates(token, b):
+                    real = os.path.realpath(full)
+                    if (i, real) not in seen:
+                        seen.add((i, real))
+                        resolved.append((i, shown, real, full))
+
+    touched = next(((shown, link) for _, shown, real, _ in resolved if (link := _owner(real, links))), None)
+    if touched and any(kind == "other" for _, kind, _, _, _ in infos):
+        return touched[0], touched[1]["name"], "writes are not allowed (only read-only commands may name it)", False
+    for i, shown, real, _ in resolved:
+        if infos[i][1] == "other" and os.path.isdir(real):
+            holder = _contained(real, links)
+            if holder:
+                return shown, holder["name"], "writes are not allowed", False
+
+    walked = set()
+    for i, shown, real, _ in resolved:
+        if infos[i][1] == "move":
+            continue  # cd / pushd only move; what runs there is checked by its run folder
+        words = infos[i][0]["words"]
         follow = _follows(words)
-        seg_bases = list(dict.fromkeys(bases + [run]))
-        redirect_words = guard_plan.REDIRECT.findall(seg)
-        redirected = {os.path.realpath(f) for b in seg_bases for t in redirect_words
-                      for _, f in guard_secrets.candidates(t, b)}
-        write_seg = bool(guard_plan.WRITE_CMDS.search(seg))
-        head, path_words, not_paths = words[0], False, set(redirect_words) | set(ANY_REDIRECT.findall(seg))
-        for b in seg_bases:
-            for shown, full in guard_secrets.candidates(seg, b):
+        if (real, follow) in walked:
+            continue
+        walked.add((real, follow))
+        hit = _read_hit(shown, real, follow, _recursive(words), ctx)
+        if hit:
+            return hit
+    for i, (seg, kind, run_shown, run, _) in enumerate(infos):
+        if kind == "move" or not _follows(seg["words"]) or not _under(run, ctx["root"]):
+            continue
+        head = seg["words"][0] if seg["words"] else ""
+        if any(shown != head and os.path.exists(real) for j, shown, real, _ in resolved if j == i):
+            continue  # the segment names its own paths; they were walked above
+        hit = _read_hit(run_shown, run, True, True, ctx)
+        if hit:
+            return hit
+    return None
+
+
+def _unresolved(token, bases, links, own_root, tmp):
+    """The link a word names as `.../<linked name>/...` when that word cannot be resolved inside a linked
+    path, our own project or the temp folder (it holds $VAR / $(...) / backticks, or points elsewhere)."""
+    link = _mentions(token, links)
+    if not link:
+        return None
+    if EXPANSION.search(token):
+        return link
+    for piece in guard_secrets.WORD.findall(token):
+        if not _mentions(piece, links):
+            continue
+        ok = False
+        for b in bases:
+            for _, full in guard_secrets.candidates(piece, b):
                 real = os.path.realpath(full)
-                if shown != head and shown not in not_paths and os.path.exists(real):
-                    path_words = True
-                if (real, follow) in seen:
-                    continue
-                seen.add((real, follow))
-                target = real in redirected or write_seg
-                out.append((shown, real, writes or target, target, follow))
-        link = _owner(run, links)
-        if link:
-            folder = _git_scope(run, link) if _runs_git(words) else run
-            out.append((run_shown, folder, False, False, follow))
-        elif follow and _under(run, own_root) and not path_words:
-            out.append((run_shown, run, False, False, True))
-    return out
+                if _owner(real, links) or _contained(real, links) or any(_under(real, t) for t in [own_root] + tmp):
+                    ok = True
+        if not ok:
+            return link
+    return None
 
 
-def _targets(event, cwd, own_root, links):
-    """-> [(shown, resolved, writes?, write target?, follow?)] for the paths this call touches."""
+# ---------- one check for every tool ----------
+
+def _read_hit(shown, path, follow, recursive, ctx):
+    """-> (shown, link name, rule, folder?) when reading `path` is denied, or None. A folder inside a
+    linked path, or holding one, is walked; so is a folder in our own project when `follow` is set."""
+    links = ctx["links"]
+    link = _owner(path, links)
+    is_dir = os.path.isdir(path)
+    holder = _contained(path, links) if is_dir and not link else None
+    if is_dir and (link or holder or (follow and _under(path, ctx["root"]))):
+        hit = _walk_rule(path, links, ctx["limit"], ctx["memo"], follow)
+        return (shown, hit[0], hit[1], True) if hit else None
+    rule = _read_rule(path, link, ctx["memo"]) if link else None
+    return (shown, link["name"], rule, False) if rule else None
+
+
+def _tool_targets(event, cwd):
+    """-> [(shown, resolved, lexical, writes?)] for the paths an Edit/Read-family tool call names."""
     tool = event.get("tool_name")
     tin = event.get("tool_input") or {}
     if not isinstance(tin, dict):
         return []
-    if tool in EDIT_TOOLS or tool in READ_TOOLS:
-        found = [v for k in ("file_path", "path", "notebook_path") if isinstance(v := tin.get(k), str) and v]
-        if tool in ("Grep", "Glob") and not found:
-            found.append(cwd)
-        if tool == "Glob" and isinstance(tin.get("pattern"), str) and tin["pattern"]:
-            found.append(os.path.join(tin.get("path") or cwd, tin["pattern"]))
-        edit = tool in EDIT_TOOLS
-        return [(p, _resolve(cwd, p), edit, edit, False) for p in found]
-    if tool == "Bash" and isinstance(tin.get("command"), str):
-        return _bash_targets(tin["command"], cwd, own_root, links)
-    return []
+    found = [v for k in ("file_path", "path", "notebook_path") if isinstance(v := tin.get(k), str) and v]
+    if tool in ("Grep", "Glob") and not found:
+        found.append(cwd)
+    if tool == "Glob" and isinstance(tin.get("pattern"), str) and tin["pattern"]:
+        found.append(os.path.join(tin.get("path") or cwd, tin["pattern"]))
+    edit = tool in EDIT_TOOLS
+    return [(p, _resolve(cwd, p), os.path.normpath(os.path.join(cwd, os.path.expanduser(p))), edit) for p in found]
 
 
 def _find(event, project_root, cache, limit):
@@ -338,26 +571,26 @@ def _find(event, project_root, cache, limit):
     links = _valid_links(cache)
     if not links:
         return None
+    tool = event.get("tool_name")
+    if tool not in EDIT_TOOLS and tool not in READ_TOOLS and tool != "Bash":
+        return None
     _deps()
-    memo = {}
     own_root = os.path.realpath(project_root)
+    ctx = {"links": links, "root": own_root, "memo": {}, "limit": limit}
     cwd = event.get("cwd") if isinstance(event.get("cwd"), str) and event.get("cwd") else project_root
-    for shown, path, write, write_target, follow in _targets(event, cwd, own_root, links):
+    if tool == "Bash":
+        tin = event.get("tool_input")
+        cmd = tin.get("command") if isinstance(tin, dict) else None
+        return _bash_find(cmd, cwd, ctx) if isinstance(cmd, str) else None
+    for shown, path, lexical, write in _tool_targets(event, cwd):
         link = _owner(path, links)
-        is_dir = os.path.isdir(path)
         if write and link:
             return shown, link["name"], "writes are not allowed", False
-        holder = _contained(path, links) if is_dir and not link else None
-        if write_target and holder:
-            return shown, holder["name"], "writes are not allowed", False
-        if is_dir and (link or holder or (follow and _under(path, own_root))):
-            hit = _walk_rule(path, links, limit, memo, follow)
-            if hit:
-                return shown, hit[0], hit[1], True
+        if write:
             continue
-        rule = _read_rule(path, link, memo) if link else None
-        if rule:
-            return shown, link["name"], rule, False
+        hit = _read_hit(shown, path, False, tool == "Grep", ctx)
+        if hit:
+            return hit
     return None
 
 
