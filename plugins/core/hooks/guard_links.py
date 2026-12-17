@@ -15,21 +15,23 @@ under a linked project's root, data folder or read-only worktree:
     symlinked folders): denied at the first file the rules above deny, or when it has more than
     WALK_LIMIT entries;
   - a linked side whose zones file exists but cannot be read is closed to reads ("zones unreadable").
-In Bash, `cd X` / `pushd X` targets are followed (option words like -P / -- skipped): relative words
-are checked against cwd and against each target in turn. The folder a segment runs in (cwd or the
-last cd target) is walked as a folder read when it is inside a linked path and the segment runs a
-recursive tool (rg, find, grep -r, git grep, ...) or names no existing path (`make`, `rg x`).
-With a symlink-following flag (-R, -L, --follow, --dereference-recursive, find -follow) folder words
-in our own project, and its run folder when the segment names no existing path, are walked with
-links followed (loop-guarded), so a symlink into a linked forbidden folder is caught.
+In Bash, each segment (split on && || ; | & newlines, parentheses) has a run folder: the last
+`cd X` / `pushd X` target (option words like -P / -- skipped), else a `-C` / `--chdir` /
+`--directory` / `--git-dir` / `--work-tree` folder, else cwd. Relative words are checked against cwd,
+every cd target so far and the run folder. A run folder inside a linked path is ALWAYS walked as a
+folder read (for `git`, the whole linked repo or worktree that holds it, since git reads history).
+Following symlinks is decided per segment and tool: grep -R/--dereference-recursive, rg -L/--follow,
+find -L/-follow, ag/ack --follow, cp -L, tar -h. Then folder words in our own project, and the run
+folder when the segment names no existing path, are walked with links followed (loop-guarded), so a
+symlink into a linked forbidden folder is caught.
 A folder that only holds a linked path counts as a write only when a redirect or a writing command
 (cp, mv, rm, sed -i, ...) targets it; otherwise it gets the read rules.
 Deny = exit 2 with an English then Thai reason, logged to .uno/audit.log with "rule": "linked".
 Any other internal error allows the call (exit 0). This is the second layer next to the Claude Code
 deny rules that /core:link writes, and the only one covering Bash, reads and zones.
 
-Known limits: a script or program run inside a linked folder with a path word (`sh run.sh`) may read
-more than the words show; paths held in shell variables or built with $(...) or backticks are not seen
+Known limits: `bash -c` / `sh -c` strings are not parsed as commands (only their path-like words are
+checked); scripts and programs can read beyond the words they are given; paths held in shell variables or built with $(...) or backticks are not seen
 (`f=../web-portal/.env; cat $f`); neither are paths a program computes at run time
 (`python -c "open('../web-portal/.env')"` with the path split up). Same limits as guard_secrets.
 """
@@ -53,12 +55,10 @@ DATA_READABLE = ("tasks.md", "project-profile.md")
 WALK_LIMIT = 20000
 SEGMENT = re.compile(r"&&|\|\||[;|&\n()]")
 WRAPPERS = {"sudo", "env", "time", "nice", "command", "exec", "nohup"}
-RECURSIVE_HEADS = {"rg", "ag", "ack", "fd", "fdfind", "find", "tree", "du", "rsync", "tar", "zip"}
-GIT_RECURSIVE = re.compile(r"\bgit\s+(?:grep|archive|ls-files)\b")
-RECURSIVE_FLAG = re.compile(r"-[a-zA-Z]*[rR][a-zA-Z]*|--recursive|--dereference-recursive")
-FOLLOW_FLAG = re.compile(r"-[a-zA-Z]*[RL][a-zA-Z]*|--follow|--dereference-recursive|-follow")
-HINT_EN = " Narrow the path or Read specific files."
-HINT_TH = " ระบุ path ให้แคบลง หรือ Read ทีละไฟล์"
+ANY_REDIRECT = re.compile(r"[0-9]*>{1,2}\s*([^\s;&|<>]+)")  # also 2>/dev/null, which guard_plan.REDIRECT skips
+CHDIR_OPTS = {"-C", "--chdir", "--directory", "--git-dir", "--work-tree"}
+HINT_EN = " Narrow the path, or read single files with the Read tool."
+HINT_TH = " ระบุ path ให้แคบลง หรืออ่านทีละไฟล์ด้วย Read tool"
 
 
 def _deps():
@@ -175,65 +175,113 @@ def _resolve(cwd, p):
     return os.path.realpath(os.path.join(cwd, os.path.expanduser(p)))
 
 
-def _head(seg):
-    """The command word of a shell segment (after VAR=x assignments and sudo/env/time/nice/command)."""
-    for word in seg.split():
-        if "=" in word and not word.startswith(("-", "/", ".")) or word in WRAPPERS:
+def _command(words):
+    """The command word of a segment's words, after VAR=x, wrappers (sudo, env, ...) and their options."""
+    skip = False
+    for w in words:
+        if skip:
+            skip = False
+        elif w in WRAPPERS or ("=" in w and not w.startswith(("-", "/", "."))):
             continue
-        return os.path.basename(word)
+        elif w.startswith("-"):
+            skip = w in CHDIR_OPTS
+        else:
+            return os.path.basename(w)
     return ""
 
 
-def _recursive(seg):
-    if _head(seg) in RECURSIVE_HEADS or GIT_RECURSIVE.search(seg):
-        return True
-    return any(RECURSIVE_FLAG.fullmatch(w) for w in seg.split())
+def _run_folder(words, base):
+    """-> (shown, resolved) of a `-C X` / `--chdir X` / `--directory=X` / `--git-dir X` / `--work-tree X`
+    argument that names an existing folder, or None (then the segment runs in `base`)."""
+    for i, w in enumerate(words):
+        arg = None
+        if w in CHDIR_OPTS and i + 1 < len(words):
+            arg = words[i + 1]
+        elif "=" in w and w.split("=", 1)[0] in CHDIR_OPTS:
+            arg = w.split("=", 1)[1]
+        if arg:
+            full = next((f for _, f in guard_secrets.candidates(arg, base)), None)
+            if full and os.path.isdir(os.path.realpath(full)):
+                return arg, os.path.realpath(full)
+    return None
+
+
+def _follows(words):
+    """True when this segment's tool reads file contents through symlinked folders."""
+    tool = _command(words)
+    flags = [w for w in words if w.startswith("-")]
+    short = [w for w in flags if not w.startswith("--")]
+    if tool == "grep":
+        return any("R" in w for w in short) or "--dereference-recursive" in flags
+    if tool == "rg":
+        return any("L" in w for w in short) or "--follow" in flags
+    if tool == "find":
+        return "-L" in flags or "-follow" in flags
+    if tool in ("ag", "ack"):
+        return "--follow" in flags
+    if tool == "cp":
+        return any("L" in w for w in short) or "--dereference" in flags
+    if tool == "tar":
+        return any("h" in w for w in short) or "--dereference" in flags
+    return False
+
+
+def _git_scope(path, link):
+    """The whole linked repo (root or worktree) that holds `path`; git reads history across it."""
+    for key in ("worktree", "root", "data"):
+        if key in link and _under(path, link[key]):
+            return link[key]
+    return path
 
 
 def _bash_targets(cmd, cwd, own_root, links):
-    """-> [(shown, resolved, writes?, write target?, follow?)] for every path-like word, following
-    `cd`/`pushd` targets. A cd base is added as a folder read for a segment that runs a recursive
-    tool or names no existing path (inside a linked path), or, with a follow flag, names no existing
-    path (inside our own project)."""
-    follow = any(FOLLOW_FLAG.fullmatch(w) for w in cmd.split())
+    """-> [(shown, resolved, writes?, write target?, follow?)] for a Bash command.
+
+    Segments (split on && || ; | & newlines and parentheses) are read in order. `cd`/`pushd` move the
+    base; a segment's run folder is its `-C`/`--chdir`/`--directory`/`--git-dir`/`--work-tree` folder,
+    else the base. Words are resolved against cwd, every base so far and the run folder. A run folder
+    inside a linked path is always walked (git: the whole linked repo). With a content-reading
+    follow flag (_follows) folder words are walked with links followed, and so is the run folder in
+    our own project when the segment names no existing path."""
     writes = guard_plan.writes_files(cmd)
     base = os.path.realpath(cwd)
-    bases, plain, extra, shown = [base], [], [], "."
+    base_shown, bases, out, seen = ".", [base], [], set()
     for seg in SEGMENT.split(cmd):
         words = seg.split()
-        if words and words[0] in ("cd", "pushd"):
+        if not words:
+            continue
+        if words[0] in ("cd", "pushd"):
             target = next((w for w in words[1:] if not w.startswith("-")), None)
             full = next((f for _, f in guard_secrets.candidates(target, base)), None) if target else None
             if full:
-                base = os.path.realpath(full)
+                base, base_shown = os.path.realpath(full), target
                 bases.append(base)
-                shown = target
             continue
-        if not words:
-            continue
-        plain.append(seg)
-        head = words[0]
-        path_words = [f for w, f in guard_secrets.candidates(seg, base)
-                      if w != head and os.path.exists(os.path.realpath(f))]
-        inside = _owner(base, links) is not None
-        if inside and (_recursive(seg) or not path_words):
-            extra.append((shown, base, False, False, follow))
-        elif follow and not inside and _under(base, own_root) and not path_words:
-            extra.append((shown, base, False, False, True))
-    # write targets: redirect targets, and every word of a segment that runs a writing command
-    redirected = {os.path.realpath(full) for b in bases for t in guard_plan.REDIRECT.findall(cmd)
-                  for _, full in guard_secrets.candidates(t, b)}
-    destinations = {os.path.realpath(full) for b in bases for seg in plain if guard_plan.WRITE_CMDS.search(seg)
-                    for _, full in guard_secrets.candidates(seg, b)}
-    out, seen = [], set()
-    for b in dict.fromkeys(bases):
-        for shown_word, full in guard_secrets.candidates(" ; ".join(plain), b):
-            real = os.path.realpath(full)
-            if real not in seen:
-                seen.add(real)
-                target = real in redirected or real in destinations
-                out.append((shown_word, real, writes or target, target, follow))
-    return out + extra
+        run_shown, run = _run_folder(words, base) or (base_shown, base)
+        follow = _follows(words)
+        seg_bases = list(dict.fromkeys(bases + [run]))
+        redirect_words = guard_plan.REDIRECT.findall(seg)
+        redirected = {os.path.realpath(f) for b in seg_bases for t in redirect_words
+                      for _, f in guard_secrets.candidates(t, b)}
+        write_seg = bool(guard_plan.WRITE_CMDS.search(seg))
+        head, path_words, not_paths = words[0], False, set(redirect_words) | set(ANY_REDIRECT.findall(seg))
+        for b in seg_bases:
+            for shown, full in guard_secrets.candidates(seg, b):
+                real = os.path.realpath(full)
+                if shown != head and shown not in not_paths and os.path.exists(real):
+                    path_words = True
+                if (real, follow) in seen:
+                    continue
+                seen.add((real, follow))
+                target = real in redirected or write_seg
+                out.append((shown, real, writes or target, target, follow))
+        link = _owner(run, links)
+        if link:
+            folder = _git_scope(run, link) if _command(words) == "git" else run
+            out.append((run_shown, folder, False, False, follow))
+        elif follow and _under(run, own_root) and not path_words:
+            out.append((run_shown, run, False, False, True))
+    return out
 
 
 def _targets(event, cwd, own_root, links):

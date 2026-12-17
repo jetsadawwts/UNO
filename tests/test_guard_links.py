@@ -163,7 +163,7 @@ def main():
         check("Grep with no path in own project allowed", d({"tool_name": "Grep", "tool_input": {"pattern": "x"}}), None)
         check("Grep own project folder allowed", d(read("Grep", me)), None)
         folder_reason = d(read("Grep", other)) or ""
-        check("folder reason has English hint", "Narrow the path or Read specific files." in folder_reason.split("\n")[0], True)
+        check("folder reason has English hint", "Narrow the path, or read single files with the Read tool." in folder_reason.split("\n")[0], True)
         check("folder reason has Thai hint", len(folder_reason.split("\n")) == 2 and "ระบุ path ให้แคบลง" in folder_reason.split("\n")[1], True)
         check("folder reason keeps the fixed sentence",
               folder_reason.startswith(f"UNO: '{other}' belongs to linked project web-portal (") and
@@ -181,7 +181,10 @@ def main():
         check("bash cd ../web-portal && cat secrets/k.txt denied", denied(bash("cd ../web-portal && cat secrets/k.txt")), True)
         check("bash cd ../web-portal; grep -r x . denied", denied(bash("cd ../web-portal; grep -r x .")), True)
         check("bash pushd chain into secrets denied", denied(bash("pushd .. && cd web-portal/secrets && cat k.txt")), True)
-        check("bash cd ../web-portal && cat README.md allowed", denied(bash("cd ../web-portal && cat README.md")), False)
+        check("bash cd ../web-portal && cat README.md denied (run folder is walked)", denied(bash("cd ../web-portal && cat README.md")), True)
+        run_reason = d(bash("cd ../web-portal && cat README.md")) or ""
+        check("run-folder hint says single files go through Read", "read single files with the Read tool" in run_reason
+              and "อ่านทีละไฟล์ด้วย Read" in run_reason, True)
         check("bash cd .. alone allowed", denied(bash("cd ..")), False)
         check("bash cd into linked then write denied", denied(bash("cd ../web-portal && echo x > README.md")), True)
 
@@ -193,11 +196,30 @@ def main():
         check("bash cd ../web-portal && rg src denied (src is the pattern)", denied(bash("cd ../web-portal && rg src")), True)
         check("bash cd ../web-portal && make denied (no path words)", denied(bash("cd ../web-portal && make")), True)
         check("bash cd ../web-portal/docs && rg x allowed", denied(bash("cd ../web-portal/docs && rg x")), False)
-        check("bash cd ../web-portal && cat README.md && wc -l README.md allowed",
-              denied(bash("cd ../web-portal && cat README.md && wc -l README.md")), False)
+        check("bash cd ../web-portal && cat README.md && wc -l README.md denied",
+              denied(bash("cd ../web-portal && cat README.md && wc -l README.md")), True)
         check("bash later segment rg x after cat denied", denied(bash("cd ../web-portal && cat README.md; rg x")), True)
         check("bash rg x with cwd inside linked root denied", denied(dict(bash("rg x"), cwd=other)), True)
-        check("bash cat README.md with cwd inside linked root allowed", denied(dict(bash("cat README.md"), cwd=other)), False)
+        check("bash cat README.md with cwd inside linked root denied", denied(dict(bash("cat README.md"), cwd=other)), True)
+
+        # fix round 3: every run folder inside a linked path is walked; git walks the whole repo
+        check("bash cd docs && cat g0.md allowed (clean)", denied(bash("cd ../web-portal/docs && cat g0.md")), False)
+        check("bash cd docs && git log -p denied (git walks the repo)", denied(bash("cd ../web-portal/docs && git log -p")), True)
+        check("bash git -C docs show HEAD:secrets/k.txt denied",
+              denied(bash("git -C ../web-portal/docs show HEAD:secrets/k.txt")), True)
+        check("bash git --git-dir=<other>/.git log denied", denied(bash(f"git --git-dir={other}/.git --work-tree={other}/docs log")), True)
+        check("bash env -C docs cat ../secrets/k.txt denied", denied(bash("env -C ../web-portal/docs cat ../secrets/k.txt")), True)
+        check("bash make -C docs allowed (clean)", denied(bash("make -C ../web-portal/docs")), False)
+        check("bash make --directory=docs allowed (clean)", denied(bash("make --directory=../web-portal/docs")), False)
+        check("bash tar -C <other> denied", denied(bash("tar -C ../web-portal -cf /tmp/x.tar .")), True)
+        for cmd in ("cd ../web-portal && make 2>/dev/null", "cd ../web-portal && git log -p 2>/dev/null",
+                    "cd ../web-portal && npm test > /dev/null"):
+            check(f"bash {cmd} denied", denied(bash(cmd)), True)
+        check("bash git log -p 2>/dev/null with cwd inside linked root denied",
+              denied(dict(bash("git log -p 2>/dev/null"), cwd=other)), True)
+        check("bash git log with cwd in clean linked docs denied (git walks the repo)",
+              denied(dict(bash("git log"), cwd=os.path.join(other, "docs"))), True)
+        check("bash grep -C 3 x in own repo allowed (-C arg is not a folder)", denied(bash("grep -C 3 x a.txt")), False)
         cd_reason = d(bash("cd ../web-portal && rg x")) or ""
         check("cd base reason names the folder and hint", cd_reason.startswith("UNO: '../web-portal' belongs") and "Narrow the path" in cd_reason, True)
 
@@ -211,6 +233,15 @@ def main():
         check("bash grep -r x . allowed (only route is a symlink)", denied(bash("grep -r x .")), False)
         check("bash cd lib && rg -L x denied", denied(bash("cd lib && rg -L x")), True)
         check("bash cd lib && rg x allowed", denied(bash("cd lib && rg x")), False)
+        check("bash grep -Rn x lib denied", denied(bash("grep -Rn x lib")), True)
+        check("bash rg -L x 2>/dev/null from lib denied", denied(dict(bash("rg -L x 2>/dev/null"), cwd=os.path.join(me, "lib"))), True)
+        for cmd in ("ls -R", "ls -lR .", "tree -L 2", "chmod -R u+w .", "du -L .",
+                    "curl -L https://x -o a.txt && ls .", "ls -R lib", "cd -L . && ls", "grep -r x lib && ls -L lib"):
+            check(f"bash {cmd} from root allowed (no content-following tool)", denied(bash(cmd)), False)
+        check("bash cp -rL lib /tmp/y denied (cp follows links)", denied(bash("cp -rL lib /tmp/y")), True)
+        check("bash tar -chf /tmp/y.tar lib denied (tar -h follows links)", denied(bash("tar -chf /tmp/y.tar lib")), True)
+        check("bash find -L lib denied", denied(bash("find -L lib -type f")), True)
+        check("bash ag --follow x lib denied", denied(bash("ag --follow x lib")), True)
 
         # (b) an ancestor folder that is only read gets the read reason
         anc = d(bash("echo hi > out.txt && ls ..")) or ""
@@ -220,7 +251,7 @@ def main():
               "writes are not allowed" in (d(bash("cp a.txt " + os.path.dirname(other))) or ""), True)
 
         # (c) cd option words are skipped
-        check("bash cd -P ../web-portal && cat README.md allowed", denied(bash("cd -P ../web-portal && cat README.md")), False)
+        check("bash cd -P ../web-portal/docs && cat g0.md allowed", denied(bash("cd -P ../web-portal/docs && cat g0.md")), False)
         check("bash cd -- ../web-portal && cat secrets/k.txt denied", denied(bash("cd -- ../web-portal && cat secrets/k.txt")), True)
         check("bash cd -P ../web-portal && rg x denied", denied(bash("cd -P ../web-portal && rg x")), True)
 
