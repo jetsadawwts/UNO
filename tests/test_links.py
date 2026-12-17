@@ -101,6 +101,25 @@ def cli_wt(data, *args):
     return p.returncode, p.stdout.strip(), p.stderr
 
 
+def arm_repo_programs(repo, tmp):
+    """Install programs the other repo would run on fetch/checkout: post-checkout and reference-transaction hooks,
+    a smudge filter for every file and an fsmonitor hook. Each writes its own marker file. -> marker paths."""
+    markers = {n: os.path.join(tmp, "ran-" + n) for n in ("post-checkout", "reference-transaction", "smudge", "fsmonitor")}
+    hooks = os.path.join(repo, ".git", "hooks")
+    os.makedirs(hooks, exist_ok=True)
+    for name in ("post-checkout", "reference-transaction", "fsmonitor"):
+        path = os.path.join(hooks if name != "fsmonitor" else tmp, name if name != "fsmonitor" else "fsmonitor.sh")
+        with open(path, "w") as fh:
+            fh.write("#!/bin/sh\ntouch '%s'\nexit 0\n" % markers[name])
+        os.chmod(path, 0o755)
+    os.makedirs(os.path.join(repo, ".git", "info"), exist_ok=True)
+    with open(os.path.join(repo, ".git", "info", "attributes"), "w") as fh:
+        fh.write("* filter=mark\n")
+    git(repo, "config", "filter.mark.smudge", "sh -c 'touch \"%s\"; cat'" % markers["smudge"])
+    git(repo, "config", "core.fsmonitor", os.path.join(tmp, "fsmonitor.sh"))
+    return list(markers.values())
+
+
 def worktree_tests(L):
     tmp = os.path.realpath(tempfile.mkdtemp(prefix="links-wt-"))
     try:
@@ -125,7 +144,10 @@ def worktree_tests(L):
                               "tier": "internal", "worktree": wt}])
         before = (git(other, "rev-parse", "HEAD"), git(other, "symbolic-ref", "HEAD"), git(other, "status", "--porcelain"))
         sha1 = git(origin, "rev-parse", "--short=7", "main")
+        markers = arm_repo_programs(other, tmp)
         rc, out, err = cli_wt(data, "web-portal")
+        ran = sorted(os.path.basename(m) for m in markers if os.path.exists(m))
+        check("worktree_runs_no_repo_programs on create (hooks, smudge filter, fsmonitor)", ran, [])
         check("worktree: exit 0", rc, 0)
         check("worktree_detaches_at_origin_default: line", out, "web-portal: origin/main @ %s" % sha1)
         check("worktree_detaches_at_origin_default: detached", subprocess.run(["git", "symbolic-ref", "-q", "HEAD"], cwd=wt, capture_output=True).returncode, 1)
@@ -144,7 +166,12 @@ def worktree_tests(L):
         sha2 = git(origin, "rev-parse", "--short=7", "main")
         marker = os.path.join(wt, ".marker")
         open(marker, "w").close()
+        for m in markers:
+            if os.path.exists(m):
+                os.remove(m)
         rc, out, err = cli_wt(data, "web-portal")
+        ran = sorted(os.path.basename(m) for m in markers if os.path.exists(m))
+        check("worktree_runs_no_repo_programs on update", ran, [])
         check("worktree_updates_in_place_on_second_run: line", out, "web-portal: origin/main @ %s" % sha2)
         check("worktree_updates_in_place_on_second_run: new file", os.path.exists(os.path.join(wt, "b.txt")), True)
         check("worktree_updates_in_place_on_second_run: same folder reused", os.path.exists(marker), True)

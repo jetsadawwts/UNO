@@ -433,14 +433,34 @@ def check_text(text, home):
 
 # ---------- worktree of the other side ----------
 
+# Programs the other repo could make git run for us: hooks (post-checkout, reference-transaction, ...),
+# the fsmonitor daemon/hook and Git LFS smudging. Every git call here turns them off; other smudge/clean
+# filters named in the other repo's config are turned off per call by _filters_off. A filter named only in a
+# committed .gitattributes with a driver set in the user's global config still runs (core.attributesFile does
+# not cover a repo's own .gitattributes); see the docs.
+NO_PROGRAMS = ("-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false",
+               "-c", "filter.lfs.smudge=", "-c", "filter.lfs.process=", "-c", "filter.lfs.required=false")
+
+
 def _git(cwd, *args, timeout=120):
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
-    env.update(GIT_TERMINAL_PROMPT="0", GIT_OPTIONAL_LOCKS="0")
+    env.update(GIT_TERMINAL_PROMPT="0", GIT_OPTIONAL_LOCKS="0", GIT_LFS_SKIP_SMUDGE="1")
     try:
-        p = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, env=env, timeout=timeout)
+        p = subprocess.run(["git", *NO_PROGRAMS, *args], cwd=cwd, capture_output=True, text=True, env=env,
+                           timeout=timeout)
     except (OSError, subprocess.TimeoutExpired) as e:
         return 1, str(e)
     return p.returncode, (p.stdout if p.returncode == 0 else p.stderr).strip()
+
+
+def _filters_off(root):
+    """-c pairs that empty every filter driver the other repo's config (or the user's) defines."""
+    rc, out = _git(root, "config", "--get-regexp", r"^filter\.")
+    names = sorted({line.split(None, 1)[0].rsplit(".", 1)[0] for line in out.splitlines()} if rc == 0 else set())
+    off = []
+    for name in names:
+        off += ["-c", f"{name}.smudge=", "-c", f"{name}.clean=", "-c", f"{name}.process=", "-c", f"{name}.required=false"]
+    return off
 
 
 def _has_ref(root, ref):
@@ -484,14 +504,15 @@ def worktree(data_dir, other):
     rc, sha = _git(root, "rev-parse", "--short=7", ref)
     if rc != 0:
         raise ValueError(f"cannot resolve {ref}: {sha}")
+    off = _filters_off(root)
     if os.path.exists(os.path.join(wt, ".git")):
-        rc, out = _git(wt, "checkout", "--quiet", "--detach", ref)
+        rc, out = _git(wt, *off, "checkout", "--quiet", "--detach", ref)
     elif os.path.exists(wt) and os.listdir(wt):
         raise ValueError(f"{wt} exists and is not a worktree; move it away and run again")
     else:
         os.makedirs(os.path.dirname(wt), exist_ok=True)
         _git(root, "worktree", "prune")
-        rc, out = _git(root, "worktree", "add", "--quiet", "--detach", wt, ref)
+        rc, out = _git(root, *off, "worktree", "add", "--quiet", "--detach", wt, ref)
     if rc != 0:
         raise ValueError(f"git could not set up {wt}: {out}")
     return f"{other}: {label} @ {sha}{note}"
