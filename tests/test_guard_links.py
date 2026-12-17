@@ -1,0 +1,271 @@
+#!/usr/bin/env python3
+"""Tests for linked projects (v0.5.52): plugins/core/hooks/guard_links.py.
+Run: python3 tests/test_guard_links.py (exit 0 = pass). Builds two fake projects in a temp folder
+(this project `me` and the linked `web-portal`, each with `.uno` -> its data folder) and feeds hook
+events to decide() and to the real hook script. Nothing outside the temp folder is touched.
+"""
+import importlib.util
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+HOOKS = os.path.join(ROOT, "plugins", "core", "hooks")
+SCRIPT = os.path.join(HOOKS, "guard_links.py")
+CLEAN_ENV = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "ANTHROPIC_"))}
+results = []
+
+
+def check(label, got, want):
+    results.append((label, got == want, got, want))
+
+
+def load_module():
+    spec = importlib.util.spec_from_file_location("guard_links", SCRIPT)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def write(path, text=""):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(text)
+
+
+def run_hook(event, project, extra_env=None, raw=None):
+    event.setdefault("cwd", project)
+    env = dict(CLEAN_ENV, CLAUDE_PROJECT_DIR=project, **(extra_env or {}))
+    r = subprocess.run([sys.executable, SCRIPT], input=raw if raw is not None else json.dumps(event),
+                       capture_output=True, text=True, env=env)
+    return r.returncode, r.stderr
+
+
+def edit(tool, path):
+    key = "notebook_path" if tool == "NotebookEdit" else "file_path"
+    return {"tool_name": tool, "tool_input": {key: path, "new_string": "x", "content": "x"}}
+
+
+def read(tool, path):
+    key = {"Read": "file_path", "NotebookRead": "notebook_path"}.get(tool, "path")
+    return {"tool_name": tool, "tool_input": {key: path, "pattern": "x"}}
+
+
+def bash(cmd):
+    return {"tool_name": "Bash", "tool_input": {"command": cmd}}
+
+
+def setup(tmp):
+    home = os.path.join(tmp, "home")
+    projects = os.path.join(home, "UNO", "projects")
+    datas = os.path.join(home, "UNO", "data")
+    me, other = os.path.join(projects, "me"), os.path.join(projects, "web-portal")
+    me_data, other_data = os.path.join(datas, "me"), os.path.join(datas, "web-portal")
+    for root, data in ((me, me_data), (other, other_data)):
+        os.makedirs(root)
+        os.makedirs(data)
+        os.symlink(data, os.path.join(root, ".uno"))
+    write(os.path.join(me_data, "zones"), "[forbidden]\n[review]\n")
+    write(os.path.join(other_data, "zones"), "[forbidden]\nsecrets/**\n[review]\nsrc/billing/**\n")
+    write(os.path.join(other_data, "tasks.md"), "| id |\n")
+    write(os.path.join(other_data, "project-profile.md"), "# profile\n")
+    write(os.path.join(other_data, "plans", "T1.md"), "# plan\n")
+    write(os.path.join(other, ".claude", "settings.local.json"),
+          json.dumps({"permissions": {"deny": ["Read(./config/private.yml)"]}}))
+    for base in (other, os.path.join(me_data, "linked-worktrees", "web-portal")):
+        for rel in ("README.md", "secrets/k.txt", "src/billing/x.py", "src/app.py", "config/private.yml", ".env"):
+            write(os.path.join(base, rel), "x\n")
+    write(os.path.join(me, "a.txt"), "a\n")
+    os.symlink(os.path.join(other, "secrets"), os.path.join(me, "sneaky"))
+    real = os.path.realpath
+    entry = {"name": "web-portal", "root": real(other), "data": real(other_data), "tier": "internal",
+             "worktree": real(os.path.join(me_data, "linked-worktrees", "web-portal"))}
+    return home, me, other, me_data, other_data, entry
+
+
+def write_cache(me_data, entries):
+    write(os.path.join(me_data, "links.json"), json.dumps({"version": 1, "links": entries}, indent=2) + "\n")
+
+
+def main():
+    tmp = os.path.realpath(tempfile.mkdtemp(prefix="guard-links-"))
+    try:
+        G = load_module()
+        home, me, other, me_data, other_data, entry = setup(tmp)
+        cache = [entry]
+        sens = [dict(entry, tier="sensitive")]
+        wt = entry["worktree"]
+
+        def d(event, c=None):
+            event.setdefault("cwd", me)
+            return G.decide(event, me, cache if c is None else c)
+
+        def denied(event, c=None):
+            return d(event, c) is not None
+
+        # edit_write_multiedit_notebook_into_linked_root_denied
+        for tool in ("Edit", "Write", "MultiEdit", "NotebookEdit"):
+            check(f"write tool {tool} into linked root denied", denied(edit(tool, os.path.join(other, "README.md"))), True)
+            check(f"write tool {tool} into own repo allowed", denied(edit(tool, os.path.join(me, "a.txt"))), False)
+        check("write into linked data denied (even tasks.md)", denied(edit("Edit", os.path.join(other_data, "tasks.md"))), True)
+        check("write relative ../web-portal denied", denied(edit("Write", "../web-portal/new.txt")), True)
+
+        # bash_write_into_linked_root_denied
+        for cmd in ("echo x > ../web-portal/README.md", f"cp a.txt {other}/src/app.py",
+                    f"sed -i s/a/b/ {other}/src/app.py",
+                    "echo x > .uno/linked-worktrees/web-portal/README.md", f"echo x >> {other}/.uno/tasks.md"):
+            check(f"bash write denied: {cmd}", denied(bash(cmd)), True)
+        check("bash write in own repo allowed", denied(bash("echo x > a.txt")), False)
+        check("bash read of linked normal file allowed", denied(bash("cat ../web-portal/README.md")), False)
+
+        # read_linked_forbidden_denied
+        for tool in ("Read", "Grep", "Glob", "NotebookRead"):
+            check(f"{tool} linked forbidden denied", denied(read(tool, os.path.join(other, "secrets", "k.txt"))), True)
+        check("Glob pattern into forbidden denied",
+              denied({"tool_name": "Glob", "tool_input": {"path": other, "pattern": "secrets/**"}}), True)
+
+        # read_linked_review_denied_only_when_sensitive
+        billing = os.path.join(other, "src", "billing", "x.py")
+        check("review read allowed when internal", denied(read("Read", billing)), False)
+        check("review read denied when sensitive", denied(read("Read", billing), sens), True)
+        check("review bash read denied when sensitive", denied(bash(f"cat {billing}"), sens), True)
+        check("normal read allowed when sensitive", denied(read("Read", os.path.join(other, "src", "app.py")), sens), False)
+
+        # read_linked_read_deny_rule_denied
+        check("Read deny rule of other side denied", denied(read("Read", os.path.join(other, "config", "private.yml"))), True)
+        check("default deny (.env) of other side denied", denied(read("Read", os.path.join(other, ".env"))), True)
+
+        # read_linked_normal_file_allowed
+        for tool in ("Read", "Grep", "Glob", "NotebookRead"):
+            check(f"{tool} linked normal file allowed", d(read(tool, os.path.join(other, "README.md"))), None)
+        check("Grep linked root allowed", d(read("Grep", other)), None)
+
+        # linked_data_only_tasks_and_profile_readable
+        check("data tasks.md readable", d(read("Read", os.path.join(other_data, "tasks.md"))), None)
+        check("data project-profile.md readable", d(read("Read", os.path.join(other_data, "project-profile.md"))), None)
+        check("data through root/.uno tasks.md readable", d(read("Read", os.path.join(other, ".uno", "tasks.md"))), None)
+        check("data plan denied", denied(read("Read", os.path.join(other_data, "plans", "T1.md"))), True)
+        check("data zones via root/.uno denied", denied(read("Read", os.path.join(other, ".uno", "zones"))), True)
+        check("data folder grep denied", denied(read("Grep", other_data)), True)
+        check("bash cat data plan denied", denied(bash(f"cat {other_data}/plans/T1.md")), True)
+        check("bash cat data tasks.md allowed", denied(bash(f"cat {other_data}/tasks.md")), False)
+
+        # worktree_is_covered
+        check("worktree write denied", denied(edit("Edit", os.path.join(wt, "README.md"))), True)
+        check("worktree forbidden read denied", denied(read("Read", os.path.join(wt, "secrets", "k.txt"))), True)
+        check("worktree deny-rule read denied", denied(read("Read", os.path.join(wt, "config", "private.yml"))), True)
+        check("worktree normal read allowed", d(read("Read", os.path.join(wt, "README.md"))), None)
+        check("worktree via .uno path forbidden denied",
+              denied(read("Read", os.path.join(me, ".uno", "linked-worktrees", "web-portal", "secrets", "k.txt"))), True)
+        check("own .uno still free", d(read("Read", os.path.join(me, ".uno", "zones"))), None)
+
+        # symlink_into_linked_forbidden_is_denied
+        check("symlink Read into linked forbidden denied", denied(read("Read", os.path.join(me, "sneaky", "k.txt"))), True)
+        check("symlink bash cat into linked forbidden denied", denied(bash("cat sneaky/k.txt")), True)
+        check("symlink Edit into linked denied", denied(edit("Edit", "sneaky/k.txt")), True)
+
+        # bash_relative_and_home_paths_are_checked
+        old_home = os.environ.get("HOME")
+        os.environ["HOME"] = home
+        try:
+            check("bash cat ../web-portal/.env denied", denied(bash("cat ../web-portal/.env")), True)
+            check("bash rg $HOME spelling forbidden denied",
+                  denied(bash("rg x $HOME/UNO/projects/web-portal/secrets")), True)
+            check("bash ${HOME} spelling forbidden denied",
+                  denied(bash("cat ${HOME}/UNO/projects/web-portal/secrets/k.txt")), True)
+            check("bash ~ spelling forbidden denied", denied(bash("head ~/UNO/projects/web-portal/secrets/k.txt")), True)
+            check("bash rm $HOME spelling denied", denied(bash("rm -rf $HOME/UNO/projects/web-portal/src")), True)
+            check("Grep on linked forbidden folder denied", denied(read("Grep", os.path.join(other, "secrets"))), True)
+            check("bash $HOME normal file allowed", denied(bash("cat $HOME/UNO/projects/web-portal/README.md")), False)
+        finally:
+            if old_home is None:
+                os.environ.pop("HOME", None)
+            else:
+                os.environ["HOME"] = old_home
+
+        # reason_is_english_then_thai
+        reason = d(read("Read", os.path.join(other, "secrets", "k.txt")))
+        lines = (reason or "").split("\n")
+        p = os.path.join(other, "secrets", "k.txt")
+        check("reason two lines", len(lines), 2)
+        check("reason English first",
+              lines[0].startswith(f"UNO: '{p}' belongs to linked project web-portal (") and
+              lines[0].endswith("). Its own rules apply here; read-only."), True)
+        check("reason Thai second",
+              len(lines) > 1 and lines[1].startswith(f"UNO: '{p}' เป็นของโปรเจ็ตที่ลิงก์ web-portal (") and
+              lines[1].endswith(") ใช้กฎของฝั่งนั้น อ่านได้อย่างเดียว"), True)
+        check("reason names the zone", "secrets/**" in (reason or ""), True)
+
+        # main(): deny_is_audited_with_rule_linked + exit code + stderr
+        write_cache(me_data, cache)
+        audit = os.path.join(me_data, "audit.log")
+        rc, err = run_hook(read("Read", os.path.join(other, "secrets", "k.txt")), me)
+        check("hook deny exits 2", rc, 2)
+        check("hook deny stderr English then Thai", err.split("\n")[0].startswith("UNO: '") and "เป็นของโปรเจ็ตที่ลิงก์" in err, True)
+        try:
+            lines = [json.loads(l) for l in open(audit, encoding="utf-8")]
+        except OSError:
+            lines = []
+        check("deny audited once", len(lines), 1)
+        last = lines[-1] if lines else {}
+        check("audit rule is linked", last.get("rule"), "linked")
+        check("audit action blocked", last.get("action"), "blocked")
+        check("audit has time/session/name/tool",
+              all(k in last for k in ("time", "session", "name", "tool")), True)
+        rc, err = run_hook(read("Read", os.path.join(other, "README.md")), me)
+        check("hook allow exits 0 silently", (rc, err), (0, ""))
+        check("allow not audited", len(open(audit, encoding="utf-8").read().splitlines()), 1)
+        rc, _ = run_hook(bash("cat ../web-portal/.env"), me)
+        check("hook bash deny exits 2", rc, 2)
+        rc, _ = run_hook(edit("Write", os.path.join(other, "x.txt")), me)
+        check("hook edit deny exits 2", rc, 2)
+
+        # errors_allow
+        rc, err = run_hook({}, me, raw="not json")
+        check("bad stdin allows", (rc, err), (0, ""))
+        write_cache(me_data, [{"name": "web-portal", "root": 5, "data": None, "tier": [], "worktree": {}}])
+        rc, err = run_hook(read("Read", os.path.join(other, "secrets", "k.txt")), me)
+        check("bad cache entry allows", (rc, err), (0, ""))
+        write(os.path.join(me_data, "links.json"), "{broken")
+        rc, err = run_hook(read("Read", os.path.join(other, "secrets", "k.txt")), me)
+        check("broken cache allows", (rc, err), (0, ""))
+        check("decide with junk event does not crash or deny", d({"tool_name": "Read", "tool_input": None}), None)
+        write_cache(me_data, cache)
+        os.rename(os.path.join(other_data, "zones"), os.path.join(other_data, "zones.bak"))
+        os.makedirs(os.path.join(other_data, "zones"))
+        rc, err = run_hook(read("Read", os.path.join(other, "secrets", "k.txt")), me)
+        check("unreadable other zones: internal error allows", (rc, err), (0, ""))
+        os.rmdir(os.path.join(other_data, "zones"))
+        os.rename(os.path.join(other_data, "zones.bak"), os.path.join(other_data, "zones"))
+        check("missing tier treated as sensitive",
+              denied(read("Read", billing), [{k: v for k, v in entry.items() if k != "tier"}]), True)
+
+        # no_cache_means_no_change
+        os.remove(os.path.join(me_data, "links.json"))
+        before = open(audit, encoding="utf-8").read()
+        events = [read("Read", os.path.join(other, "secrets", "k.txt")), edit("Edit", os.path.join(other, "README.md")),
+                  bash("cat ../web-portal/.env"), bash("rm -rf ../web-portal"), edit("Write", "a.txt"),
+                  bash("git status"), read("Grep", other_data), {"tool_name": "Task", "tool_input": {}}]
+        outs = [run_hook(dict(e), me) for e in events]
+        check("no cache: every event allowed silently", outs, [(0, "")] * len(events))
+        check("no cache: decide([]) is None", [G.decide(dict(e, cwd=me), me, []) for e in events], [None] * len(events))
+        check("no cache: audit untouched", open(audit, encoding="utf-8").read(), before)
+        plain = os.path.join(tmp, "plain")
+        os.makedirs(plain)
+        check("not onboarded: allowed", run_hook(bash("rm -rf /x"), plain), (0, ""))
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+    bad = [x for x in results if not x[1]]
+    for label, ok, got, want in results:
+        if not ok:
+            print("FAIL", label, "got", got, "want", want)
+    print("UNO guard_links tests: %d/%d passed" % (len(results) - len(bad), len(results)))
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
