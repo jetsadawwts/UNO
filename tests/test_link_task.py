@@ -57,11 +57,18 @@ def setup(tmp, table=TABLE, linked=True):
               "data": os.path.join(data, "web-portal"), "tier": "internal",
               "worktree": os.path.join(data, "his-api", "linked-worktrees", "web-portal")}] if linked else []
     write(os.path.join(data, "his-api", "links.json"), json.dumps({"version": 1, "links": links}))
+    for name in ("his-api", "web-portal", "other"):  # project roots whose `.uno` points at the data folder
+        root = os.path.join(home, "UNO", "projects", name)
+        os.makedirs(os.path.join(root, "src"), exist_ok=True)
+        os.makedirs(os.path.join(data, name), exist_ok=True)
+        os.symlink(os.path.join(data, name), os.path.join(root, ".uno"))
     return home, os.path.join(data, "web-portal", "tasks.md")
 
 
-def run(home, *args):
-    r = subprocess.run([sys.executable, SCRIPT, "add", "--home", home, *args], capture_output=True, text=True)
+def run(home, *args, cwd="his-api/src"):
+    """cwd is a folder under <home>/UNO/projects (a session works from inside its project), or an absolute path."""
+    where = cwd if os.path.isabs(cwd) else os.path.join(home, "UNO", "projects", cwd)
+    r = subprocess.run([sys.executable, SCRIPT, "add", "--home", home, *args], capture_output=True, text=True, cwd=where)
     return r.returncode, r.stdout.strip(), r.stderr.strip()
 
 
@@ -110,6 +117,16 @@ def main():
         rc, out, err = run(home2, "--to", "web-portal", "--from", "his-api:T5", "--title", "x")
         check("unlinked: refused, nothing written", (rc, out, "not linked" in err, read(tasks2)), (2, "", True, before))
 
+        # the --from project must be the session's own project (found from the cwd's .uno)
+        home7, tasks7 = setup(os.path.join(tmp, "g"))
+        before = read(tasks7)
+        rc, out, err = run(home7, "--to", "web-portal", "--from", "his-api:T5", "--title", "x", cwd="other")
+        check("--from is not the session's project: refused, nothing written", (rc, out, "his-api" in err and "other" in err, read(tasks7)), (2, "", True, before))
+        rc, out, err = run(home7, "--to", "web-portal", "--from", "his-api:T5", "--title", "x", cwd=tmp)
+        check("no .uno above the cwd: refused, nothing written", (rc, out, ".uno" in err, read(tasks7)), (2, "", True, before))
+        rc, out, _ = run(home7, "--to", "web-portal", "--from", "his-api:T5", "--title", "x", cwd="his-api")
+        check("cwd at the project root works", (rc, out), (0, "T3"))
+
         home3, tasks3 = setup(os.path.join(tmp, "c"))
         rc, out, err = run(home3, "--to", "ghost", "--from", "his-api:T5", "--title", "x")
         check("project not in the cache: refused", (rc, "not linked" in err), (2, True))
@@ -117,6 +134,33 @@ def main():
         check("--from without a task id: refused", (rc, "<project>:T<n>" in err), (2, True))
         rc, out, err = run(home3, "--to", "../web-portal", "--from", "his-api:T5", "--title", "x")
         check("--to with a path: refused", rc, 2)
+
+        # idempotence looks only at the start of the Notes cell
+        t8 = TABLE.rstrip("\n").replace("## Escalations", "") + "\n| T3 | fix from his-api T5 notes | P2 | L1 | small | normal | | — | ready | | | see from his-api T5 |\n"
+        home8, tasks8 = setup(os.path.join(tmp, "h"), table=t8)
+        rc, out, _ = run(home8, "--to", "web-portal", "--from", "his-api:T5", "--title", "real")
+        check("'from his-api T5' in a title or inside notes does not count", (rc, out), (0, "T4"))
+
+        # CRLF files stay CRLF
+        crlf = TABLE.replace("\n", "\r\n")
+        home9, tasks9 = setup(os.path.join(tmp, "i"), table=crlf)
+        rc, out, _ = run(home9, "--to", "web-portal", "--from", "his-api:T5", "--title", "x")
+        raw = open(tasks9, "rb").read().decode("utf-8")
+        check("CRLF: new row ends with CRLF, no bare LF anywhere", (rc, out, "\n" in raw, raw.replace("\r\n", "").count("\n"), "| T3 |" in raw and "|\r\n" in raw.split("| T3 |")[1]),
+              (0, "T3", True, 0, True))
+        rc, out, _ = run(home9, "--to", "web-portal", "--from", "his-api:T5", "--title", "again")
+        check("CRLF: still idempotent", (rc, out), (0, "T3"))
+
+        # --change / --hit values with | and newlines are flattened
+        home10, tasks10 = setup(os.path.join(tmp, "j"))
+        rc, out, _ = run(home10, "--to", "web-portal", "--from", "his-api:T5", "--title", "t",
+                         "--change", "a | b\nc", "--hit", "x.py:1 | y\nz")
+        row = next(l for l in read(tasks10).splitlines() if l.startswith("| T3 |"))
+        check("--change/--hit with | and newlines: one row, 12 cells", (rc, len([c for c in row.strip().strip("|").split("|")])), (0, 12))
+        check("--change/--hit flattened", ("a / b c" in row, "x.py:1 / y z" in row), (True, True))
+
+        # the temp file is not a fixed name and is gone afterwards
+        check("no leftover temp files", sorted(os.listdir(os.path.dirname(tasks10))), ["tasks.md"])
 
         home4, tasks4 = setup(os.path.join(tmp, "d"), table="# UNO tasks\n\nno table here\n")
         rc, out, err = run(home4, "--to", "web-portal", "--from", "his-api:T5", "--title", "x")

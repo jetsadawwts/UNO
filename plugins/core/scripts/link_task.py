@@ -8,7 +8,9 @@ Adds one row to the `--to` project's `<data>/tasks.md`: status `proposed` (the o
 P2 (P1 with --breaking), `depends_on` = `<from-project>:T<n>`, Notes starting `from <from-project> T<n>` followed by the
 changes and `file:line` hits. Prints the new task id. The row is written through the table only, with the next free T<n>.
 
-Refuses (exit 2, nothing written) when the two projects are not linked (the cache `<data of --from>/links.json`, written
+`--from` must be the session's own project: walk up from the working folder to the first folder holding `.uno`, and
+take the name of the data folder it points to. A different name, or no `.uno`, is refused (so a session in A cannot
+write on behalf of B). Refuses (exit 2, nothing written) when the two projects are not linked (the cache `<data of --from>/links.json`, written
 by links.py, is the only source), when `tasks.md` has no task table (or no depends_on column), or on bad arguments.
 When a row `from <from-project> T<n>` already exists, prints its id and exits 0 (running twice adds one task).
 `--home` is for tests (default: the passwd home, never $HOME). Python 3 stdlib only.
@@ -17,6 +19,7 @@ import argparse
 import os
 import re
 import sys
+import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import links  # noqa: E402  (same folder)
@@ -33,6 +36,18 @@ def cells(line):
 def flat(text):
     """One line, no table separator: what a cell may hold."""
     return " ".join(text.replace("|", "/").split())
+
+
+def own_project(cwd):
+    """Name of the project the session works in: the data folder `.uno` points to, found upward from `cwd`."""
+    cur = os.path.realpath(cwd)
+    while True:
+        if os.path.lexists(os.path.join(cur, ".uno")):
+            return os.path.basename(os.path.realpath(os.path.join(cur, ".uno")))
+        parent = os.path.dirname(cur)
+        if parent == cur:
+            raise ValueError("no .uno folder above the working folder: run this from inside an onboarded project")
+        cur = parent
 
 
 def linked_data(home, source, target):
@@ -57,13 +72,16 @@ def find_table(lines):
     return None
 
 
-def add(home, to, source, title, breaking=False, changes=(), hits=()):
+def add(home, to, source, title, breaking=False, changes=(), hits=(), cwd=None):
     """-> task id. Raises ValueError on a refusal."""
     proj, src_id = source
+    mine = own_project(cwd or os.getcwd())
+    if mine != proj:
+        raise ValueError(f"--from names {proj}, but this session works in {mine}: a task can only be sent on behalf of your own project")
     data = linked_data(home, proj, to)
     path = os.path.join(data, "tasks.md")
     try:
-        with open(path, encoding="utf-8") as fh:
+        with open(path, encoding="utf-8", newline="") as fh:
             text = fh.read()
     except (OSError, UnicodeDecodeError) as e:
         raise ValueError(f"cannot read {path}: {e}")
@@ -72,8 +90,8 @@ def add(home, to, source, title, breaking=False, changes=(), hits=()):
     if table is None:
         raise ValueError(f"{path} has no task table (| ID | ... | Status |)")
     head, last, cols = table
-    if "depends_on" not in cols or "Task" not in cols:
-        raise ValueError(f"{path}: the task table needs Task and depends_on columns")
+    if not {"Task", "depends_on", "Notes"} <= set(cols):
+        raise ValueError(f"{path}: the task table needs Task, depends_on and Notes columns")
     origin = f"from {proj} {src_id}"
     seen = re.compile(re.escape(origin) + r"(?![A-Za-z0-9])")
     top = 0
@@ -83,7 +101,8 @@ def add(home, to, source, title, breaking=False, changes=(), hits=()):
         c = cells(line)
         if c and TASK_ID.match(c[0]):
             top = max(top, int(c[0][1:]))
-            if seen.search(line):
+            notes = c[cols.index("Notes")] if len(c) > cols.index("Notes") else ""
+            if seen.match(notes):  # only at the start of the Notes cell
                 return c[0]
     tid = f"T{top + 1}"
     notes = [origin + (" (breaking)" if breaking else "")]
@@ -94,17 +113,22 @@ def add(home, to, source, title, breaking=False, changes=(), hits=()):
     note = ". ".join(notes)
     row = {"ID": tid, "Task": flat(title), "Priority": "P1" if breaking else "P2",
            "depends_on": f"{proj}:{src_id}", "Status": "proposed", "Notes": note}
-    if "Notes" not in cols:
-        row["Task"] += f" ({origin})"
-    new = "| " + " | ".join(row.get(name, "") for name in cols) + " |"
+    crlf = lines[head].endswith("\r")  # keep the file's line endings
+    new = "| " + " | ".join(row.get(name, "") for name in cols) + " |" + ("\r" if crlf else "")
     lines.insert(last + 1, new)
     out = "\n".join(lines)
     if not out.endswith("\n"):
-        out += "\n"
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8", newline="") as fh:
-        fh.write(out)
-    os.replace(tmp, path)
+        out += "\r\n" if crlf else "\n"
+    fd, tmp = tempfile.mkstemp(prefix=".tasks-", suffix=".tmp", dir=os.path.dirname(path))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as fh:
+            fh.write(out)
+        os.chmod(tmp, os.stat(path).st_mode & 0o7777)
+        os.replace(tmp, path)
+    except BaseException:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+        raise
     return tid
 
 

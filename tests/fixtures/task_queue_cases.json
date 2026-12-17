@@ -486,5 +486,52 @@
     ]
    }
   ]
+ },
+ {
+  "name": "tricky cross shapes",
+  "tasks_md": "| ID | Task | Priority | depends_on | Status |\n|---|---|---|---|---|\n| T1 | top | P1 | Foo:T9, a:T1:T2, his-api:t5, his-api:T5 | ready |\n| T2 | two | P2 | — | ready |\n| T9 | nine | P3 | — | ready |\n",
+  "cross_status": {
+   "a:T1": "done",
+   "his-api:T5": "open"
+  },
+  "queue": [
+   {
+    "id": "T2",
+    "group": "ready",
+    "own": 2,
+    "effective": 1,
+    "raised_by": "T1",
+    "waits": []
+   },
+   {
+    "id": "T9",
+    "group": "ready",
+    "own": 3,
+    "effective": 1,
+    "raised_by": "T1",
+    "waits": []
+   },
+   {
+    "id": "T1",
+    "group": "waiting",
+    "own": 1,
+    "effective": 1,
+    "raised_by": null,
+    "waits": [
+     {
+      "id": "T9",
+      "why": "open"
+     },
+     {
+      "id": "T2",
+      "why": "open"
+     },
+     {
+      "id": "his-api T5",
+      "why": "open"
+     }
+    ]
+   }
+  ]
  }
 ]
