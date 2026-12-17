@@ -131,7 +131,7 @@ Two onboarded projects in separate repos can be linked, for example a portal and
 
 What it gives: each session can read the other repo, within that repo's own zones (its `[forbidden]` files, its `[review]` files when it is `sensitive`, and secrets stay closed; of its data folder only `tasks.md` and `project-profile.md`). Neither side can write to the other. `/core:work` checks cross-project impact before planning and can hand a follow-up to the other side as a `proposed` task (`link_task.py`), linked by `depends_on: <project>:T<n>`.
 
-How to read a linked repo: Read for single files, Grep/Glob on narrow subfolders (for example `src/`); do not use Bash on it (`cd`, `rg`, `git -C` into it are walked or denied). Remove a link with `/core:link --remove <a> <b>`; `python3 .../links.py check` lists one-sided links and stale caches.
+How to read a linked repo: Read for single files, Grep/Glob on narrow subfolders (for example `src/`). In Bash, a command that names a linked path may only be read-only (`cat head tail less more grep egrep fgrep rg ls wc file stat diff cmp find`, piped into `head tail wc sort uniq cut tr less more`); anything else in the same command, any redirect into it, and any command run from inside it (`cd` into it, `git -C`) is denied as a write. Over-denials such as `cp ../linked/README ./x`, `git diff --no-index ../linked/…` or `timeout 5 cat ../linked/x`: use the Read tool. The link record (`.uno/links.json`, `.uno/linked-worktrees/`, the `.uno` link) can only be changed through `/core:link`. The read-only worktree used by `/core:work` runs none of the other repo's git hooks or filters. Remove a link with `/core:link --remove <a> <b>`; `python3 .../links.py check` lists one-sided links and stale caches.
 
 ## Known limits
 
@@ -141,7 +141,7 @@ How to read a linked repo: Read for single files, Grep/Glob on narrow subfolders
 - The onboard ignore check (v0.5.46) reports; it does not block commits and does not scan file contents for secrets. Use a secret scanner for that.
 - `guard_git` reads simple command shapes. Aliases, scripts or `sh -c "..."` can get around it; branch protection on the remote is the real control.
 - `ui-designer` preloads Anthropic's `frontend-design` skill via `skills:` and reports `loaded` / `not loaded`. Plugin agents preloading skills has had bugs in some Claude Code versions; check the report line. The skill is used only if it is installed (`/plugin install frontend-design@claude-plugins-official`). Enable it per project.
-- `guard_links` (v0.5.52) cannot see paths hidden in shell variables, `$(...)`, `eval` or `bash -c` strings, or scripts that read beyond their arguments; it is a second layer next to the deny rules `/core:link` writes.
+- `guard_links` (v0.5.52) cannot see a path a program builds at run time, or scripts that read beyond their arguments; a path in a shell variable, `$(...)`, `eval` or a `bash -c` string is seen only where it is spelled out. Wrappers (`timeout`, `nice`, `env`, `sudo`, …) are not unwrapped, so they are denied next to a linked path. It is a second layer next to the deny rules `/core:link` writes.
 - Superpowers is a third-party project; its skill names may change. `/core:work` falls back to the built-in loop if a skill is missing.
 
 ## One installed UNO for daily use
