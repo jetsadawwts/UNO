@@ -437,10 +437,10 @@ def check_text(text, home):
 # ---------- worktree of the other side ----------
 
 # Programs the other repo could make git run for us: hooks (post-checkout, reference-transaction, ...),
-# the fsmonitor daemon/hook and Git LFS smudging. Every git call here turns them off; other smudge/clean
-# filters named in the other repo's config are turned off per call by _filters_off. A filter named only in a
-# committed .gitattributes with a driver set in the user's global config still runs (core.attributesFile does
-# not cover a repo's own .gitattributes); see the docs.
+# the fsmonitor daemon/hook and Git LFS smudging. Every git call here turns them off; for the checkout,
+# _filters_off empties every other filter driver defined in any git config (the other repo's, the user's, the
+# system's), since a committed .gitattributes may name one (core.attributesFile cannot override that file).
+# Git's built-in conversions (eol, ident, working-tree-encoding) still apply; they run no program.
 NO_PROGRAMS = ("-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false",
                "-c", "filter.lfs.smudge=", "-c", "filter.lfs.process=", "-c", "filter.lfs.required=false")
 
