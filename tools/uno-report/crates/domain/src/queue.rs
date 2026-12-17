@@ -125,6 +125,7 @@ pub fn queue(tasks: &[Task], cross: impl Fn(&str, &str) -> Cross) -> Vec<QueueIt
                 waits.push((d.clone(), w));
             }
         }
+        // `home.rs` tells a cross wait from a local one by the space in `"{project} {id}"`; keep this format.
         for (project, id) in &t.cross_deps {
             match cross(project, id) {
                 Cross::Done => {}

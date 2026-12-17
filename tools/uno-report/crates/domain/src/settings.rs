@@ -259,6 +259,7 @@ fn flow_list(v: &str) -> Vec<String> {
             out.push(n.to_string());
         }
     }
+    out.sort();
     out
 }
 
@@ -1350,9 +1351,9 @@ mod tests {
 
     #[test]
     fn linked_is_read_as_a_flow_list_and_cannot_be_edited() {
-        let reg = "projects:\n  - name: a\n    onboarding: done\n    linked: [b, c-d]  # x\n    notes: \"\"\n  - name: b\n    linked: []\n  - name: c\n    linked:\n      - a\n  - name: d\n    linked: [ok, Bad, a b, ok]\n  - name: e\n";
+        let reg = "projects:\n  - name: a\n    onboarding: done\n    linked: [b, c-d]  # x\n    notes: \"\"\n  - name: b\n    linked: []\n  - name: c\n    linked:\n      - a\n  - name: d\n    linked: [zed, ok, Bad, a b, ok]\n  - name: e\n";
         let got: Vec<Vec<String>> = read_registry(reg).into_iter().map(|e| e.linked).collect();
-        assert_eq!(got, vec![vec!["b".to_string(), "c-d".to_string()], vec![], vec![], vec!["ok".to_string()], vec![]]);
+        assert_eq!(got, vec![vec!["b".to_string(), "c-d".to_string()], vec![], vec![], vec!["ok".to_string(), "zed".to_string()], vec![]]);
         let snap = Snapshot { registry: read_registry(reg), ..Default::default() };
         let ch = Change { file: SettingFile::Registry, project: "a".into(), field: "linked".into(), old: "[b, c-d]".into(), new: "[]".into(), confirm: None };
         let e = validate(&[ch], &snap);

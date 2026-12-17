@@ -31,7 +31,7 @@ pub(crate) fn origin_badge(origin: &Option<(String, String)>) -> String {
 
 /// A row; on the overview it opens the project's page, on the project page it is plain text.
 fn att_row(a: &Attn, link: bool) -> String {
-    let inner = format!("{}{}<span class=\"att-t\">{}</span><span class=\"att-p\">{}</span>", kind_tag(a.kind), origin_badge(&a.origin), t(&a.en, &a.th), esc(&a.project));
+    let inner = format!("{}<span class=\"att-t\">{}{}</span><span class=\"att-p\">{}</span>", kind_tag(a.kind), t(&a.en, &a.th), origin_badge(&a.origin), esc(&a.project));
     if link && !a.pid.is_empty() {
         format!("<a class=\"att\" href=\"#\" data-go=\"{}\">{inner}</a>", esc(&a.pid))
     } else {

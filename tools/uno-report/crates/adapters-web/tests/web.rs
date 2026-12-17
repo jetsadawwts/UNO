@@ -348,7 +348,9 @@ fn task_from_other_project_shows_origin() {
     assert!(page.contains("from his-api T5") && page.contains("จาก his-api T5"), "badge");
     // in the needs-attention list, next to the approval row, and in the project's task table
     let att = page.split("class=\"att\"").find(|a| a.contains("T2 waits for your approval")).expect("approval row");
-    assert!(att.split("</a>").next().unwrap().contains("จาก his-api T5"), "{att}");
+    let row = att.split("</a>").next().unwrap();
+    let title = row.split("class=\"att-t\">").nth(1).unwrap().split("</span><span class=\"att-p\"").next().unwrap();
+    assert!(title.contains("จาก his-api T5"), "the badge sits inside the title element: {row}");
     let tbl = page.split("<tr data-g=\"queue\"><td>T2</td>").nth(1).expect("task row").split("</tr>").next().unwrap();
     assert!(tbl.contains("from his-api T5"), "{tbl}");
     let t3 = page.split("<tr data-g=\"queue\"><td>T3</td>").nth(1).unwrap().split("</tr>").next().unwrap();
