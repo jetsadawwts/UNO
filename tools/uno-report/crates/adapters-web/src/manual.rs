@@ -29,6 +29,30 @@ impl Lang {
     }
 }
 
+/// A heading's Markdown as inline HTML (`code`, *emphasis*, links); text that is not one plain paragraph is escaped as is.
+fn inline(s: &str) -> String {
+    let h = md_to_html(s);
+    match h.trim_end().strip_prefix("<p>").and_then(|r| r.strip_suffix("</p>")) {
+        Some(inner) if !inner.contains("<p>") => inner.to_string(),
+        _ => esc(s),
+    }
+}
+
+/// The same, without tags: for `<option>` text, where HTML is not allowed.
+fn plain(s: &str) -> String {
+    let mut out = String::new();
+    let mut in_tag = false;
+    for c in inline(s).chars() {
+        match c {
+            '<' => in_tag = true,
+            '>' if in_tag => in_tag = false,
+            _ if !in_tag => out.push(c),
+            _ => {}
+        }
+    }
+    out
+}
+
 fn render(md: &str, lang: Lang) -> String {
     let d = parse_manual(md);
     if !d.structured {
@@ -44,26 +68,26 @@ fn render(md: &str, lang: Lang) -> String {
         nav.push_str(&format!("<div class=\"man-g\">{}</div>", esc(name)));
         sel.push_str(&format!("<optgroup label=\"{}\">", esc(name)));
         for (id, title) in list {
-            nav.push_str(&format!("<button type=\"button\" class=\"man-i\" data-target=\"{}\">{}</button>", esc(id), esc(title)));
-            sel.push_str(&format!("<option value=\"{}\">{}</option>", esc(id), esc(title)));
+            nav.push_str(&format!("<button type=\"button\" class=\"man-i\" data-target=\"{}\">{}</button>", esc(id), inline(title)));
+            sel.push_str(&format!("<option value=\"{}\">{}</option>", esc(id), plain(title)));
         }
         sel.push_str("</optgroup>");
     };
     items(lang.jobs(), d.jobs.iter().map(|j| (j.id.as_str(), j.title.as_str())).collect(), &mut nav, &mut sel);
     items(lang.topics(), d.topics.iter().map(|t| (t.id.as_str(), t.title.as_str())).collect(), &mut nav, &mut sel);
     for j in &d.jobs {
-        let link = j.link.as_ref().map(|(id, label)| format!("<a class=\"man-go\" href=\"#{}\">→ {}</a>", esc(id), esc(label))).unwrap_or_default();
-        panels.push_str(&format!("<section class=\"man-p\" data-panel=\"{}\"><h2>{}</h2>{}{}</section>", esc(&j.id), esc(&j.title), j.body_html, link));
+        let link = j.link.as_ref().map(|(id, label)| format!("<a class=\"man-go\" href=\"#{}\">→ {}</a>", esc(id), inline(label))).unwrap_or_default();
+        panels.push_str(&format!("<section class=\"man-p\" data-panel=\"{}\"><h2>{}</h2>{}{}</section>", esc(&j.id), inline(&j.title), j.body_html, link));
     }
     for tp in &d.topics {
         let mut details = String::new();
         for (n, (summary, body)) in tp.details.iter().enumerate() {
             details.push_str(&format!(
                 "<details data-k=\"m-{}-{}-{}\"><summary>{}</summary><div class=\"man-d\">{}</div></details>",
-                lang.code(), esc(&tp.id), n + 1, esc(summary), body
+                lang.code(), esc(&tp.id), n + 1, inline(summary), body
             ));
         }
-        panels.push_str(&format!("<section class=\"man-p\" data-panel=\"{}\"><h2>{}</h2>{}{}</section>", esc(&tp.id), esc(&tp.title), tp.short_html, details));
+        panels.push_str(&format!("<section class=\"man-p\" data-panel=\"{}\"><h2>{}</h2>{}{}</section>", esc(&tp.id), inline(&tp.title), tp.short_html, details));
     }
     format!(
         "<div class=\"man\">{4}<div class=\"man-row\"><div class=\"man-nav\" role=\"navigation\" aria-label=\"{0}\">{1}</div><select class=\"man-sel\" aria-label=\"{0}\">{2}</select><div class=\"man-main\">{3}</div></div></div>",

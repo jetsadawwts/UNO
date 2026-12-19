@@ -656,3 +656,29 @@ fn manual_switch_scrolls_panel_into_view() {
     assert!(page.contains("function toTop()"));
     assert!(page.contains("show(b.dataset.target);toTop()"));
 }
+
+#[test]
+fn heading_markdown_is_rendered_and_escaped() {
+    let md = "# T\n\n## `uno` & a < b {#tips}\n\nx\n\n### Use `--force` & co\n\ny\n";
+    let h = man(Some(md), None);
+    assert!(h.contains("<h2><code>uno</code> &amp; a &lt; b</h2>"));
+    assert!(h.contains("data-target=\"tips\"><code>uno</code> &amp; a &lt; b</button>"));
+    assert!(h.contains("<option value=\"tips\">uno &amp; a &lt; b</option>"));
+    assert!(h.contains("<summary>Use <code>--force</code> &amp; co</summary>"));
+}
+
+#[test]
+fn no_jobs_menu_has_only_topics_group() {
+    let h = man(Some("# T\n\n## A {#a}\n\na\n"), None);
+    assert!(!h.contains("What do you want to do?"));
+    assert!(h.contains("All topics"));
+}
+
+#[test]
+fn manual_css_keeps_search_and_wraps_tables() {
+    let d = app::build_dashboard(&Store, &Sess(None), &Clk).unwrap();
+    let page = render_page(&d, &Man.manual(), "/d", &PageMode::Live, None, None);
+    assert!(page.contains(".man-nav>*{flex-shrink:0}"));
+    assert!(page.contains("#manual td:first-child{white-space:normal}"));
+    assert!(page.contains("el._src===h"));
+}

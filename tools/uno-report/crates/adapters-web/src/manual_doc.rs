@@ -94,10 +94,12 @@ fn job_link(line: &str) -> Option<(String, String)> {
     Some((id.to_string(), label.to_string()))
 }
 
-fn take_id(want: Option<String>, fallback: String, used: &mut HashSet<String>) -> String {
+/// The heading's own id when it is free, else `<prefix>-<n>` with the first `n` (from `pos`) that no
+/// heading uses or claims (`reserved` holds every valid `{#id}` in the file).
+fn take_id(want: Option<String>, prefix: &str, pos: usize, used: &mut HashSet<String>, reserved: &HashSet<String>) -> String {
     let id = match want {
         Some(id) if !used.contains(&id) => id,
-        _ => fallback,
+        _ => (pos..).map(|n| format!("{prefix}-{n}")).find(|c| !used.contains(c) && !reserved.contains(c)).unwrap_or_default(),
     };
     used.insert(id.clone());
     id
@@ -115,6 +117,13 @@ pub fn parse_manual(md: &str) -> ManualDoc {
     if let Some((_, body)) = title_part.first() {
         intro.extend(body.iter().copied());
     }
+    let mut reserved = HashSet::new();
+    for (heading, body) in &sections {
+        reserved.extend(split_id(heading).1);
+        for (h, _) in split_at(body, "### ").1 {
+            reserved.extend(split_id(&h).1);
+        }
+    }
     let mut used = HashSet::new();
     let mut jobs = Vec::new();
     let mut topics = Vec::new();
@@ -122,9 +131,10 @@ pub fn parse_manual(md: &str) -> ManualDoc {
         let (name, id) = split_id(heading);
         let (short, subs) = split_at(body, "### ");
         if id.is_none() && (name == JOBS_TH || name == JOBS_EN) {
+            intro.extend(short.iter().copied());
             for (h, b) in subs {
                 let (jt, jid) = split_id(&h);
-                let id = take_id(jid, format!("job-{}", jobs.len() + 1), &mut used);
+                let id = take_id(jid, "job", jobs.len() + 1, &mut used, &reserved);
                 let mut b = b;
                 while b.last().is_some_and(|l| l.trim().is_empty()) {
                     b.pop();
@@ -137,7 +147,7 @@ pub fn parse_manual(md: &str) -> ManualDoc {
             }
             continue;
         }
-        let id = take_id(id, format!("topic-{}", topics.len() + 1), &mut used);
+        let id = take_id(id, "topic", topics.len() + 1, &mut used, &reserved);
         let details = subs.into_iter().map(|(h, b)| (h.trim().to_string(), md_to_html(&b.join("\n")))).collect();
         topics.push(Topic { id, title: name, short_html: md_to_html(&short.join("\n")), details });
     }
@@ -217,5 +227,25 @@ mod tests {
     fn note_class() {
         assert!(md_to_html("> plain\n").contains("<blockquote class=\"note\">"));
         assert!(md_to_html("> ⚠ careful\n").contains("<blockquote class=\"warn\">"));
+    }
+    #[test]
+    fn fallback_id_skips_explicit_ids() {
+        let d = parse_manual("# T\n\n## A\n\na\n\n## B {#topic-1}\n\nb\n");
+        let ids: Vec<&str> = d.topics.iter().map(|t| t.id.as_str()).collect();
+        assert_eq!(ids, ["topic-2", "topic-1"]);
+    }
+
+    #[test]
+    fn jobs_intro_is_kept() {
+        let d = parse_manual("# T\n\nhello\n\n## What do you want to do?\n\nPick one.\n\n### J {#job-j}\n\n1. x\n\n## A {#a}\n\na\n");
+        assert!(d.intro_html.contains("hello"));
+        assert!(d.intro_html.contains("Pick one."));
+    }
+
+    #[test]
+    fn no_jobs_section_gives_topics_only() {
+        let d = parse_manual("# T\n\n## A {#a}\n\na\n");
+        assert!(d.jobs.is_empty());
+        assert_eq!(d.topics.len(), 1);
     }
 }
