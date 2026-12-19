@@ -640,3 +640,19 @@ fn manual_css_has_narrow_rule() {
     assert!(page.contains(".man-i{"));
     assert!(!page.contains("<nav class=\"man-nav\""));
 }
+
+#[test]
+fn manual_menu_sits_below_the_header() {
+    let d = app::build_dashboard(&Store, &Sess(None), &Clk).unwrap();
+    let page = render_page(&d, &Man.manual(), "/d", &PageMode::File { watch: None }, None, None);
+    assert!(page.contains("top:calc(var(--hdr,0px) + 12px)"));
+    assert!(page.contains("setProperty('--hdr'"));
+}
+
+#[test]
+fn manual_switch_scrolls_panel_into_view() {
+    let d = app::build_dashboard(&Store, &Sess(None), &Clk).unwrap();
+    let page = render_page(&d, &Man.manual(), "/d", &PageMode::File { watch: None }, None, None);
+    assert!(page.contains("function toTop()"));
+    assert!(page.contains("show(b.dataset.target);toTop()"));
+}
