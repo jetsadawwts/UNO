@@ -87,7 +87,7 @@ details.more{margin-top:0}details.more summary{cursor:pointer;font-size:13px;col
 .scols{display:flex;flex-wrap:wrap;gap:24px;align-items:flex-start}.smenu{flex:1 1 200px;max-width:240px;display:flex;flex-direction:column;gap:4px}.spanes{flex:999 1 560px;min-width:0;display:flex;flex-direction:column;gap:20px}
 .smi{display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-height:52px;padding:8px 14px;border-radius:10px;border:0;background:transparent;color:var(--fg);font:inherit;font-size:14px;text-align:left;cursor:pointer}
 .smi small{color:var(--muted);font-size:12px}.smi.on{background:color-mix(in srgb,var(--muted) 16%,var(--card));font-weight:600}
-#settings{padding-bottom:72px}.scard{display:block;padding:20px 22px}.scard-h{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:4px 12px;margin-bottom:12px}.scard-h h2{margin:0}
+.lai-status{margin:14px 0 8px}#s-team>label.sf{margin-bottom:14px}#settings{padding-bottom:72px}.scard{display:block;padding:20px 22px}.scard-h{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:4px 12px;margin-bottom:12px}.scard-h h2{margin:0}
 .scard code,.srow code,.sdlg code,.smsg code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;background:color-mix(in srgb,var(--muted) 14%,var(--card));padding:1px 6px;border-radius:5px;overflow-wrap:anywhere}
 .sgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:16px}.sgrid.wide{grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr))}
 .sf{display:flex;flex-direction:column;gap:6px;font-size:13px;min-width:0}.sf-l{font-size:13px;margin-top:18px}
@@ -491,7 +491,7 @@ function fill(snap){st.snap=snap;var reg={};snap.registry.forEach(e=>reg[e.name]
   if(f==='zones'){var z=snap.zones[p];if(!z)return;var list=fd==='forbidden'?z.forbidden:z.review;
    el.innerHTML=list.map(x=>zitem(x,fd==='forbidden'&&PROT.indexOf(x)>=0)).join('');
    var n=el.parentNode.querySelector('.szn');if(n)n.textContent=list.length+' path';return}
-  if(f==='team'){v=snap.team[fd]||'auto'}
+  if(f==='team'){v=fd==='local_fallback'?(snap.team_fallback||'sonnet'):(snap.team[fd]||'auto')}
   else if(f==='registry'){var e=reg[p];if(!e)return;v=e[fd]}else{var m=snap.preview[p];if(!m)return;v=m[fd]}
   if(v===undefined)return;
   if(el.classList.contains('shosts')){el.dataset.old=v;el.querySelectorAll('.stag').forEach(x=>x.remove());
@@ -586,7 +586,7 @@ $('s-lockbtn').onclick=lockNow;
 var EFX={autonomy:{L1:['Uno only proposes; you apply the changes','Uno เสนออย่างเดียว คุณเป็นคนลงมือ'],L2:['Uno can open PRs; you still review every PR','Uno เปิด PR ได้เอง คุณยังรีวิวทุก PR'],L3:['Uno merges low-risk changes itself','Uno merge เองเมื่อเสี่ยงต่ำ']}};
 function effect(c){var f=c.field,p=c.project,n=c.new;
  if(c.auto)return B('The next unlock lasts '+n+' min.','ครั้งหน้าที่ปลดล็อกจะแก้ได้ '+n+' นาที');
- if(c.file==='team')return B('Applies to the next call (a session that is open can use it at once).','มีผลกับการเรียกครั้งถัดไป (session ที่เปิดอยู่ใช้ได้ทันที)');
+ if(c.file==='team')return B('Takes effect the next time you start uno','มีผลเมื่อเปิด uno ครั้งถัดไป');
  if(c.file==='registry'){
   if(f==='autonomy'){var x=EFX.autonomy[n]||['',''];return B(x[0]+' · applies from the next session of '+p,x[1]+' · มีผลกับ session ถัดไปของ '+p)}
   if(f==='tier')return B('Changes which UNO rules apply to '+p+' (a sensitive tier caps autonomy at L2).','เปลี่ยนกฎที่ UNO ใช้กับ '+p+' (tier sensitive จำกัดที่ L2)');
@@ -599,7 +599,7 @@ function effect(c){var f=c.field,p=c.project,n=c.new;
  var add=c.old==='';
  if(f==='forbidden')return add?B('Members cannot edit this path at all.','สมาชิกแก้ path นี้ไม่ได้เลย'):B('Members can edit this path again.','สมาชิกแก้ path นี้ได้อีกครั้ง');
  return add?B('Edits here need Epsilon to check them.','การแก้ที่นี่ต้องให้ Epsilon ตรวจ'):B('Edits here no longer need Epsilon.','การแก้ที่นี่ไม่ต้องให้ Epsilon ตรวจแล้ว')}
-function row(c,i){var tr=c.file==='team'&&c.el.closest('tr'),lab=c.auto?B('Auto-lock after unlock','ล็อกเองหลังปลดล็อก'):tr?'<b>'+esc(tr.dataset.member)+' · '+esc(c.field)+'</b>':'<b>'+esc(c.project)+' · '+esc(c.field)+'</b>';
+function row(c,i){var tr=c.file==='team'&&c.el.closest('tr'),lab=c.auto?B('Auto-lock after unlock','ล็อกเองหลังปลดล็อก'):tr?'<b>'+esc(tr.dataset.member)+' · '+esc(c.field)+'</b>':c.file==='team'?'<b>'+esc(c.field)+'</b>':'<b>'+esc(c.project)+' · '+esc(c.field)+'</b>';
  var sfx=c.auto?' min':'';var d='';
  if(c.old!=='')d+='<s>'+esc(c.old+sfx)+'</s>';if(c.old!==''&&c.new!=='')d+='<span aria-hidden="true">→</span>';
  d+=c.new!==''?'<span class="nw">'+esc(c.new+sfx)+'</span>':'<span class="muted">'+B('removed','ลบออก')+'</span>';

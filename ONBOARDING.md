@@ -160,25 +160,58 @@ claude plugin marketplace update uno && claude plugin update core@uno
 ```
 `approve_plan.py` and the data folder paths do not change. The old `~/UNO/uno-stable` worktree is no longer used.
 
-## Local models (Ollama)
+## Local AI (v0.5.55)
 
-Claude Code can talk to an Ollama server (v0.14 or later) instead of Anthropic. UNO's hooks and rules work the same; only the model changes. Use it when code must stay on your own server, and only through a VPN or HTTPS — never a plain HTTP address on the internet.
+In the normal `uno` command you can put chosen team members on a model that runs on your own Ollama server, shown as `<Name> (<ollama model>)` (for example `Elysium (qwen4:35b-a3b)`). A LiteLLM gateway on this Mac sits between Claude Code and both Anthropic and Ollama, and a launcher script runs before `claude` on every `uno`. The separate Ollama command of earlier versions is gone; the move is described in the v0.5.55 entry of `CHANGELOG.md`.
 
-Add to `~/.zshrc`:
+**Risk, in plain words.** The Ollama server (`http://<your-ollama-host>:11434` below) stays on public HTTP: no VPN, no IP limit, no TLS. Anyone who knows the address can use the server, and everything sent to it is unencrypted, including the code and prompts that go to Local AI members. Ollama's API has no login, so anyone who knows the address can also replace or delete the models on it (for example put a model with a hostile system prompt under the same name), and anyone on the network path can change the answers in transit. Local AI members can edit files and run commands on this Mac, so treat their output as untrusted code: that is why Zeta forces careful review when a Local AI member changed files (condition 11). Keep the address private (it is not in this repo), and do not give Local AI members work you would not send over an open line.
+
+**What stays local, and what does not.** Only the members you pick in Settings → Team send their model calls to Ollama. Uno itself and every other member still call Anthropic, so your code is still sent to Anthropic. Local AI does not make a session private.
+
+**Install** (once, on the Mac that runs `uno`):
 ```bash
-uno() { claude "$@"; }
-uno-local() {
-  local m="${UNO_LOCAL_MODEL:-qwen3-coder:30b}"
-  local p="$(python3 -c 'import json,os; e=json.load(open(os.path.expanduser("~/.claude/plugins/installed_plugins.json")))["plugins"]["core@uno"]; print(e[0]["installPath"])')"
-  CLAUDE_CONFIG_DIR=~/.claude-local ANTHROPIC_AUTH_TOKEN=ollama ANTHROPIC_API_KEY="" \
-  ANTHROPIC_BASE_URL="$UNO_LOCAL_URL" ANTHROPIC_MODEL="$m" \
-  ANTHROPIC_DEFAULT_OPUS_MODEL="$m" ANTHROPIC_DEFAULT_SONNET_MODEL="$m" ANTHROPIC_DEFAULT_HAIKU_MODEL="$m" \
-  claude --model "$m" --plugin-dir "$p" "$@"
-}
-export UNO_LOCAL_URL=http://<ollama-host>:<port>
+pipx install 'litellm[proxy]'
+pipx inject litellm a2a-sdk          # fixes "TypeError: NoneType takes no arguments" at start-up
+mkdir -p ~/UNO/litellm && cd ~/UNO/litellm
+(umask 077; printf 'sk-%s\n' "$(openssl rand -hex 24)" > master.key)   # master key: a private file, never pasted anywhere
+cp ~/UNO/uno/docs/local-ai/litellm.example.yaml ~/UNO/litellm/config.yaml   # then edit it for your models
+OLLAMA_BASE=http://<your-ollama-host>:11434 LITELLM_MASTER_KEY="$(cat ~/UNO/litellm/master.key)" \
+  litellm --config ~/UNO/litellm/config.yaml --host 127.0.0.1 --port 4000
 ```
-- Set `OLLAMA_CONTEXT_LENGTH` (e.g. 65536) on the server; small contexts make the model forget UNO's rules mid-task.
-- `CLAUDE_CONFIG_DIR` keeps local-model history apart, so `--continue` never sends code read by the local model to Anthropic. Start a new session when you switch.
-- Plans, tasks and approvals in `.uno` are shared by both. A plan approved in a local session records `backend:` and its PR is always `review: careful`.
-- Some models' chat templates fail on tool-result turns ("500 no user query found in messages"); `qwen3-coder` works better than general Qwen models for this.
-- After updating anything: `sh ~/UNO/uno/scripts/smoke_test.sh ~/UNO/projects/<project> local`.
+Each `model_name` in the config is a codename UNO shows and stores (`local:<Name>`); it must not start with `claude` and must not be `opus`, `sonnet` or `haiku`. Set `supports_function_calling: true` only for models that passed the tool test below. "ERROR" lines about the UI path at start-up are harmless.
+
+**The `uno` function** (replaces the old shell functions in `~/.zshrc`; delete the old Ollama function and its `export` line, see `CHANGELOG.md`):
+```bash
+uno() {
+  local p e
+  p="$(python3 -c 'import json,os; e=json.load(open(os.path.expanduser("~/.claude/plugins/installed_plugins.json")))["plugins"]["core@uno"]; print(e[0]["installPath"])')"
+  e="$(python3 "$p/scripts/local_ai.py" launch)"
+  ( eval "$e"; claude "$@" )
+}
+export UNO_LOCAL_AI_URL=http://127.0.0.1:4000
+```
+With `UNO_LOCAL_AI_URL` unset, `uno` behaves as before: nothing is probed, and if an earlier `uno` start used Local AI, the launcher puts every agent file back to its original model. So to turn Local AI off, remove the `export UNO_LOCAL_AI_URL` line, open a new terminal and start `uno` once.
+
+**What the launcher does on each `uno`** (`plugins/core/scripts/local_ai.py launch`):
+- Reads the master key from `~/UNO/litellm/master.key`. It must be a regular file owned by you, mode 0600, not a symlink; otherwise Local AI counts as down and it warns. The launcher never writes the key to a log, the state file or its warnings. It is in the session's environment (`ANTHROPIC_CUSTOM_HEADERS`), so every tool, hook and MCP process of a `uno` session can read it: do not run `env` or print the environment in a `uno` session.
+- Probes `<url>/health/liveliness`, then `<url>/model/info` (2 seconds each) with the key and writes `~/UNO/data/local-ai-state.json` (up or down, the models, their tool support).
+- Rewrites only the `model:` line of the installed plugin's agent files: a Local AI member gets its Local AI name when LiteLLM is up and the fallback when it is down (Settings → Team picks the fallback: Sonnet by default, Opus, Haiku or the main model); other members get their original line back. When LiteLLM is up but a pinned model is not in its list (renamed or removed in `config.yaml`) or cannot use tools, that member gets the fallback too, with one warning that names the member and the model. On any error it restores the originals, warns and still starts `uno`.
+- When up, prints three exports: `ANTHROPIC_BASE_URL`, `ANTHROPIC_CUSTOM_HEADERS` (the key header) and `CLAUDE_CODE_MAX_CONTEXT_TOKENS` (`context_tokens` in `team-models.json`, default 65536, range 16384 to 262144).
+- In a `uno` session through Local AI, Uno calls Local AI members without `model:`. The agent files are shared by every session, so in any other session (the Claude app's Code tab, a plain `claude`) Uno passes the fallback alias and the `guard_model` hook requires it; pinned members then run on the fallback. Each plan carries a `- Local AI: ...` line. A plan approved in such a session records `backend:local-ai`; the dashboard does not count that as a local approval.
+
+**Models tested on 17 Dec 2026** (read a file, write an upper-case copy):
+
+| Name | Model | Result |
+| --- | --- | --- |
+| Transcendence | `gemma4:26b` | Usable |
+| Elysium | `qwen4:35b-a3b` | Usable |
+| Genesis | `deepseek-r1:32b` | Listed, not selectable: wrote tool calls as text and reported done with no file |
+| Aether | `llama3.3:70b-instruct-q2_K` | Listed, not selectable: over 3 minutes |
+
+If Ollama is down while LiteLLM is up, LiteLLM's own fallback answers with Claude Sonnet. A pinned name that LiteLLM no longer lists has no fallback entry there, so the launcher writes UNO's fallback for it instead (see above).
+
+**Testing a change before it is pushed.** The launcher edits only the installed plugin copy. A session started with `claude --plugin-dir ~/UNO/uno/plugins/core` gets the exports but not the Local AI model pins, so Local AI members run on their original models there.
+
+**Troubleshooting:** `TypeError: NoneType takes no arguments` at LiteLLM start means `pipx inject litellm a2a-sdk` is missing. "Config file not found" means the config is not at `~/UNO/litellm/config.yaml`. A "Local AI unavailable" warning at `uno` start means LiteLLM is not running, `UNO_LOCAL_AI_URL` is wrong, or the key file is missing or not mode 0600.
+
+**After updating anything:** `sh ~/UNO/uno/scripts/smoke_test.sh ~/UNO/projects/<project> local-ai`.

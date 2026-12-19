@@ -93,7 +93,7 @@ fn snapshot_json(s: &Snapshot) -> Value {
         "autonomy": e.autonomy, "onboarding": e.onboarding, "notes": e.notes,
     })).collect();
     let zones: BTreeMap<&String, Value> = s.zones.iter().map(|(k, (f, r))| (k, json!({"forbidden": f, "review": r}))).collect();
-    json!({"registry": registry, "preview": s.preview, "zones": zones, "team": s.team, "team_error": s.team_error, "team_newer": s.team_newer})
+    json!({"registry": registry, "preview": s.preview, "zones": zones, "team": s.team, "team_fallback": s.team_fallback, "team_error": s.team_error, "team_newer": s.team_newer})
 }
 
 pub(crate) async fn get_settings<S, M, P, C, F, T, V>(State(sh): State<Sh<S, M, P, C, F, T, V>>, headers: HeaderMap) -> Response

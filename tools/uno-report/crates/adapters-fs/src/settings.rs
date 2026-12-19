@@ -82,6 +82,14 @@ impl FsSettings {
         }
     }
 
+    /// The launcher's `local-ai-state.json`, read-only and local: a plain file (never a link) of at most
+    /// 256 KB. Nothing else about Local AI is read here, and nothing is sent anywhere.
+    fn local_ai_state(&self) -> Option<domain::LocalAiState> {
+        let path = self.data.join("local-ai-state.json");
+        fs::symlink_metadata(&path).ok().filter(|m| m.file_type().is_file() && m.len() <= 256 * 1024)?;
+        domain::read_local_ai(&fs::read_to_string(&path).ok()?)
+    }
+
     fn settings_json(&self) -> PathBuf {
         self.data.join("settings.json")
     }
@@ -140,14 +148,18 @@ impl SettingsStore for FsSettings {
             note(&FileRef::Registry, &b);
             snap.registry = domain::read_registry(&String::from_utf8_lossy(&b));
         }
+        snap.team_fallback = domain::read_team("").1;
+        snap.team_context_tokens = domain::read_team_context_tokens("");
         if let Some(b) = self.bytes(&FileRef::Team) {
             note(&FileRef::Team, &b);
             let text = String::from_utf8_lossy(&b);
             if !text.trim().is_empty() {
-                (snap.team, snap.team_error) = domain::read_team(&text);
+                (snap.team, snap.team_fallback, snap.team_error) = domain::read_team(&text);
+                snap.team_context_tokens = domain::read_team_context_tokens(&text);
                 snap.team_newer = domain::team_is_newer(&text);
             }
         }
+        snap.local_ai = self.local_ai_state();
         let mut names: Vec<String> = fs::read_dir(&self.data)
             .map(|d| d.flatten().filter(|e| e.path().is_dir()).map(|e| e.file_name().to_string_lossy().to_string()).collect())
             .unwrap_or_default();

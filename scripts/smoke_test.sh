@@ -1,7 +1,9 @@
 #!/bin/sh
-# UNO smoke test — run after updating Claude Code, Ollama or UNO.
-# Usage:  sh ~/UNO/uno/scripts/smoke_test.sh <onboarded-project-folder> [local]
-#   local = also test the Ollama session (same settings as the uno-local shell function)
+# UNO smoke test — run after updating Claude Code, LiteLLM, Ollama or UNO.
+# Usage:  sh ~/UNO/uno/scripts/smoke_test.sh <onboarded-project-folder> [local-ai]
+#   local-ai = also test Local AI: UNO_LOCAL_AI_URL must be set; runs the launcher (as the uno shell function does),
+#   checks LiteLLM is up, one Ollama model answers through it, and a real session through LiteLLM loads UNO's hooks.
+#   Like a `uno` start, it rewrites the shared agent files (under any open `uno` session too).
 # Checks: hook logic, routing, acceptance, capture, doc_check, agent and skill instruction tests pass; the installed core@uno plugin
 #   has the repo's version (since v0.5.40 the one source for Terminal and the Claude app); a real Claude Code
 #   session with that plugin loads UNO's hooks.
@@ -50,18 +52,32 @@ run() {  # $1 label, $2 plugin dir ("" = the installed plugin), rest: env assign
   fi
 }
 run "claude" "" UNO_SMOKE=1
-if [ "${2:-}" = "local" ]; then
-  : "${UNO_LOCAL_URL:?set UNO_LOCAL_URL to your Ollama address}"
-  m="${UNO_LOCAL_MODEL:-qwen3-coder:30b}"
-  v=$(curl -s -m 10 "$UNO_LOCAL_URL/api/version") && pass "ollama reachable $v" || fail "ollama not reachable at $UNO_LOCAL_URL"
-  curl -s -m 10 "$UNO_LOCAL_URL/api/tags" | grep -q "\"$m\"" && pass "ollama has $m" || fail "ollama has no model $m"
-  r=$(curl -s -m 180 "$UNO_LOCAL_URL/v1/messages" -H "content-type: application/json" -H "x-api-key: ollama" \
-      -d "{\"model\":\"$m\",\"max_tokens\":300,\"messages\":[{\"role\":\"user\",\"content\":\"reply with the word ok\"}]}")
-  case "$r" in *'"type":"message"'*) pass "ollama answers in Anthropic format";; *) fail "ollama /v1/messages: $(echo "$r" | head -c 200)";; esac
-  # uno-local has its own config folder, so it loads the installed plugin by path, as the shell function does.
-  run "ollama $m" "${INSTALLED%/}" CLAUDE_CONFIG_DIR="$HOME/.claude-local" ANTHROPIC_AUTH_TOKEN=ollama ANTHROPIC_API_KEY= \
-      ANTHROPIC_BASE_URL="$UNO_LOCAL_URL" ANTHROPIC_MODEL="$m" \
-      ANTHROPIC_DEFAULT_OPUS_MODEL="$m" ANTHROPIC_DEFAULT_SONNET_MODEL="$m" ANTHROPIC_DEFAULT_HAIKU_MODEL="$m"
+if [ "${2:-}" = "local-ai" ]; then
+  : "${UNO_LOCAL_AI_URL:?set UNO_LOCAL_AI_URL to your LiteLLM address}"
+  # The same launcher call as the uno shell function. It prints the exports only when LiteLLM is up (and the key file is private).
+  e=$(python3 "${INSTALLED%/}/scripts/local_ai.py" launch)
+  if [ -z "$e" ]; then
+    fail "Local AI is down (launcher printed no exports): LiteLLM not reachable at $UNO_LOCAL_AI_URL, or ~/UNO/litellm/master.key is missing or not mode 0600"
+  else
+    pass "LiteLLM up; launcher printed its exports"
+    eval "$e"   # ANTHROPIC_BASE_URL, ANTHROPIC_CUSTOM_HEADERS (holds the key: never echoed here), CLAUDE_CODE_MAX_CONTEXT_TOKENS
+    m=$(python3 -c 'import json,os,sys
+try:
+    d = json.load(open(os.path.expanduser("~/UNO/data/local-ai-state.json")))
+except Exception:
+    d = {}
+print(next((x["name"] for x in d.get("models", []) if x.get("tools")), ""))' 2>/dev/null)
+    if [ -z "$m" ]; then
+      fail "no Local AI model with tool use in ~/UNO/data/local-ai-state.json"
+    else
+      # The key header goes to curl on stdin (printf is a shell builtin), never as an argument that `ps` would show.
+      r=$(printf '%s\n' "$ANTHROPIC_CUSTOM_HEADERS" | curl -s -m 180 "$ANTHROPIC_BASE_URL/v1/messages" -H "content-type: application/json" -H @- \
+          -d "{\"model\":\"$m\",\"max_tokens\":300,\"messages\":[{\"role\":\"user\",\"content\":\"reply with the word ok\"}]}")
+      case "$r" in *'"type":"message"'*) pass "Local AI model $m answers through LiteLLM";; *) fail "LiteLLM /v1/messages with $m: $(echo "$r" | head -c 200)";; esac
+    fi
+    # The exports above are already in this shell, so this real session goes through LiteLLM; the hook blocks it before a model call.
+    run "local-ai" "" UNO_SMOKE=1
+  fi
 fi
 echo "---- $ok passed, $bad failed"
 [ "$bad" -eq 0 ]

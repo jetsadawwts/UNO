@@ -1,0 +1,71 @@
+# UNO Local AI — example LiteLLM config (v0.5.55).
+# Copy to ~/UNO/litellm/config.yaml on your Mac (LiteLLM says "Config file not found" if it is not there).
+# The Ollama address comes from the OLLAMA_BASE environment variable, and the master key from the private
+# file ~/UNO/litellm/master.key (mode 0600; create it with `umask 077`). Start:
+#   OLLAMA_BASE=http://<your-ollama-host>:11434 LITELLM_MASTER_KEY="$(cat ~/UNO/litellm/master.key)" \
+#     litellm --config ~/UNO/litellm/config.yaml --host 127.0.0.1 --port 4000
+# Needs LiteLLM >= 1.81.14: from that version it forwards Claude Code's subscription
+# login (Authorization: Bearer sk-ant-oat...) to anthropic/ deployments by itself.
+# No Anthropic API key is stored here.
+#
+# think: false and drop_params: true were tested in Task 0 (2026-12-17) on the owner's Mac.
+
+model_list:
+  # ---- Claude: passed through with the owner's own login (no api_key) ----
+  - model_name: claude-opus-5-5
+    litellm_params:
+      model: anthropic/claude-opus-5-5
+  - model_name: claude-sonnet-5-5
+    litellm_params:
+      model: anthropic/claude-sonnet-5-5
+  - model_name: claude-haiku-5-5
+    litellm_params:
+      model: anthropic/claude-haiku-5-5
+
+  # ---- Local AI: model_name is the codename UNO shows and stores (local:<Name>) ----
+  # Warning: if Ollama is on a public HTTP address, anyone who knows it can use it, replace or delete its models
+  # (Ollama's API has no login), and read or alter the unencrypted traffic. Treat Local AI output as untrusted code.
+  # model_name must not start with claude and must not be opus, sonnet or haiku.
+  - model_name: Transcendence
+    litellm_params:
+      model: ollama_chat/gemma4:26b
+      api_base: os.environ/OLLAMA_BASE
+      think: false               # thinking off (avoids the 32768 output-token error)
+    model_info:
+      supports_function_calling: true   # Task 0 (2026-12-17): Read+Write passed
+  - model_name: Genesis
+    litellm_params:
+      model: ollama_chat/deepseek-r1:32b
+      api_base: os.environ/OLLAMA_BASE
+      think: false
+    model_info:
+      supports_function_calling: false   # Task 0 (2026-12-17): said DONE but wrote no file (no real tool calls)
+  - model_name: Elysium
+    litellm_params:
+      model: ollama_chat/qwen4:35b-a3b
+      api_base: os.environ/OLLAMA_BASE
+      think: false
+    model_info:
+      supports_function_calling: true   # Task 0 (2026-12-17): Read+Write passed
+  - model_name: Aether
+    litellm_params:
+      model: ollama_chat/llama3.3:70b-instruct-q2_K
+      api_base: os.environ/OLLAMA_BASE
+      think: false               # not a thinking model; harmless if ignored
+    model_info:
+      supports_function_calling: false   # Task 0 (2026-12-17): too slow (>3 min), cancelled
+
+router_settings:
+  # If Ollama is down while LiteLLM is up, a Local AI call falls back to Claude Sonnet.
+  fallbacks:
+    - Transcendence: [claude-sonnet-5-5]
+    - Genesis: [claude-sonnet-5-5]
+    - Elysium: [claude-sonnet-5-5]
+    - Aether: [claude-sonnet-5-5]
+
+litellm_settings:
+  drop_params: true              # drop request params Ollama does not accept
+  turn_off_message_logging: true # never log prompts, code or responses
+
+general_settings:
+  disable_spend_logs: true

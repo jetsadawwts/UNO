@@ -5,6 +5,8 @@ Reads the new part of the session transcript that Claude Code already keeps and 
 numbers to .uno/tokens.log: time, session, member (`uno` or the agent type), model and four counts.
 Since v0.5.47 a line also has `expected`: the `model:` of the member's agent file in this plugin
 (empty for Uno, for `inherit`, and for agents of other plugins), so the dashboard can flag a wrong model.
+Since v0.5.55 a member pinned to Local AI (`local:<Name>`) expects `<Name>` while `~/UNO/data/local-ai-state.json` says Local AI is up,
+and the Local AI fallback while it is down; with no state file nothing is compared.
 It never copies a prompt, an answer, a command or a path. The place it has read up to is kept as a
 byte position only (.uno/tokens_pos.json), never as a path.
 
@@ -96,32 +98,68 @@ def pinned_model(ident):
     return ""
 
 
-def team_pin(ident, pins=None):
-    """The owner's pin for this member from team-models.json ("" = none/auto; "inherit" kept)."""
+def team_config():
+    """(members, fallback) from team-models.json; ({}, "sonnet") on any error."""
     try:
-        if pins is None:
-            scripts = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "scripts")
-            if scripts not in sys.path:
-                sys.path.insert(0, scripts)
-            import team_models
-            pins, _ = team_models.load(team_models.default_path())
-        return pins.get(ident, "")
+        scripts = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "scripts")
+        if scripts not in sys.path:
+            sys.path.insert(0, scripts)
+        import team_models
+        cfg = team_models.load(team_models.default_path())
+        return cfg.members, cfg.fallback
     except Exception:
-        return ""
+        return {}, "sonnet"
 
 
-def expected_model(agent_type, pins=None):
+def local_ai_state_path():
+    """The launcher's state file, found through the passwd home (never $HOME or another env variable)."""
+    import pwd
+    return os.path.join(pwd.getpwuid(os.getuid()).pw_dir, "UNO", "data", "local-ai-state.json")
+
+
+def local_ai_up(path=None):
+    """True/False from local-ai-state.json's `up`; None when the file is missing, unreadable or the wrong shape."""
+    try:
+        with open(path or local_ai_state_path(), encoding="utf-8") as fh:
+            doc = json.load(fh)
+    except Exception:
+        return None
+    up = doc.get("up") if isinstance(doc, dict) else None
+    return up if isinstance(up, bool) else None
+
+
+def alias_model(alias):
+    """opus|sonnet|haiku through ANTHROPIC_DEFAULT_<ALIAS>_MODEL when set; anything else unchanged."""
+    if alias.lower() in ("opus", "sonnet", "haiku"):
+        return safe_env("ANTHROPIC_DEFAULT_%s_MODEL" % alias.upper()) or alias
+    return alias
+
+
+def expected_model(agent_type, pins=None, fallback=None, state_path=None):
     """What a `core:<id>` member should run on, in the order Claude Code resolves it, else "".
 
+    0. a Local AI pin (local:<Name>, v0.5.55): <Name> when local-ai-state.json says up, else the Local AI fallback
+       (same alias rule; `inherit` = step 3); no or bad state file = "" (nothing to compare against);
     1. the owner's alias pin from team-models.json (through ANTHROPIC_DEFAULT_<ALIAS>_MODEL when set);
        an `inherit` pin skips this step; 2. the agent file's `model:` (same alias rule);
-    3. CLAUDE_CODE_SUBAGENT_MODEL; 4. "" (Uno's model). `pins` is for tests.
+    3. CLAUDE_CODE_SUBAGENT_MODEL; 4. "" (Uno's model). `pins`, `fallback` and `state_path` are for tests.
     """
     try:
         prefix, _, ident = agent_type.partition(":")
         if prefix != "core" or not AGENT_ID.fullmatch(ident):
             return ""
-        pin = team_pin(ident, pins)
+        if pins is None:
+            pins, fallback = team_config()
+        pin = pins.get(ident, "")
+        if pin.startswith("local:"):
+            up = local_ai_up(state_path)
+            if up is None:
+                return ""
+            want = pin[len("local:"):] if up else (fallback or "sonnet")
+            if want == "inherit":  # no model: line in the agent file
+                return safe_env("CLAUDE_CODE_SUBAGENT_MODEL")
+            want = alias_model(want)
+            return want if SAFE_NAME.fullmatch(want) else ""
         if pin == "inherit":
             pin = ""
         if not pin:
@@ -129,10 +167,8 @@ def expected_model(agent_type, pins=None):
                 pin = pinned_model(ident)
             except OSError:
                 pin = ""
-        if pin.lower() in ("opus", "sonnet", "haiku"):
-            return safe_env("ANTHROPIC_DEFAULT_%s_MODEL" % pin.upper()) or pin
-        return pin or safe_env("CLAUDE_CODE_SUBAGENT_MODEL")
-    except (OSError, ValueError):
+        return alias_model(pin) if pin else safe_env("CLAUDE_CODE_SUBAGENT_MODEL")
+    except (OSError, ValueError, AttributeError):
         return ""
 
 

@@ -135,6 +135,17 @@ def main():
     line = [l for l in open(t9).read().splitlines() if l.startswith("Approved-by:")][-1]
     check("approval records local backend and model",
           "backend:ollama.example:11434" in line and "model:qwen3-coder:30b" in line, True)
+    for t, url, local_url, extra, want in (
+            ("T10", "http://127.0.0.1:4000", "http://127.0.0.1:4000/", {}, "backend:local-ai model:claude"),
+            ("T11", "http://127.0.0.1:4000/", "http://127.0.0.1:4000", {"ANTHROPIC_MODEL": "Elysium"},
+             "backend:local-ai model:Elysium"),
+            ("T12", "http://127.0.0.1:4000", "http://127.0.0.1:4001", {}, "backend:127.0.0.1:4000 ")):
+        tp = os.path.join(data, "plans", t + ".md")
+        open(tp, "w").write(FULL_PLAN.format(t=t))
+        hook("approve_on_prompt.py", {"prompt": "approve " + t}, repo,
+             dict({"ANTHROPIC_BASE_URL": url, "UNO_LOCAL_AI_URL": local_url}, **extra))
+        line = [l for l in open(tp).read().splitlines() if l.startswith("Approved-by:")][-1]
+        check("backend_is_local_ai_when_url_matches: %s" % t, want in line, True)
 
     # --- after approval ---
     check("plan: edit after approval", hook("guard_plan.py", edit("src/a.ts"), repo)[0], 0)

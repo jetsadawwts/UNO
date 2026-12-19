@@ -240,7 +240,7 @@ fn team_table_has_a_select_per_member_disabled_when_locked() {
         let tag = tag.split('>').next().unwrap();
         assert!(tag.contains("data-file=\"team\"") && tag.contains("data-project=\"\"") && tag.contains(" disabled"), "{id}: <{tag}");
     }
-    assert_eq!(team.matches("<select ").count(), 12);
+    assert_eq!(team.matches("<select ").count(), 13, "twelve members and the Local AI fallback");
     assert_eq!(team.split("</tr>").next().unwrap().matches("<th>").count(), 4, "four columns");
     assert!(team.contains("<th><span class=\"l-en\">Used</span><span class=\"l-th\">ใช้จริง</span></th>") && !team.contains("7 วัน") && !team.contains("7 days"));
     let eps = team.split("data-field=\"security-reviewer\"").nth(1).unwrap().split("</select>").next().unwrap();
@@ -408,4 +408,154 @@ fn linked_field_cannot_be_saved() {
     let e = domain::validate(&[ch], &snap());
     assert_eq!(e.len(), 1);
     assert!(e[0].en.contains("/core:link"), "{e:?}");
+}
+
+fn local_ai(up: bool, models: &[(&str, &str, bool)], checked: &str) -> domain::LocalAiState {
+    domain::LocalAiState {
+        up,
+        models: models.iter().map(|(n, m, t)| domain::LocalModel { name: n.to_string(), model: m.to_string(), tools: *t }).collect(),
+        context_tokens: 65536,
+        checked: checked.into(),
+    }
+}
+
+/// The team pane of a live page: from `id="s-team"` to the end of the member table.
+fn team_pane(sn: &domain::Snapshot) -> String {
+    let page = settings_page(&PageMode::Live, Some("abc"), Some(sn));
+    page.split("id=\"s-team\"").nth(1).expect("team pane").split("</table>").next().unwrap().to_string()
+}
+
+/// The `<select>` of one member, up to its closing tag.
+fn member_select<'a>(team: &'a str, id: &str) -> &'a str {
+    team.split(&format!("data-field=\"{id}\"")).nth(1).unwrap().split("</select>").next().unwrap()
+}
+
+#[test]
+fn local_ai_models_become_options() {
+    let mut sn = snap();
+    sn.local_ai = Some(local_ai(true, &[("Elysium", "qwen4:35b-a3b", true), ("Genesis", "gemma4:26b", true)], "2026-12-17T03:04:05Z"));
+    let team = team_pane(&sn);
+    for id in domain::MEMBER_IDS {
+        let sel = member_select(&team, id);
+        for v in ["auto", "inherit", "opus", "sonnet", "haiku"] {
+            assert!(sel.contains(&format!("<option value=\"{v}\"")), "{id}: {v}");
+        }
+        assert!(sel.contains("<option value=\"local:Elysium\">Elysium (qwen4:35b-a3b)</option>"), "{id}: {sel}");
+        assert!(sel.contains("<option value=\"local:Genesis\">Genesis (gemma4:26b)</option>"), "{id}");
+        assert!(sel.find("local:Elysium") < sel.find("local:Genesis"), "state order kept");
+        assert!(!sel.contains("cannot use tools") && !sel.contains("not in the latest"), "{id}");
+    }
+    // a pinned one is the selected option, and data-old carries the value the server sees
+    sn.team.insert("developer".into(), "local:Genesis".into());
+    let dev = member_select(&team_pane(&sn), "developer").to_string();
+    assert!(dev.starts_with(" data-old=\"local:Genesis\"") && dev.contains("<option value=\"local:Genesis\" selected>Genesis (gemma4:26b)</option>"), "{dev}");
+    // names and models are escaped
+    sn.local_ai = Some(local_ai(true, &[("a.b", "x<y>\"z\"", true)], ""));
+    let team = team_pane(&sn);
+    assert!(team.contains("a.b (x&lt;y&gt;&quot;z&quot;)") && !team.contains("x<y>"), "model text is escaped");
+}
+
+#[test]
+fn team_intro_says_local_ai_members_are_called_without_a_model() {
+    let page = settings_page(&PageMode::Live, Some("abc"), Some(&snap()));
+    let intro = page.split("data-pane=\"team\"").nth(1).expect("team section").split("id=\"s-team\"").next().unwrap();
+    assert!(!intro.contains("passes the pinned model every time"), "{intro}");
+    assert!(intro.contains("A Local AI member is called without a model in a uno session through Local AI"), "{intro}");
+    assert!(intro.contains("สมาชิก Local AI ถูกเรียกโดยไม่ใส่โมเดล"), "{intro}");
+}
+
+#[test]
+fn tool_less_model_is_disabled_and_refused() {
+    let mut sn = snap();
+    sn.local_ai = Some(local_ai(true, &[("Elysium", "qwen4:35b-a3b", true), ("Mu", "tiny:1b", false)], "2026-12-17T03:04:05Z"));
+    let team = team_pane(&sn);
+    let alpha = member_select(&team, "intake-triager");
+    let tool_less = alpha.split("<option ").find(|o| o.starts_with("value=\"local:Mu\"")).expect("the model is listed");
+    let tool_less = tool_less.split("</option>").next().unwrap();
+    assert!(tool_less.contains(" disabled>"), "{tool_less}");
+    assert!(tool_less.contains("เรียกเครื่องมือไม่ได้ / cannot use tools") && tool_less.contains("Mu (tiny:1b)"), "{tool_less}");
+    assert!(!alpha.split("<option ").find(|o| o.starts_with("value=\"local:Elysium\"")).unwrap().contains("disabled"));
+    // the server refuses it too: the page is not the only gate
+    let change = |new: &str| domain::Change { file: domain::SettingFile::Team, project: "".into(), field: "developer".into(), old: "auto".into(), new: new.into(), confirm: None };
+    let errs = domain::validate(&[change("local:Mu")], &sn);
+    assert_eq!(errs.len(), 1);
+    assert!(errs[0].en.contains("cannot use tools") && errs[0].th.contains("เรียกเครื่องมือไม่ได้"));
+    assert!(domain::validate(&[change("local:Elysium")], &sn).is_empty());
+}
+
+#[test]
+fn saved_model_missing_from_state_is_kept() {
+    let mut sn = snap();
+    sn.team.insert("architect".into(), "local:Gone".into());
+    // with a state that no longer lists it ...
+    sn.local_ai = Some(local_ai(true, &[("Elysium", "qwen4:35b-a3b", true)], "2026-12-17T03:04:05Z"));
+    let team = team_pane(&sn);
+    let sel = member_select(&team, "architect");
+    assert!(sel.starts_with(" data-old=\"local:Gone\""), "{sel}");
+    assert!(sel.contains("<option value=\"local:Gone\" selected>"), "stays selected: {sel}");
+    let opt = sel.split("<option value=\"local:Gone\" selected>").nth(1).unwrap().split("</option>").next().unwrap();
+    assert!(opt.contains("Gone") && opt.contains("ไม่พบใน Local AI ล่าสุด / not in the latest Local AI list"), "{opt}");
+    assert!(!opt.contains("disabled") && !sel.contains("local:Gone\" disabled"), "still saveable");
+    assert_eq!(team.matches("local:Gone").count(), 2, "data-old and the option, in that member's select only");
+    // ... and with no state file at all
+    sn.local_ai = None;
+    assert!(member_select(&team_pane(&sn), "architect").contains("<option value=\"local:Gone\" selected>"));
+    // the server still accepts keeping or re-saving it
+    let change = domain::Change { file: domain::SettingFile::Team, project: "".into(), field: "architect".into(), old: "auto".into(), new: "local:Gone".into(), confirm: None };
+    assert!(domain::validate(&[change], &sn).is_empty());
+}
+
+#[test]
+fn fallback_select_saves() {
+    let mut sn = snap();
+    sn.team_fallback = "opus".into();
+    let team = team_pane(&sn);
+    let sel = team.split("data-field=\"local_fallback\"").nth(1).expect("fallback select").split("</select>").next().unwrap();
+    assert!(sel.starts_with(" data-old=\"opus\""), "{sel}");
+    let tag = team.split("<select ").find(|t| t.contains("data-field=\"local_fallback\"")).unwrap().split('>').next().unwrap();
+    assert!(tag.contains("data-file=\"team\"") && tag.contains("data-project=\"\"") && tag.contains(" disabled"), "{tag}");
+    assert!(sel.contains("<option value=\"opus\" selected>"), "{sel}");
+    for v in ["sonnet", "haiku", "inherit"] {
+        assert!(sel.contains(&format!("<option value=\"{v}\"")), "{v}");
+    }
+    assert!(!sel.contains("value=\"auto\"") && !sel.contains("local:"), "only the four aliases");
+    assert!(sel.contains("ตามตัวหลัก"));
+    assert!(team.contains("ถ้า Local AI ใช้ไม่ได้ ให้ใช้ / If Local AI is unavailable, use") || (team.contains("ถ้า Local AI ใช้ไม่ได้ ให้ใช้") && team.contains("If Local AI is unavailable, use")), "label");
+    // unset (a snapshot that never read the file) shows the default, Sonnet
+    sn.team_fallback = String::new();
+    assert!(team_pane(&sn).split("data-field=\"local_fallback\"").nth(1).unwrap().starts_with(" data-old=\"sonnet\""));
+    // a newer file locks it like the member selects
+    sn.team_newer = true;
+    assert!(team_pane(&sn).contains("data-field=\"local_fallback\" data-old=\"sonnet\" aria-label=\"local_fallback\" data-locked disabled"));
+    // the page script reads it from the snapshot's team_fallback and shows its own review row
+    let page = settings_page(&PageMode::Live, Some("abc"), Some(&snap()));
+    assert!(page.contains("snap.team_fallback"), "fill() takes the fallback from the snapshot");
+    assert!(page.contains("Takes effect the next time you start uno") && page.contains("มีผลเมื่อเปิด uno ครั้งถัดไป"), "confirm-dialog effect line");
+    assert!(!page.contains("Applies to the next call"), "the old effect line is gone");
+}
+
+#[test]
+fn status_line_three_states() {
+    let status = |sn: &domain::Snapshot| {
+        let t = team_pane(sn);
+        let i = t.find("class=\"lai-status ").expect("status line");
+        t[i..].split("</p>").next().unwrap().to_string()
+    };
+    let mut sn = snap();
+    let none = status(&sn);
+    assert!(none.contains("Local AI: ยังไม่ได้ตั้ง") && none.contains("Local AI: not set up"), "{none}");
+    sn.local_ai = Some(local_ai(true, &[], "2026-12-17T03:04:05Z"));
+    let up = status(&sn);
+    assert!(up.contains("Local AI: ทำงาน (เช็กล่าสุด 2026-12-17 03:04 UTC)") && up.contains("Local AI: running (last checked 2026-12-17 03:04 UTC)"), "{up}");
+    sn.local_ai = Some(local_ai(false, &[], "2026-12-17T03:10:00Z"));
+    let down = status(&sn);
+    assert!(down.contains("Local AI: ใช้ไม่ได้") && down.contains("Local AI: unavailable") && down.contains("2026-12-17 03:10 UTC"), "{down}");
+    assert!(!down.contains("ทำงาน") && !down.contains("running"));
+    // a time that is not the launcher's shape is shown escaped, not trusted
+    sn.local_ai = Some(local_ai(true, &[], "<b>x</b>"));
+    let odd = status(&sn);
+    assert!(odd.contains("&lt;b&gt;x&lt;/b&gt;") && !odd.contains("<b>x"), "{odd}");
+    // the status line is part of the s-team block that the live page swaps
+    let page = settings_page(&PageMode::Live, Some("abc"), Some(&sn));
+    assert!(page.split("id=\"s-team\"").nth(1).unwrap().contains("lai-status"));
 }

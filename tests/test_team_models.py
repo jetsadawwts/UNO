@@ -38,6 +38,12 @@ gm = load_module("guard_model", HOOK)
 tt = load_module("trace_tokens", os.path.join(CORE, "hooks", "trace_tokens.py"))
 
 
+def ld(path):
+    """The v1-shaped view of load(): (members, error)."""
+    r = tm.load(path)
+    return r.members, r.error
+
+
 def call(sub, model=None, tool="Agent"):
     ti = {"subagent_type": sub, "description": "x", "prompt": "y"}
     if model is not None:
@@ -63,7 +69,19 @@ def run_hook(pins_file, event, raw=None, proj=None):
             os.environ["CLAUDE_PROJECT_DIR"] = old[2]
 
 
+LOCAL_SESSION = {"ANTHROPIC_BASE_URL": "http://127.0.0.1:4000", "UNO_LOCAL_AI_URL": "http://127.0.0.1:4000"}
+SESSION_KEYS = ("ANTHROPIC_BASE_URL", "UNO_LOCAL_AI_URL")
+
+
+def session_env(env):
+    """Set exactly these session variables (the others of SESSION_KEYS are removed) in this process."""
+    for k in SESSION_KEYS:
+        os.environ.pop(k, None)
+    os.environ.update(env)
+
+
 def main():
+    session_env({})
     tmp = tempfile.mkdtemp()
     try:
         pf = os.path.join(tmp, "team-models.json")
@@ -111,6 +129,58 @@ def main():
         check("deny_reason_names_member_value_and_fix_in_both_languages: Thai",
               "เรียกอีกครั้งโดยใส่ model: opus" in out and "Lambda" in out.split("\n")[1], True)
 
+        # Local AI pin in a Local AI session (ANTHROPIC_BASE_URL = UNO_LOCAL_AI_URL): the agent file carries the model,
+        # so any `model` parameter is refused
+        lpins = {"developer": "local:Elysium"}
+        write(json.dumps({"version": 2, "members": lpins}))
+        session_env(LOCAL_SESSION)
+        for m in ("sonnet", "opus", "haiku", "inherit", "Elysium", "local:Elysium", ""):
+            check("local_ai_pin_refuses_any_model_param: %r" % m, run_hook(pf, call("core:developer", m))[0], 2)
+        check("local_ai_pin_allows_no_model", run_hook(pf, call("core:developer"))[0], 0)
+        check("local_ai_pin_allows_no_model: Task tool", run_hook(pf, call("core:developer", tool="Task"))[0], 0)
+        code, out = run_hook(pf, call("core:developer", "Elysium"))
+        check("local_ai_pin deny reason: English", "Mu" in out and "local:Elysium" in out and "call again without model" in out, True)
+        check("local_ai_pin deny reason: Thai", "เรียกอีกครั้งโดยไม่ใส่ model" in out, True)
+        check("local_ai_pin: other members unchanged", run_hook(pf, call("core:architect", "haiku"))[0], 0)
+        session_env({"ANTHROPIC_BASE_URL": "http://127.0.0.1:4000/", "UNO_LOCAL_AI_URL": "http://127.0.0.1:4000"})
+        check("local_session_ignores_trailing_slash", run_hook(pf, call("core:developer", "sonnet"))[0], 2)
+
+        # Local AI pin in a session that is not through Local AI (Code tab, plain claude, uno with Local AI off):
+        # the call must carry the fallback alias (the agent file may still name a Local AI model)
+        for label, env in (("no env", {}), ("UNO_LOCAL_AI_URL only", {"UNO_LOCAL_AI_URL": "http://127.0.0.1:4000"}),
+                           ("base url only", {"ANTHROPIC_BASE_URL": "http://127.0.0.1:4000"}),
+                           ("other base url", {"ANTHROPIC_BASE_URL": "https://proxy.example.org",
+                                               "UNO_LOCAL_AI_URL": "http://127.0.0.1:4000"})):
+            session_env(env)
+            check("non_local_session_requires_fallback_alias: %s, sonnet allowed" % label,
+                  run_hook(pf, call("core:developer", "sonnet"))[0], 0)
+            for m in (None, "", "haiku", "opus", "inherit", "Elysium", "local:Elysium"):
+                check("non_local_session_requires_fallback_alias: %s, %r denied" % (label, m),
+                      run_hook(pf, call("core:developer", m))[0], 2)
+        session_env({})
+        code, out = run_hook(pf, call("core:developer"))
+        check("non_local_session deny reason: English", "Mu" in out and "local:Elysium" in out
+              and "not through Local AI" in out and "call again with model: sonnet" in out, True)
+        check("non_local_session deny reason: Thai", "เรียกอีกครั้งโดยใส่ model: sonnet" in out
+              and "ไม่ได้ผ่าน Local AI" in out, True)
+        write(json.dumps({"version": 2, "members": lpins, "local_fallback": "haiku"}))
+        check("non_local_session_requires_fallback_alias: haiku fallback allows haiku", run_hook(pf, call("core:developer", "haiku"))[0], 0)
+        check("non_local_session_requires_fallback_alias: haiku fallback denies sonnet", run_hook(pf, call("core:developer", "sonnet"))[0], 2)
+        write(json.dumps({"version": 2, "members": lpins, "local_fallback": "inherit"}))
+        for m in ("sonnet", "opus", "haiku"):
+            check("non_local_session_inherit_fallback_allows_any_alias: %s" % m, run_hook(pf, call("core:developer", m))[0], 0)
+        for m in (None, "", "inherit", "Elysium", "Sonnet"):
+            check("non_local_session_inherit_fallback_denies: %r" % (m,), run_hook(pf, call("core:developer", m))[0], 2)
+        code, out = run_hook(pf, call("core:developer"))
+        check("non_local_session inherit deny reason names the three aliases",
+              "sonnet, opus or haiku" in out, True)
+        session_env(LOCAL_SESSION)
+        check("local session with inherit fallback still refuses any model", run_hook(pf, call("core:developer", "sonnet"))[0], 2)
+        check("local session with inherit fallback allows no model", run_hook(pf, call("core:developer"))[0], 0)
+        check("decide keeps its two-argument form for alias pins", gm.decide(call("core:architect", "opus"), {"architect": "opus"}), (True, ""))
+        session_env({})
+        write(json.dumps({"version": 1, "members": pins}))
+
         # denial is audited when the project has .uno
         proj = os.path.join(tmp, "proj")
         os.makedirs(os.path.join(proj, ".uno"))
@@ -128,19 +198,19 @@ def main():
         }
         for label, text in bad.items():
             write(text)
-            got = tm.load(pf)
+            got = ld(pf)
             check("bad_files_mean_auto: %s" % label, got, ({}, True))
             check("bad_files_mean_auto: %s allows the call" % label, run_hook(pf, call("core:architect", "haiku"))[0], 0)
         write('{"version":1,"members":{"architect":"opus","nobody":"opus","developer":"gpt","doc-writer":3,"test-writer":null}}')
-        check("bad entries are dropped one by one, no error", tm.load(pf), ({"architect": "opus"}, False))
+        check("bad entries are dropped one by one, no error", ld(pf), ({"architect": "opus"}, False))
         write("")
-        check("empty file = no pins, no error", tm.load(pf), ({}, False))
+        check("empty file = no pins, no error", ld(pf), ({}, False))
         write("  \n")
-        check("blank file = no pins, no error", tm.load(pf), ({}, False))
-        check("missing file = no pins, no error", tm.load(os.path.join(tmp, "absent.json")), ({}, False))
-        check("directory instead of file = error flag", tm.load(tmp), ({}, True))
+        check("blank file = no pins, no error", ld(pf), ({}, False))
+        check("missing file = no pins, no error", ld(os.path.join(tmp, "absent.json")), ({}, False))
+        check("directory instead of file = error flag", ld(tmp), ({}, True))
         write('{"version":1,"members":{}}')
-        check("empty members map", tm.load(pf), ({}, False))
+        check("empty members map", ld(pf), ({}, False))
 
         # hook errors allow
         write(json.dumps({"version": 1, "members": pins}))
@@ -178,30 +248,113 @@ def main():
             tt.AGENTS_DIR = saved_dir
             check("expected_model: no pin, no file model, no env is Uno's model", tt.expected_model("core:developer", {}), "")
             check("expected_model: non-core stays empty", tt.expected_model("superpowers:x", {"x": "opus"}), "")
+
+            # Local AI pin: up -> the Local AI name, down -> the fallback (alias through env), no/bad state -> ""
+            os.environ.pop("ANTHROPIC_DEFAULT_SONNET_MODEL", None)
+            st = os.path.join(tmp, "local-ai-state.json")
+
+            def state(doc):
+                with open(st, "w", encoding="utf-8") as fh:
+                    fh.write(doc if isinstance(doc, str) else json.dumps(doc))
+
+            lp = {"developer": "local:Elysium"}
+            em = lambda fb="sonnet": tt.expected_model("core:developer", lp, fb, st)
+            models = [{"name": "Elysium", "model": "qwen4:35b-a3b", "tools": True}]
+            state({"version": 1, "up": True, "models": models, "context_tokens": 65536, "checked": "2026-12-17T00:00:00Z"})
+            check("expected_model_follows_state_up_and_down: up", em(), "Elysium")
+            check("expected_model_follows_state_up_and_down: up ignores fallback", em("haiku"), "Elysium")
+            state({"version": 1, "up": False, "models": [], "context_tokens": 65536, "checked": "2026-12-17T00:00:00Z"})
+            check("expected_model_follows_state_up_and_down: down -> fallback", em(), "sonnet")
+            check("expected_model_follows_state_up_and_down: down -> haiku", em("haiku"), "haiku")
+            os.environ["ANTHROPIC_DEFAULT_SONNET_MODEL"] = "claude-sonnet-5-5"
+            check("expected_model_follows_state_up_and_down: down alias through env", em(), "claude-sonnet-5-5")
+            os.environ.pop("ANTHROPIC_DEFAULT_SONNET_MODEL")
+            check("expected_model_follows_state_up_and_down: down, inherit fallback is Uno's model", em("inherit"), "")
+            os.environ["CLAUDE_CODE_SUBAGENT_MODEL"] = "claude-haiku-5-5"
+            check("expected_model: down, inherit fallback follows CLAUDE_CODE_SUBAGENT_MODEL", em("inherit"), "claude-haiku-5-5")
+            os.environ.pop("CLAUDE_CODE_SUBAGENT_MODEL")
+            os.remove(st)
+            check("expected_model_without_state_is_empty: missing", em(), "")
+            for label, doc in (("garbage", "{nope"), ("array", "[]"), ("up not bool", {"version": 1, "up": "yes"}),
+                               ("no up", {"version": 1})):
+                state(doc)
+                check("expected_model_without_state_is_empty: %s" % label, em(), "")
+            state({"version": 1, "up": True, "models": []})
+            check("expected_model: state is not read for an alias pin",
+                  tt.expected_model("core:architect", {"architect": "haiku"}, "sonnet", st), "haiku")
+            check("expected_model: default state path is under the passwd home",
+                  tt.local_ai_state_path(), pwd.getpwuid(os.getuid()).pw_dir + "/UNO/data/local-ai-state.json")
         finally:
             tt.AGENTS_DIR = saved_dir
             for k in ("ANTHROPIC_DEFAULT_SONNET_MODEL", "CLAUDE_CODE_SUBAGENT_MODEL"):
                 os.environ.pop(k, None)
             os.environ.update(saved)
 
-        # a newer-version file is read-only for old readers: no pins, error flag
-        write('{"version":2,"members":{"architect":"opus"}}')
-        check("newer_version_file_reads_as_no_pins_with_flag", tm.load(pf), ({}, True))
+        # a newer-version file (> 2) is read-only for this reader: no pins, error flag
+        write('{"version":3,"members":{"architect":"opus"}}')
+        check("newer_version_file_reads_as_no_pins_with_flag", ld(pf), ({}, True))
         check("newer_version_file_allows_the_call", run_hook(pf, call("core:architect", "haiku"))[0], 0)
         write('{"version":"1","members":{"architect":"opus"}}')
-        check("non_numeric_version_is_not_1", tm.load(pf), ({}, True))
+        check("non_numeric_version_is_not_1", ld(pf), ({}, True))
+        write('{"version":true,"members":{"architect":"opus"}}')
+        check("bool_version_is_refused", ld(pf), ({}, True))
         write('{"version":1,"members":{"architect":"opus"}}')
-        check("version 1 reads normally", tm.load(pf), ({"architect": "opus"}, False))
+        check("version 1 reads normally", ld(pf), ({"architect": "opus"}, False))
+        write('{"version":2,"members":{"architect":"opus"}}')
+        check("version 2 reads normally", ld(pf), ({"architect": "opus"}, False))
+
+        # v2: reads, v1 files read as before, Local AI pins, fallback, context_tokens
+        write('{"version":1,"members":{"architect":"opus","developer":"inherit"}}')
+        check("v1_file_reads_and_writes_back_as_v2: v1 reads", tm.load(pf),
+              tm.TeamModels({"architect": "opus", "developer": "inherit"}, "sonnet", 65536, False))
+        check("v1 file: fallback defaults to sonnet", tm.load(pf).fallback, "sonnet")
+        write(json.dumps({"version": 2, "members": {"developer": "local:Elysium", "architect": "local:Genesis"}}))
+        check("local_ai_value_is_accepted_and_canonical", tm.load(pf).members,
+              {"developer": "local:Elysium", "architect": "local:Genesis"})
+        for name in ("Transcendence", "Aether", "qwen3.5:35b-a3b", "a/b_c-d.e:f", "notclaude", "a" * 100,
+                     "opus2", "sonnet-local", "haiku.x", "my-opus"):
+            write(json.dumps({"version": 2, "members": {"developer": "local:" + name}}))
+            check("local name accepted: %s" % name[:20], tm.load(pf).members, {"developer": "local:" + name})
+        bad_locals = ["local:opus", "local:Sonnet", "local:HAIKU", "local:sonnet", "local:", "local:claude", "local:Claude-opus", "local:CLAUDE", "local:a b", 'local:a"b',
+                      "local:\u00e9", "local:a;b", "Local:Genesis", "local:" + "a" * 101, "local:a\n"]
+        for v in bad_locals:
+            write(json.dumps({"version": 2, "members": {"developer": v, "architect": "local:Aether"}}))
+            check("local_ai_claude_prefix_and_bad_chars_refused: %r" % v[:20], ld(pf), ({"architect": "local:Aether"}, False))
+        write(json.dumps({"version": 2, "members": {}}))
+        check("fallback_defaults_to_sonnet_and_edits: default", tm.load(pf).fallback, "sonnet")
+        for v in ("sonnet", "opus", "haiku", "inherit"):
+            write(json.dumps({"version": 2, "local_fallback": v, "members": {}}))
+            check("fallback_defaults_to_sonnet_and_edits: %s" % v, tm.load(pf).fallback, v)
+        for v in ("gpt", "auto", 7, None, "local:Genesis", "Sonnet"):
+            write(json.dumps({"version": 2, "local_fallback": v, "members": {"architect": "opus"}}))
+            r = tm.load(pf)
+            check("bad fallback %r ignored, rest kept" % (v,), (r.fallback, r.members, r.error), ("sonnet", {"architect": "opus"}, False))
+        check("context_tokens default", tm.load(pf).context_tokens, 65536)
+        for v, want in ((32768, 32768), (16384, 16384), (262144, 262144), (16383, 65536), (262145, 65536),
+                        ("32768", 65536), (1.5, 65536), (True, 65536), (None, 65536), (-5, 65536)):
+            write(json.dumps({"version": 2, "context_tokens": v, "members": {"architect": "opus"}}))
+            r = tm.load(pf)
+            check("context_tokens %r -> %r, rest kept" % (v, want), (r.context_tokens, r.members, r.error), (want, {"architect": "opus"}, False))
+        write('{"version":2,"context_tokens":1e5,"members":{}}')
+        check("context_tokens float-form is ignored", tm.load(pf).context_tokens, 65536)
+        for label, text in (("absent", None), ("blank", ""), ("wrong shape", "[]"), ("newer", '{"version":3,"members":{}}')):
+            path = os.path.join(tmp, "absent.json") if text is None else pf
+            if text is not None:
+                write(text)
+            r = tm.load(path)
+            check("defaults on %s file" % label, (r.fallback, r.context_tokens), ("sonnet", 65536))
+        check("load returns a record with the four fields", tm.TeamModels._fields, ("members", "fallback", "context_tokens", "error"))
 
         # load never raises, even on a pathological file
         write("[" * 200000 + "]" * 200000)
-        check("load_survives_deeply_nested_json", tm.load(pf), ({}, True))
+        check("load_survives_deeply_nested_json", ld(pf), ({}, True))
         write('{"members":' + "[" * 100000)
-        check("load_survives_deeply_nested_garbage", tm.load(pf), ({}, True))
+        check("load_survives_deeply_nested_garbage", ld(pf), ({}, True))
 
         # the file Rust wrote
-        check("rust_written_file_reads_the_same", tm.load(FIXTURE),
+        check("rust_written_file_reads_the_same", ld(FIXTURE),
               ({"security-reviewer": "opus", "test-writer": "sonnet"}, False))
+        check("rust_written_v2_reads_the_same: fallback and tokens", (tm.load(FIXTURE).fallback, tm.load(FIXTURE).context_tokens), ("sonnet", 65536))
 
         # CLI
         write(json.dumps({"version": 1, "members": {"architect": "opus"}}))
@@ -212,6 +365,23 @@ def main():
         cli = lambda a: subprocess.run([sys.executable, "-c", wrap] + a, capture_output=True, text=True).stdout.strip()
         check("cli prints the pin", cli(["architect"]), "opus")
         check("cli_prints_auto_for_unpinned", cli(["developer"]), "auto")
+        write(json.dumps({"version": 2, "local_fallback": "haiku", "context_tokens": 32768,
+                          "members": {"architect": "opus", "developer": "local:Elysium"}}))
+        check("cli_prints_local_ai_and_fallback: local", cli(["developer"]), "local")
+        check("cli_prints_local_ai_and_fallback: alias still printed", cli(["architect"]), "opus")
+        check("cli_prints_local_ai_and_fallback: --fallback", cli(["--fallback"]), "haiku")
+        check("cli --context-tokens", cli(["--context-tokens"]), "32768")
+        session_env(LOCAL_SESSION)
+        check("cli_session_says_local_ai_or_claude: local-ai", cli(["--session"]), "local-ai")
+        session_env({"ANTHROPIC_BASE_URL": "https://proxy.example.org", "UNO_LOCAL_AI_URL": "http://127.0.0.1:4000"})
+        check("cli_session_says_local_ai_or_claude: other base url", cli(["--session"]), "claude")
+        session_env({})
+        check("cli_session_says_local_ai_or_claude: no env", cli(["--session"]), "claude")
+        write("[]")
+        check("cli: wrong shape, id is auto", cli(["architect"]), "auto")
+        check("cli: wrong shape, fallback sonnet", cli(["--fallback"]), "sonnet")
+        check("cli: wrong shape, tokens 65536", cli(["--context-tokens"]), "65536")
+        write(json.dumps({"version": 1, "members": {"architect": "opus"}}))
         check("cli prints auto with no argument", cli([]), "auto")
         saved_env = {k: os.environ.get(k) for k in ("HOME", "UNO_TEAM_MODELS_FILE")}
         try:

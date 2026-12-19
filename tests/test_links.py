@@ -54,7 +54,7 @@ projects:
 
 
 def make_home():
-    home = tempfile.mkdtemp(prefix="links-test-")
+    home = os.path.realpath(tempfile.mkdtemp(prefix="links-test-"))
     reg = os.path.join(home, "UNO", "uno", "registry", "projects.yaml")
     os.makedirs(os.path.dirname(reg))
     with open(reg, "w", encoding="utf-8") as fh:
@@ -490,7 +490,7 @@ def main():
     check("NAME refuses paths, dots, a leading - or _, 65 chars", [bool(L.NAME.match(n)) for n in ("../x", "a/b", ".x", "a.b", "-x", "_x", "", "a" * 65)], [False] * 8)
     check("NAME allows 64 chars", bool(L.NAME.match("a" * 64)), True)
     check("read_links keeps upper-case names", sorted(L.read_links(ureg)), ["BR-API", "log_Smart-1", "uno-sandbox"])
-    uhome = tempfile.mkdtemp(prefix="links-upper-")
+    uhome = os.path.realpath(tempfile.mkdtemp(prefix="links-upper-"))
     try:
         ureg_path = os.path.join(uhome, "UNO", "uno", "registry", "projects.yaml")
         os.makedirs(os.path.dirname(ureg_path))

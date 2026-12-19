@@ -1,7 +1,8 @@
 {
+  "local_fallback": "sonnet",
   "members": {
     "security-reviewer": "opus",
     "test-writer": "sonnet"
   },
-  "version": 1
+  "version": 2
 }

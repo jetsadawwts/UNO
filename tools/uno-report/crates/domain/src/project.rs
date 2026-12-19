@@ -207,7 +207,8 @@ impl Project {
             ("plan-approved", _) => {
                 self.approvals += 1;
                 *self.approvals_by_day.entry(day).or_default() += 1;
-                if !r.backend.is_empty() && r.backend != "anthropic" {
+                // `local-ai` is the `uno` launcher's LiteLLM gateway (v0.5.55): not a local approval
+                if !r.backend.is_empty() && r.backend != "anthropic" && r.backend != "local-ai" {
                     self.approvals_local += 1;
                 }
                 Some(EventKind::PlanApproved { task: r.task.clone() })
@@ -401,6 +402,13 @@ mod tests {
     fn apply_plan_approved_anthropic_is_not_local() {
         let mut p = Project::default();
         p.apply(&rec(|r| { r.event = "plan-approved".into(); r.backend = "anthropic".into(); r.time = "2026-01-02T10:00".into(); }));
+        assert_eq!((p.approvals, p.approvals_local), (1, 0));
+    }
+
+    #[test]
+    fn local_ai_backend_is_not_local() {
+        let mut p = Project::default();
+        p.apply(&rec(|r| { r.event = "plan-approved".into(); r.backend = "local-ai".into(); r.time = "2026-01-02T10:00".into(); }));
         assert_eq!((p.approvals, p.approvals_local), (1, 0));
     }
 

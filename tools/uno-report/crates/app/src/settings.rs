@@ -79,7 +79,11 @@ pub fn apply_changes(
                     t
                 }
             }),
-            SettingFile::Team => domain::edit_team(text, &c.field, &c.new),
+            SettingFile::Team => match c.field.as_str() {
+                "local_fallback" => domain::edit_team_fallback(text, &c.new),
+                "context_tokens" => domain::edit_team_context_tokens(text, &c.new),
+                _ => domain::edit_team(text, &c.field, &c.new),
+            },
             SettingFile::Zones => {
                 let opt = |s: &str| (!s.is_empty()).then(|| s.to_string());
                 domain::edit_zones(text, &c.field, opt(&c.old).as_deref(), opt(&c.new).as_deref())

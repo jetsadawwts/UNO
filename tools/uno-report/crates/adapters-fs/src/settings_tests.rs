@@ -388,7 +388,7 @@ fn team_changes_write_one_file_with_bak_and_history() {
     assert_eq!(revs["team"], rev(first));
     let r = apply(&s, &[team_change("architect", "opus"), team_change("developer", "auto")], &revs);
     assert_eq!(r, ApplyResult::Saved(2));
-    assert_eq!(fs::read_to_string(&f).unwrap(), "{\n  \"members\": {\n    \"architect\": \"opus\"\n  },\n  \"version\": 1\n}\n");
+    assert_eq!(fs::read_to_string(&f).unwrap(), "{\n  \"local_fallback\": \"sonnet\",\n  \"members\": {\n    \"architect\": \"opus\"\n  },\n  \"version\": 2\n}\n");
     assert_eq!(fs::read_to_string(t.0.join("data/team-models.json.bak")).unwrap(), first);
     let h = s.history(10);
     assert_eq!(h.len(), 2);
@@ -407,7 +407,7 @@ fn missing_team_file_is_created_on_first_pin() {
     assert_eq!(revs["team"], rev(""));
     let r = apply(&s, &[team_change("test-writer", "haiku")], &revs);
     assert_eq!(r, ApplyResult::Saved(1));
-    assert_eq!(fs::read_to_string(&f).unwrap(), "{\n  \"members\": {\n    \"test-writer\": \"haiku\"\n  },\n  \"version\": 1\n}\n");
+    assert_eq!(fs::read_to_string(&f).unwrap(), "{\n  \"local_fallback\": \"sonnet\",\n  \"members\": {\n    \"test-writer\": \"haiku\"\n  },\n  \"version\": 2\n}\n");
     assert_eq!(mode_of(&f), 0o600);
     assert!(!t.0.join("data/team-models.json.bak").exists(), "nothing to back up");
     // a file that appears after the snapshot makes the save stale
@@ -463,7 +463,7 @@ fn newer_team_file_is_flagged_and_never_rewritten() {
     let t = Tmp::new();
     let s = t.store();
     let f = t.0.join("data/team-models.json");
-    let v2 = "{\"version\": 2, \"members\": {\"architect\": \"opus\"}}";
+    let v2 = "{\"version\": 3, \"members\": {\"architect\": \"opus\"}}";
     fs::write(&f, v2).unwrap();
     let (snap, revs) = s.snapshot();
     assert!(snap.team_newer && !snap.team_error, "flagged as newer, not unreadable");
@@ -471,4 +471,53 @@ fn newer_team_file_is_flagged_and_never_rewritten() {
     assert!(matches!(apply(&s, &[team_change("developer", "opus")], &revs), ApplyResult::Invalid(_)));
     assert_eq!(fs::read_to_string(&f).unwrap(), v2, "file untouched");
     assert!(!t.0.join("data/team-models.json.bak").exists());
+}
+
+const STATE: &str = r#"{"version":1,"up":true,"models":[{"name":"Elysium","model":"qwen4:35b-a3b","tools":true}],"context_tokens":65536,"checked":"2026-12-17T03:04:05Z"}"#;
+
+#[test]
+fn local_ai_state_file_is_read_into_the_snapshot() {
+    let t = Tmp::new();
+    let s = t.store();
+    assert_eq!(s.snapshot().0.local_ai, None, "no file: not set up");
+    let f = t.0.join("data/local-ai-state.json");
+    fs::write(&f, STATE).unwrap();
+    let (snap, revs) = s.snapshot();
+    let st = snap.local_ai.expect("state read");
+    assert!(st.up && st.models.len() == 1 && st.models[0].name == "Elysium" && st.checked == "2026-12-17T03:04:05Z");
+    assert!(!revs.keys().any(|k| k.contains("local")), "the state is no setting file: it has no rev");
+    for bad in ["{ nope", "[]", ""] {
+        fs::write(&f, bad).unwrap();
+        assert_eq!(s.snapshot().0.local_ai, None, "{bad:?}");
+    }
+    // a link is not followed (the launcher writes a plain file)
+    fs::write(t.0.join("elsewhere.json"), STATE).unwrap();
+    fs::remove_file(&f).unwrap();
+    std::os::unix::fs::symlink(t.0.join("elsewhere.json"), &f).unwrap();
+    assert_eq!(s.snapshot().0.local_ai, None);
+    // and an oversized file is ignored
+    fs::remove_file(&f).unwrap();
+    fs::write(&f, format!("{STATE}{}", " ".repeat(300_000))).unwrap();
+    assert_eq!(s.snapshot().0.local_ai, None);
+}
+
+#[test]
+fn no_network_calls_from_settings() {
+    // The state file is the only Local AI input: a listener standing where UNO_LOCAL_AI_URL points
+    // never sees a connection while the Settings snapshot is read.
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    std::env::set_var("UNO_LOCAL_AI_URL", format!("http://{}", listener.local_addr().unwrap()));
+    let t = Tmp::new();
+    fs::write(t.0.join("data/local-ai-state.json"), STATE).unwrap();
+    let (snap, _) = t.store().snapshot();
+    assert!(snap.local_ai.is_some());
+    assert!(matches!(listener.accept(), Err(e) if e.kind() == std::io::ErrorKind::WouldBlock), "no connection was made");
+    std::env::remove_var("UNO_LOCAL_AI_URL");
+    // and the code that serves the page carries no HTTP client or socket
+    for src in [include_str!("settings.rs"), include_str!("../../domain/src/settings.rs"), include_str!("../../adapters-web/src/settings_view.rs"), include_str!("../../adapters-web/src/api.rs")] {
+        for needle in ["TcpStream", "std::net", "reqwest", "ureq", "UNO_LOCAL_AI_URL", "/health/liveliness", "/model/info"] {
+            assert!(!src.contains(needle), "{needle}");
+        }
+    }
 }

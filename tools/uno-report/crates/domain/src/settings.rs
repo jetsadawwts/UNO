@@ -49,12 +49,37 @@ pub struct Snapshot {
     pub registry: Vec<RegistryEntry>,
     pub preview: BTreeMap<String, BTreeMap<String, String>>,
     pub zones: BTreeMap<String, (Vec<String>, Vec<String>)>,
-    /// `team-models.json`: pinned members only (`id` → `inherit|opus|sonnet|haiku`).
+    /// `team-models.json`: pinned members only (`id` → `inherit|opus|sonnet|haiku|local:<Name>`).
     pub team: BTreeMap<String, String>,
+    /// `local_fallback` (`sonnet` when absent or bad; empty only in a `Default` snapshot that never read the file).
+    pub team_fallback: String,
+    /// `context_tokens` for Local AI sessions (65536 when absent or bad; 0 only in a `Default` snapshot).
+    pub team_context_tokens: u32,
     /// The file exists but cannot be read as `{"members": {...}}`: everyone is auto.
     pub team_error: bool,
-    /// The file is readable but written by a newer uno-report (`version` is not 1): shown read-only.
+    /// The file is readable but written by a newer uno-report (`version` is not 1 or 2): shown read-only.
     pub team_newer: bool,
+    /// `local-ai-state.json` written by the launcher (read-only here): None when it is missing or unreadable.
+    pub local_ai: Option<LocalAiState>,
+}
+
+/// One model LiteLLM listed: `name` is what `local:<Name>` pins, `model` the Ollama model behind it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LocalModel {
+    pub name: String,
+    pub model: String,
+    pub tools: bool,
+}
+
+/// `local-ai-state.json` (version 1): what the launcher found the last time `uno` started.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LocalAiState {
+    pub up: bool,
+    /// Sorted by name, at most 50.
+    pub models: Vec<LocalModel>,
+    pub context_tokens: u32,
+    /// UTC ISO seconds, e.g. `2026-12-17T03:04:05Z`.
+    pub checked: String,
 }
 
 /// The 12 UNO team agent ids, in alphabetical order.
@@ -697,6 +722,8 @@ enum Json {
     /// A number, as written.
     Num(String),
     Obj(Vec<(String, Json)>),
+    Arr(Vec<Json>),
+    Bool(bool),
     Other,
 }
 
@@ -771,14 +798,15 @@ impl JsonReader<'_> {
             }
             b'[' => {
                 self.i += 1;
+                let mut items = Vec::new();
                 if self.eat(b']').is_some() {
-                    return Some(Json::Other);
+                    return Some(Json::Arr(items));
                 }
                 loop {
-                    self.value(depth + 1)?;
+                    items.push(self.value(depth + 1)?);
                     if self.eat(b',').is_none() {
                         self.eat(b']')?;
-                        return Some(Json::Other);
+                        return Some(Json::Arr(items));
                     }
                 }
             }
@@ -788,13 +816,50 @@ impl JsonReader<'_> {
                     self.i += 1;
                 }
                 let word = std::str::from_utf8(&self.b[start..self.i]).ok()?;
-                if matches!(word, "true" | "false" | "null") {
-                    return Some(Json::Other);
+                match word {
+                    "true" => return Some(Json::Bool(true)),
+                    "false" => return Some(Json::Bool(false)),
+                    "null" => return Some(Json::Other),
+                    _ => {}
                 }
-                word.parse::<f64>().is_ok().then(|| Json::Num(word.to_string()))
+                json_number(word).then(|| Json::Num(word.to_string()))
             }
         }
     }
+}
+
+/// A number as Python's `json` module reads it: the JSON grammar `-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?`,
+/// plus Python's `NaN`, `Infinity` and `-Infinity`. So `+32768` or `032768` make the file unreadable in both readers.
+fn json_number(w: &str) -> bool {
+    if matches!(w, "NaN" | "Infinity" | "-Infinity") {
+        return true;
+    }
+    let b = w.strip_prefix('-').unwrap_or(w).as_bytes();
+    let digits = |s: &[u8], i: usize| s[i..].iter().take_while(|c| c.is_ascii_digit()).count();
+    let int = digits(b, 0);
+    if int == 0 || (int > 1 && b[0] == b'0') {
+        return false;
+    }
+    let mut i = int;
+    if b.get(i) == Some(&b'.') {
+        let frac = digits(b, i + 1);
+        if frac == 0 {
+            return false;
+        }
+        i += 1 + frac;
+    }
+    if matches!(b.get(i), Some(b'e' | b'E')) {
+        i += 1;
+        if matches!(b.get(i), Some(b'+' | b'-')) {
+            i += 1;
+        }
+        let exp = digits(b, i);
+        if exp == 0 {
+            return false;
+        }
+        i += exp;
+    }
+    i == b.len()
 }
 
 fn parse_json(text: &str) -> Option<Json> {
@@ -804,74 +869,235 @@ fn parse_json(text: &str) -> Option<Json> {
     (r.i == r.b.len()).then_some(v)
 }
 
-/// Pinned members from `team-models.json`. Entries with an unknown id or a value other than
-/// `inherit|opus|sonnet|haiku` are dropped; a file that is not `{"members": {...}}` gives `(empty, true)`.
-pub fn read_team(text: &str) -> (BTreeMap<String, String>, bool) {
-    let Some(Json::Obj(top)) = parse_json(text) else { return (BTreeMap::new(), true) };
-    let Some((_, Json::Obj(members))) = top.into_iter().rev().find(|(k, _)| k == "members") else {
-        return (BTreeMap::new(), true);
-    };
+/// The default Local AI fallback alias, and the values it may take.
+const TEAM_FALLBACK_DEFAULT: &str = "sonnet";
+const TEAM_FALLBACKS: [&str; 4] = ["sonnet", "opus", "haiku", "inherit"];
+const CONTEXT_TOKENS_DEFAULT: u32 = 65536;
+const CONTEXT_TOKENS_RANGE: std::ops::RangeInclusive<u32> = 16384..=262144;
+
+/// A member value: an alias, or `local:<Name>` (`<Name>` is 1..=100 of `[A-Za-z0-9._:/-]`, does not
+/// start with `claude` and is not `opus`, `sonnet` or `haiku`, in any case).
+fn valid_team_value(v: &str) -> bool {
+    if TEAM_PINS.contains(&v) {
+        return true;
+    }
+    let Some(name) = v.strip_prefix("local:") else { return false };
+    (1..=100).contains(&name.len())
+        && name.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b':' | b'/' | b'-'))
+        && !name.get(..6).is_some_and(|p| p.eq_ignore_ascii_case("claude"))
+        && !["opus", "sonnet", "haiku"].iter().any(|a| name.eq_ignore_ascii_case(a))
+}
+
+fn top_field(top: Vec<(String, Json)>, key: &str) -> Option<Json> {
+    top.into_iter().rev().find(|(k, _)| k == key).map(|(_, v)| v)
+}
+
+fn fallback_of(top: &[(String, Json)]) -> String {
+    match top.iter().rev().find(|(k, _)| k == "local_fallback") {
+        Some((_, Json::Str(v))) if TEAM_FALLBACKS.contains(&v.as_str()) => v.clone(),
+        _ => TEAM_FALLBACK_DEFAULT.to_string(),
+    }
+}
+
+fn context_tokens_of(top: &[(String, Json)]) -> Option<u32> {
+    match top.iter().rev().find(|(k, _)| k == "context_tokens") {
+        Some((_, Json::Num(n))) => n.parse::<u32>().ok().filter(|n| CONTEXT_TOKENS_RANGE.contains(n)),
+        _ => None,
+    }
+}
+
+/// Pinned members and the Local AI fallback from `team-models.json` (version 1 or 2). Entries with an
+/// unknown id or a bad value are dropped; a bad `local_fallback` reads as `sonnet`. A file that is not
+/// `{"members": {...}}` gives `(empty, "sonnet", true)`.
+pub fn read_team(text: &str) -> (BTreeMap<String, String>, String, bool) {
+    let wrong = || (BTreeMap::new(), TEAM_FALLBACK_DEFAULT.to_string(), true);
+    let Some(Json::Obj(top)) = parse_json(text) else { return wrong() };
+    let fallback = fallback_of(&top);
+    let Some(Json::Obj(members)) = top_field(top, "members") else { return wrong() };
     let mut out = BTreeMap::new();
     for (k, v) in members {
         if let Json::Str(v) = v {
-            if MEMBER_IDS.contains(&k.as_str()) && TEAM_PINS.contains(&v.as_str()) {
+            if MEMBER_IDS.contains(&k.as_str()) && valid_team_value(&v) {
                 out.insert(k, v);
             }
         }
     }
-    (out, false)
+    (out, fallback, false)
 }
 
-/// A readable `team-models.json` whose top-level `version` is present and not the number 1: written
-/// by a newer uno-report. It is read as is, never edited (an older binary must not downgrade it).
+/// The Local AI context window from `team-models.json`: `context_tokens` when it is an integer in
+/// 16384..=262144, else 65536 (a bad value never makes the rest of the file unreadable).
+pub fn read_team_context_tokens(text: &str) -> u32 {
+    match parse_json(text) {
+        Some(Json::Obj(top)) => context_tokens_of(&top).unwrap_or(CONTEXT_TOKENS_DEFAULT),
+        _ => CONTEXT_TOKENS_DEFAULT,
+    }
+}
+
+/// A readable `team-models.json` whose top-level `version` is present and is not the number 1 or 2:
+/// written by a newer uno-report. It is read as is, never edited (an older binary must not downgrade it).
 pub fn team_is_newer(text: &str) -> bool {
     let Some(Json::Obj(top)) = parse_json(text) else { return false };
-    match top.into_iter().rev().find(|(k, _)| k == "version") {
+    match top_field(top, "version") {
         None => false,
-        Some((_, Json::Num(n))) => n != "1",
+        Some(Json::Num(n)) => n != "1" && n != "2",
         Some(_) => true,
     }
 }
 
-/// Sets (or, for `auto`, removes) one member's pin. Output is canonical: sorted keys, 2-space
-/// indent, trailing newline. Empty text starts from an empty file; unreadable text is refused.
+const MAX_LOCAL_MODELS: usize = 50;
+
+/// The launcher's `local-ai-state.json`. Anything but a version 1 object with a boolean `up` reads as
+/// None ("not set up"); a model entry that is malformed, or whose name `local:<Name>` could not carry,
+/// is dropped; at most 50 models are kept.
+pub fn read_local_ai(text: &str) -> Option<LocalAiState> {
+    let Some(Json::Obj(top)) = parse_json(text) else { return None };
+    let get = |k: &str| top.iter().rev().find(|(n, _)| n == k).map(|(_, v)| v);
+    if !matches!(get("version"), Some(Json::Num(n)) if n == "1") {
+        return None;
+    }
+    let Some(Json::Bool(up)) = get("up") else { return None };
+    let mut models = Vec::new();
+    if let Some(Json::Arr(items)) = get("models") {
+        for it in items {
+            let Json::Obj(o) = it else { continue };
+            let f = |k: &str| o.iter().rev().find(|(n, _)| n == k).map(|(_, v)| v);
+            if let (Some(Json::Str(name)), Some(Json::Str(model)), Some(Json::Bool(tools))) = (f("name"), f("model"), f("tools")) {
+                if valid_team_value(&format!("local:{name}")) && !model.is_empty() {
+                    models.push(LocalModel { name: name.clone(), model: model.clone(), tools: *tools });
+                }
+            }
+        }
+    }
+    models.sort_by(|a, b| a.name.cmp(&b.name));
+    models.dedup_by(|a, b| a.name == b.name);
+    models.truncate(MAX_LOCAL_MODELS);
+    let context_tokens = match get("context_tokens") {
+        Some(Json::Num(n)) => n.parse::<u32>().ok().filter(|n| CONTEXT_TOKENS_RANGE.contains(n)).unwrap_or(CONTEXT_TOKENS_DEFAULT),
+        _ => CONTEXT_TOKENS_DEFAULT,
+    };
+    let checked = match get("checked") {
+        Some(Json::Str(c)) => c.clone(),
+        _ => String::new(),
+    };
+    Some(LocalAiState { up: *up, models, context_tokens, checked })
+}
+
+const NEWER_MSG: &str = "team-models.json is a newer version; update uno-report / team-models.json เป็นเวอร์ชันใหม่กว่า อัปเดต uno-report ก่อนแก้";
+
+/// The parts of an existing file an edit keeps: members, fallback, and `context_tokens` when it is set and valid.
+struct TeamDoc {
+    members: BTreeMap<String, String>,
+    fallback: String,
+    context_tokens: Option<u32>,
+}
+
+/// Empty text starts from an empty file; unreadable text and newer versions are refused.
+fn load_team_for_edit(text: &str) -> Result<TeamDoc, String> {
+    if team_is_newer(text) {
+        return Err(NEWER_MSG.into());
+    }
+    if text.trim().is_empty() {
+        return Ok(TeamDoc { members: BTreeMap::new(), fallback: TEAM_FALLBACK_DEFAULT.into(), context_tokens: None });
+    }
+    match read_team(text) {
+        (_, _, true) => Err("team-models.json is not readable as {\"members\": {...}}".into()),
+        (members, fallback, false) => {
+            let context_tokens = match parse_json(text) {
+                Some(Json::Obj(top)) => context_tokens_of(&top),
+                _ => None,
+            };
+            Ok(TeamDoc { members, fallback, context_tokens })
+        }
+    }
+}
+
+/// Canonical output, always version 2: sorted keys, 2-space indent, trailing newline.
+fn render_team(d: &TeamDoc) -> String {
+    let mut out = String::from("{\n");
+    if let Some(n) = d.context_tokens {
+        out.push_str(&format!("  \"context_tokens\": {n},\n"));
+    }
+    out.push_str(&format!("  \"local_fallback\": \"{}\",\n", d.fallback));
+    if d.members.is_empty() {
+        out.push_str("  \"members\": {},\n");
+    } else {
+        let body: Vec<String> = d.members.iter().map(|(k, v)| format!("    \"{k}\": \"{v}\"")).collect();
+        out.push_str(&format!("  \"members\": {{\n{}\n  }},\n", body.join(",\n")));
+    }
+    out.push_str("  \"version\": 2\n}\n");
+    out
+}
+
+/// Sets (or, for `auto`, removes) one member's pin. Output is canonical (see `render_team`); a version 1
+/// file is rewritten as version 2.
 pub fn edit_team(text: &str, id: &str, value: &str) -> Result<String, String> {
     if !MEMBER_IDS.contains(&id) {
         return Err(format!("unknown team member '{id}'"));
     }
-    if value != "auto" && !TEAM_PINS.contains(&value) {
-        return Err(format!("model must be auto, inherit, opus, sonnet or haiku, not '{value}'"));
+    if value != "auto" && !valid_team_value(value) {
+        return Err(format!("model must be auto, inherit, opus, sonnet, haiku or local:<Name> (not claude…), not '{value}'"));
     }
-    if team_is_newer(text) {
-        return Err("team-models.json is a newer version; update uno-report / team-models.json เป็นเวอร์ชันใหม่กว่า อัปเดต uno-report ก่อนแก้".into());
-    }
-    let mut members = if text.trim().is_empty() {
-        BTreeMap::new()
-    } else {
-        match read_team(text) {
-            (_, true) => return Err("team-models.json is not readable as {\"members\": {...}}".into()),
-            (m, false) => m,
-        }
-    };
+    let mut d = load_team_for_edit(text)?;
     if value == "auto" {
-        members.remove(id);
+        d.members.remove(id);
     } else {
-        members.insert(id.to_string(), value.to_string());
+        d.members.insert(id.to_string(), value.to_string());
     }
-    if members.is_empty() {
-        return Ok("{\n  \"members\": {},\n  \"version\": 1\n}\n".into());
-    }
-    let body: Vec<String> = members.iter().map(|(k, v)| format!("    \"{k}\": \"{v}\"")).collect();
-    Ok(format!("{{\n  \"members\": {{\n{}\n  }},\n  \"version\": 1\n}}\n", body.join(",\n")))
+    Ok(render_team(&d))
 }
 
-fn check_team(i: usize, c: &Change) -> Option<FieldError> {
+/// Sets `local_fallback` (`sonnet|opus|haiku|inherit`), keeping everything else.
+pub fn edit_team_fallback(text: &str, value: &str) -> Result<String, String> {
+    if !TEAM_FALLBACKS.contains(&value) {
+        return Err(format!("local_fallback must be sonnet, opus, haiku or inherit, not '{value}'"));
+    }
+    let mut d = load_team_for_edit(text)?;
+    d.fallback = value.to_string();
+    Ok(render_team(&d))
+}
+
+fn parse_context_tokens(value: &str) -> Result<u32, String> {
+    value
+        .parse::<u32>()
+        .ok()
+        .filter(|n| CONTEXT_TOKENS_RANGE.contains(n) && n.to_string() == value)
+        .ok_or_else(|| format!("context_tokens must be a whole number from 16384 to 262144, not '{value}'"))
+}
+
+/// Sets `context_tokens` (16384..=262144), keeping everything else.
+pub fn edit_team_context_tokens(text: &str, value: &str) -> Result<String, String> {
+    let n = parse_context_tokens(value)?;
+    let mut d = load_team_for_edit(text)?;
+    d.context_tokens = Some(n);
+    Ok(render_team(&d))
+}
+
+fn check_team(i: usize, c: &Change, current: &Snapshot) -> Option<FieldError> {
     if !c.project.is_empty() {
         return Some(err(
             i,
             "Team models are not tied to a project.",
             "โมเดลของทีมไม่ผูกกับโปรเจกต์",
         ));
+    }
+    if c.field == "local_fallback" {
+        return (!TEAM_FALLBACKS.contains(&c.new.as_str())).then(|| {
+            err(
+                i,
+                format!("Local AI fallback must be sonnet, opus, haiku or inherit, not '{}'.", c.new),
+                format!("โมเดลสำรองของ Local AI ต้องเป็น sonnet, opus, haiku หรือ inherit ไม่ใช่ '{}'", c.new),
+            )
+        });
+    }
+    if c.field == "context_tokens" {
+        return parse_context_tokens(&c.new).err().map(|_| {
+            err(
+                i,
+                format!("Context tokens must be a whole number from 16384 to 262144, not '{}'.", c.new),
+                format!("context tokens ต้องเป็นจำนวนเต็มตั้งแต่ 16384 ถึง 262144 ไม่ใช่ '{}'", c.new),
+            )
+        });
     }
     if !MEMBER_IDS.contains(&c.field.as_str()) {
         return Some(err(
@@ -880,11 +1106,21 @@ fn check_team(i: usize, c: &Change) -> Option<FieldError> {
             format!("'{}' ไม่ใช่สมาชิกทีม UNO", c.field),
         ));
     }
-    if c.new != "auto" && !TEAM_PINS.contains(&c.new.as_str()) {
+    if c.new != "auto" && !valid_team_value(&c.new) {
         return Some(err(
             i,
-            format!("Model must be auto, inherit, opus, sonnet or haiku, not '{}'.", c.new),
-            format!("โมเดลต้องเป็น auto, inherit, opus, sonnet หรือ haiku ไม่ใช่ '{}'", c.new),
+            format!("Model must be auto, inherit, opus, sonnet, haiku or local:<Name> (not claude…), not '{}'.", c.new),
+            format!("โมเดลต้องเป็น auto, inherit, opus, sonnet, haiku หรือ local:<ชื่อ> (ห้ามขึ้นต้นด้วย claude) ไม่ใช่ '{}'", c.new),
+        ));
+    }
+    // A model the launcher saw without tool calling cannot run a member: refused here, not only greyed out
+    // in the page. A name the state does not list stays allowed (LiteLLM's own fallback answers for it).
+    let tool_less = c.new.strip_prefix("local:").and_then(|n| current.local_ai.as_ref()?.models.iter().find(|m| m.name == n && !m.tools));
+    if let Some(m) = tool_less {
+        return Some(err(
+            i,
+            format!("Local AI model '{}' cannot use tools, so a team member cannot run on it.", m.name),
+            format!("โมเดล Local AI '{}' เรียกเครื่องมือไม่ได้ สมาชิกทีมจึงใช้ไม่ได้", m.name),
         ));
     }
     None
@@ -927,7 +1163,7 @@ pub fn validate(changes: &[Change], current: &Snapshot) -> Vec<FieldError> {
                 None => Some(missing(".uno/zones file")),
                 Some(z) => check_zone(i, c, z),
             },
-            SettingFile::Team => check_team(i, c),
+            SettingFile::Team => check_team(i, c, current),
         };
         errors.extend(found);
     }
@@ -1262,7 +1498,11 @@ mod tests {
         assert!(out.contains("**/*.tfvars\nsrc/patients/**\n# vendor-maintained"), "{out}");
     }
 
-    const TEAM_CANON: &str = "{\n  \"members\": {\n    \"security-reviewer\": \"opus\",\n    \"test-writer\": \"sonnet\"\n  },\n  \"version\": 1\n}\n";
+    const TEAM_CANON: &str = "{\n  \"local_fallback\": \"sonnet\",\n  \"members\": {\n    \"security-reviewer\": \"opus\",\n    \"test-writer\": \"sonnet\"\n  },\n  \"version\": 2\n}\n";
+
+    fn m(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
+        pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
+    }
 
     #[test]
     fn team_edit_is_canonical_and_sorted() {
@@ -1272,7 +1512,7 @@ mod tests {
         assert_eq!(edit_team(&b, "test-writer", "sonnet").unwrap(), TEAM_CANON);
         let messy = "{ \"version\":1, \"members\":{\"test-writer\":\"haiku\",\"security-reviewer\":\"opus\"} }";
         assert_eq!(edit_team(messy, "test-writer", "sonnet").unwrap(), TEAM_CANON);
-        assert_eq!(read_team(&b), (BTreeMap::from([("security-reviewer".into(), "opus".into()), ("test-writer".into(), "sonnet".into())]), false));
+        assert_eq!(read_team(&b), (m(&[("security-reviewer", "opus"), ("test-writer", "sonnet")]), "sonnet".to_string(), false));
     }
 
     #[test]
@@ -1292,42 +1532,185 @@ mod tests {
     fn last_auto_keeps_an_empty_members_map() {
         let t = edit_team("", "developer", "inherit").unwrap();
         let t = edit_team(&t, "developer", "auto").unwrap();
-        assert_eq!(t, "{\n  \"members\": {},\n  \"version\": 1\n}\n");
-        assert_eq!(read_team(&t), (BTreeMap::new(), false));
+        assert_eq!(t, "{\n  \"local_fallback\": \"sonnet\",\n  \"members\": {},\n  \"version\": 2\n}\n");
+        assert_eq!(read_team(&t), (BTreeMap::new(), "sonnet".to_string(), false));
         assert_eq!(edit_team("", "developer", "auto").unwrap(), t);
     }
 
     #[test]
     fn read_team_drops_bad_entries() {
         let text = r#"{"version":1,"members":{"architect":"opus","ghost":"opus","developer":"gpt","doc-writer":7,"test-writer":"auto","ui-designer":"inherit","note":{"x":[1,2]}}}"#;
-        let (m, bad) = read_team(text);
+        let (members, _, bad) = read_team(text);
         assert!(!bad);
-        assert_eq!(m.into_iter().collect::<Vec<_>>(), [("architect".into(), "opus".into()), ("ui-designer".into(), "inherit".into())]);
+        assert_eq!(members.into_iter().collect::<Vec<_>>(), [("architect".into(), "opus".into()), ("ui-designer".into(), "inherit".into())]);
     }
 
     #[test]
     fn read_team_flags_a_wrong_shape() {
         for text in ["", "not json", "[]", r#"{"version":1}"#, r#"{"members":[]}"#, r#"{"members":"opus"}"#, r#"{"members":{}} trailing"#, r#"{"members":{"a":"#] {
-            assert_eq!(read_team(text), (BTreeMap::new(), true), "{text:?}");
+            assert_eq!(read_team(text), (BTreeMap::new(), "sonnet".to_string(), true), "{text:?}");
         }
         assert!(edit_team("not json", "developer", "opus").is_err());
     }
 
     #[test]
+    fn v1_file_reads_and_writes_back_as_v2() {
+        let v1 = r#"{"version":1,"members":{"architect":"opus","developer":"inherit"}}"#;
+        assert!(!team_is_newer(v1));
+        assert_eq!(read_team(v1), (m(&[("architect", "opus"), ("developer", "inherit")]), "sonnet".to_string(), false));
+        let out = edit_team(v1, "test-writer", "haiku").unwrap();
+        assert_eq!(
+            out,
+            "{\n  \"local_fallback\": \"sonnet\",\n  \"members\": {\n    \"architect\": \"opus\",\n    \"developer\": \"inherit\",\n    \"test-writer\": \"haiku\"\n  },\n  \"version\": 2\n}\n"
+        );
+        assert!(!team_is_newer(&out), "v2 is current");
+        assert_eq!(edit_team("", "developer", "opus").unwrap().matches("\"version\": 2").count(), 1);
+    }
+
+    #[test]
+    fn local_ai_value_is_accepted_and_canonical() {
+        let t = edit_team("", "developer", "local:Elysium").unwrap();
+        assert_eq!(
+            t,
+            "{\n  \"local_fallback\": \"sonnet\",\n  \"members\": {\n    \"developer\": \"local:Elysium\"\n  },\n  \"version\": 2\n}\n"
+        );
+        assert_eq!(read_team(&t).0, m(&[("developer", "local:Elysium")]));
+        assert_eq!(edit_team(&t, "developer", "local:Elysium").unwrap(), t);
+        for name in ["Transcendence", "Genesis", "Aether", "qwen3.5:35b-a3b", "a/b_c-d.e:f", "claud", "notclaude"] {
+            let v = format!("local:{name}");
+            assert!(edit_team("", "architect", &v).is_ok(), "{v}");
+        }
+        assert!(edit_team(&t, "developer", "auto").unwrap().contains("\"members\": {}"));
+        let t = |new: &str| ch(SettingFile::Team, "", "developer", "", new, None);
+        assert!(ok(vec![t("local:Genesis")]));
+    }
+
+    #[test]
+    fn local_ai_claude_prefix_and_bad_chars_refused() {
+        let long = format!("local:{}", "a".repeat(101));
+        let bad = ["local:", "local:claude", "local:Claude-opus", "local:CLAUDE", "local:a b", "local:a\"b", "local:a\\b", "local:é", "local:a;b", "Local:Genesis", "local:local:\n", long.as_str()];
+        for v in bad {
+            assert!(edit_team("", "developer", v).is_err(), "{v:?}");
+            assert!(!ok(vec![ch(SettingFile::Team, "", "developer", "", v, None)]), "{v:?}");
+        }
+        assert!(edit_team("", "developer", &format!("local:{}", "a".repeat(100))).is_ok());
+        // a hand-edited file with a bad Local AI value drops just that entry
+        let text = r#"{"version":2,"members":{"architect":"local:claude-x","developer":"local:Aether","doc-writer":"local:a b"}}"#;
+        assert_eq!(read_team(text), (m(&[("developer", "local:Aether")]), "sonnet".to_string(), false));
+    }
+
+    #[test]
+    fn claude_alias_is_not_a_local_ai_name() {
+        for v in ["local:opus", "local:sonnet", "local:haiku", "local:Opus", "local:SONNET", "local:Haiku"] {
+            assert!(edit_team("", "developer", v).is_err(), "{v}");
+            assert!(!ok(vec![ch(SettingFile::Team, "", "developer", "", v, None)]), "{v}");
+        }
+        for v in ["local:opus2", "local:sonnet-local", "local:haiku.x", "local:my-opus"] {
+            assert!(edit_team("", "developer", v).is_ok(), "{v}");
+        }
+        let text = r#"{"version":2,"members":{"architect":"local:Opus","developer":"local:Aether"}}"#;
+        assert_eq!(read_team(text), (m(&[("developer", "local:Aether")]), "sonnet".to_string(), false));
+        let state = r#"{"version":1,"up":true,"models":[{"name":"haiku","model":"m","tools":true},{"name":"Genesis","model":"m","tools":true}]}"#;
+        let names: Vec<String> = read_local_ai(state).unwrap().models.into_iter().map(|x| x.name).collect();
+        assert_eq!(names, vec!["Genesis".to_string()]);
+    }
+
+    #[test]
+    fn non_canonical_numbers_make_the_file_unreadable_like_python() {
+        // Python's json module refuses `+32768` and `032768`, so the whole file reads as wrong-shape there;
+        // the Rust reader must agree instead of reading 32768.
+        for n in ["+32768", "032768", "00", "1.", ".5", "0x10", "1e", "--1", "inf"] {
+            let text = format!(r#"{{"version":2,"context_tokens":{n},"members":{{"architect":"opus"}}}}"#);
+            assert_eq!(read_team(&text), (BTreeMap::new(), "sonnet".to_string(), true), "{n}");
+            assert_eq!(read_team_context_tokens(&text), 65536, "{n}");
+            assert!(edit_team(&text, "developer", "opus").is_err(), "{n}");
+        }
+        for (n, want) in [("32768", 32768), ("-0", 65536), ("32768.0", 65536), ("3.2768e4", 65536), ("1E5", 65536)] {
+            let text = format!(r#"{{"version":2,"context_tokens":{n},"members":{{"architect":"opus"}}}}"#);
+            assert_eq!(read_team(&text).0, m(&[("architect", "opus")]), "{n}");
+            assert_eq!(read_team_context_tokens(&text), want, "{n}");
+        }
+    }
+
+    #[test]
+    fn fallback_defaults_to_sonnet_and_edits() {
+        assert_eq!(read_team(r#"{"version":2,"members":{}}"#).1, "sonnet");
+        for v in ["sonnet", "opus", "haiku", "inherit"] {
+            let t = edit_team_fallback("", v).unwrap();
+            assert!(t.contains(&format!("\"local_fallback\": \"{v}\"")), "{t}");
+            assert_eq!(read_team(&t), (BTreeMap::new(), v.to_string(), false));
+        }
+        let with_pin = edit_team("", "developer", "local:Elysium").unwrap();
+        let t = edit_team_fallback(&with_pin, "haiku").unwrap();
+        assert_eq!(read_team(&t), (m(&[("developer", "local:Elysium")]), "haiku".to_string(), false));
+        // editing a member keeps the fallback
+        assert_eq!(read_team(&edit_team(&t, "architect", "opus").unwrap()).1, "haiku");
+        for bad in ["", "auto", "gpt-4", "local:Genesis", "Sonnet"] {
+            assert!(edit_team_fallback("", bad).is_err(), "{bad:?}");
+            assert!(!ok(vec![ch(SettingFile::Team, "", "local_fallback", "", bad, None)]), "{bad:?}");
+        }
+        for v in ["sonnet", "opus", "haiku", "inherit"] {
+            assert!(ok(vec![ch(SettingFile::Team, "", "local_fallback", "", v, None)]), "{v}");
+        }
+        assert!(!ok(vec![ch(SettingFile::Team, "internal-wiki", "local_fallback", "", "opus", None)]));
+        assert!(edit_team_fallback("not json", "opus").is_err());
+        // a bad fallback in the file is ignored, the rest is kept
+        assert_eq!(read_team(r#"{"version":2,"local_fallback":"gpt","members":{"architect":"opus"}}"#), (m(&[("architect", "opus")]), "sonnet".to_string(), false));
+        assert_eq!(read_team(r#"{"version":2,"local_fallback":7,"members":{}}"#).1, "sonnet");
+    }
+
+    #[test]
+    fn context_tokens_defaults_edits_and_ignores_bad_values() {
+        assert_eq!(read_team_context_tokens(r#"{"version":2,"members":{}}"#), 65536);
+        assert_eq!(read_team_context_tokens(""), 65536);
+        assert_eq!(read_team_context_tokens(r#"{"version":2,"context_tokens":32768,"members":{}}"#), 32768);
+        for (text, want) in [
+            (r#"{"version":2,"context_tokens":16383,"members":{"architect":"opus"}}"#, 65536),
+            (r#"{"version":2,"context_tokens":262145,"members":{"architect":"opus"}}"#, 65536),
+            (r#"{"version":2,"context_tokens":"32768","members":{"architect":"opus"}}"#, 65536),
+            (r#"{"version":2,"context_tokens":1.5,"members":{"architect":"opus"}}"#, 65536),
+            (r#"{"version":2,"context_tokens":16384,"members":{"architect":"opus"}}"#, 16384),
+            (r#"{"version":2,"context_tokens":262144,"members":{"architect":"opus"}}"#, 262144),
+        ] {
+            assert_eq!(read_team_context_tokens(text), want, "{text}");
+            let (members, _, bad) = read_team(text);
+            assert!(!bad && members.len() == 1, "{text}: the rest is kept");
+        }
+        let t = edit_team_context_tokens("", "131072").unwrap();
+        assert!(t.contains("\"context_tokens\": 131072"), "{t}");
+        assert_eq!(read_team_context_tokens(&t), 131072);
+        // every other edit keeps it, keys stay sorted
+        let t2 = edit_team(&t, "developer", "local:Elysium").unwrap();
+        assert_eq!(read_team_context_tokens(&t2), 131072);
+        assert!(t2.find("context_tokens").unwrap() < t2.find("local_fallback").unwrap());
+        assert_eq!(read_team_context_tokens(&edit_team_fallback(&t2, "opus").unwrap()), 131072);
+        for bad in ["16383", "262145", "abc", "", "1.5", "-1", "65536 "] {
+            assert!(edit_team_context_tokens("", bad).is_err(), "{bad:?}");
+            assert!(!ok(vec![ch(SettingFile::Team, "", "context_tokens", "", bad, None)]), "{bad:?}");
+        }
+        assert!(ok(vec![ch(SettingFile::Team, "", "context_tokens", "", "65536", None)]));
+        assert!(!ok(vec![ch(SettingFile::Team, "x", "context_tokens", "", "65536", None)]));
+    }
+
+    #[test]
     fn newer_version_is_read_only() {
-        let v2 = r#"{"version":2,"members":{"architect":"opus"}}"#;
-        assert!(team_is_newer(v2));
+        let v3 = r#"{"version":3,"members":{"architect":"opus"}}"#;
+        assert!(team_is_newer(v3));
         assert!(team_is_newer(r#"{"version":"1","members":{}}"#));
         assert!(team_is_newer(r#"{"members":{},"version":1.5}"#));
         assert!(!team_is_newer(r#"{"version":1,"members":{}}"#));
+        assert!(!team_is_newer(r#"{"version":2,"members":{}}"#));
         assert!(!team_is_newer(r#"{"members":{}}"#), "no version = v1");
         assert!(!team_is_newer("not json") && !team_is_newer(""));
         // still readable, flagged apart from "unreadable"
-        assert_eq!(read_team(v2), (BTreeMap::from([("architect".into(), "opus".into())]), false));
-        let e = edit_team(v2, "developer", "opus").unwrap_err();
+        assert_eq!(read_team(v3), (m(&[("architect", "opus")]), "sonnet".to_string(), false));
+        let e = edit_team(v3, "developer", "opus").unwrap_err();
         assert!(e.contains("newer version") && e.contains("update uno-report") && e.contains("เวอร์ชันใหม่กว่า"), "{e}");
-        assert!(edit_team(v2, "architect", "auto").is_err(), "never downgrade");
+        assert!(edit_team(v3, "architect", "auto").is_err(), "never downgrade");
+        assert!(edit_team_fallback(v3, "opus").is_err());
+        assert!(edit_team_context_tokens(v3, "32768").is_err());
         assert!(edit_team(r#"{"version":1,"members":{}}"#, "developer", "opus").is_ok());
+        assert!(edit_team(r#"{"version":2,"members":{}}"#, "developer", "opus").is_ok());
     }
 
     #[test]
@@ -1357,5 +1740,38 @@ mod tests {
         let e = validate(&[ch], &snap);
         assert_eq!(e.len(), 1);
         assert!(e[0].en.contains("/core:link") && e[0].th.contains("/core:link"), "{e:?}");
+    }
+    const STATE: &str = r#"{"version":1,"up":true,"models":[{"name":"Genesis","model":"qwen4:35b-a3b","tools":true},{"name":"Elysium","model":"gemma:9b","tools":false},{"name":"claude-x","model":"m","tools":true},{"name":"bad name","model":"m","tools":true},{"name":"NoTools"}],"context_tokens":65536,"checked":"2026-12-17T03:04:05Z"}"#;
+
+    #[test]
+    fn local_ai_state_reads_sorted_and_drops_bad_entries() {
+        let s = read_local_ai(STATE).unwrap();
+        assert!(s.up);
+        assert_eq!(s.checked, "2026-12-17T03:04:05Z");
+        assert_eq!(s.context_tokens, 65536);
+        assert_eq!(
+            s.models,
+            vec![
+                LocalModel { name: "Elysium".into(), model: "gemma:9b".into(), tools: false },
+                LocalModel { name: "Genesis".into(), model: "qwen4:35b-a3b".into(), tools: true },
+            ]
+        );
+        assert_eq!(read_local_ai(r#"{"version":1,"up":false,"models":[]}"#).unwrap(), LocalAiState { up: false, models: vec![], context_tokens: 65536, checked: String::new() });
+        for bad in ["", "{nope", "[]", r#"{"version":2,"up":true}"#, r#"{"up":true}"#, r#"{"version":1,"up":"yes"}"#, r#"{"version":1}"#] {
+            assert_eq!(read_local_ai(bad), None, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn tool_less_local_model_is_refused_by_validate() {
+        let snap = Snapshot { local_ai: read_local_ai(STATE), ..Default::default() };
+        let t = |new: &str| ch(SettingFile::Team, "", "developer", "", new, None);
+        let e = validate(&[t("local:Elysium")], &snap);
+        assert_eq!(e.len(), 1, "{e:?}");
+        assert!(e[0].en.contains("cannot use tools") && e[0].th.contains("เรียกเครื่องมือไม่ได้"), "{e:?}");
+        assert!(validate(&[t("local:Genesis")], &snap).is_empty(), "a model with tools");
+        assert!(validate(&[t("local:Gone")], &snap).is_empty(), "absent from the state stays saveable");
+        assert!(validate(&[t("local:Elysium")], &Snapshot::default()).is_empty(), "no state file: nothing to check against");
+        assert!(validate(&[t("auto"), t("opus")], &snap).is_empty());
     }
 }

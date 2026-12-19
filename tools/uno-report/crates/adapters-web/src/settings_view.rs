@@ -3,7 +3,7 @@
 //! the current values; `SETTINGS_JS` unlocks, tracks changes and saves over `/api`.
 //! Every control that edits a file carries `data-file`, `data-project` and `data-field`, and is
 //! `disabled` until the owner unlocks (and for good in a file page).
-use domain::{host_entries, Project, RegistryEntry, Snapshot, MEMBER_IDS};
+use domain::{host_entries, LocalAiState, Project, RegistryEntry, Snapshot, MEMBER_IDS};
 
 use crate::office::MEMBERS;
 use crate::views::{model_rows, PageMode};
@@ -194,11 +194,75 @@ const TEAM_CHOICES: [(&str, &str); 5] = [
     ("haiku", "Haiku"),
 ];
 
+/// The Local AI fallback choices (the alias a Local AI member uses when LiteLLM is down).
+const FALLBACK_CHOICES: [(&str, &str); 4] = [
+    ("sonnet", "Sonnet"),
+    ("opus", "Opus"),
+    ("haiku", "Haiku"),
+    ("inherit", "Same as Uno · ตามตัวหลัก"),
+];
+
+fn option(value: &str, label: &str, cur: &str, disabled: bool) -> String {
+    format!("<option value=\"{}\"{}{}>{}</option>", esc(value), if value == cur { " selected" } else { "" }, if disabled { " disabled" } else { "" }, esc(label))
+}
+
+/// A member's options: the aliases, then one `<Name> (<ollama model>)` per model in the Local AI state
+/// (disabled when it cannot call tools). A saved `local:<Name>` the state no longer lists stays, selected.
+fn member_options(cur: &str, local: Option<&LocalAiState>) -> String {
+    let mut opts: String = TEAM_CHOICES.iter().map(|(v, label)| option(v, label, cur, false)).collect();
+    let models = local.map(|l| l.models.as_slice()).unwrap_or_default();
+    for m in models {
+        let label = if m.tools { format!("{} ({})", m.name, m.model) } else { format!("{} ({}) — เรียกเครื่องมือไม่ได้ / cannot use tools", m.name, m.model) };
+        opts += &option(&format!("local:{}", m.name), &label, cur, !m.tools);
+    }
+    if let Some(name) = cur.strip_prefix("local:") {
+        if !models.iter().any(|m| m.name == name) {
+            opts += &option(cur, &format!("{name} — ไม่พบใน Local AI ล่าสุด / not in the latest Local AI list"), cur, false);
+        }
+    }
+    opts
+}
+
+/// A `team-models.json` select: `cur` is the value, `locked` keeps it disabled for good.
+fn team_control(field: &str, cur: &str, locked: bool, opts: &str) -> String {
+    format!("<select data-file=\"team\" data-project=\"\" data-field=\"{field}\" data-old=\"{}\" aria-label=\"{field}\"{} disabled>{opts}</select>", esc(cur), if locked { " data-locked" } else { "" })
+}
+
 /// The select for one member: `cur` is the pinned value, `auto` when the member is not in the file.
-fn team_select(id: &str, cur: &str, locked: bool) -> String {
-    let opts: String = TEAM_CHOICES.iter()
-        .map(|(v, label)| format!("<option value=\"{v}\"{}>{label}</option>", if *v == cur { " selected" } else { "" })).collect();
-    format!("<select data-file=\"team\" data-project=\"\" data-field=\"{id}\" data-old=\"{cur}\" aria-label=\"{id}\"{} disabled>{opts}</select>", if locked { " data-locked" } else { "" })
+fn team_select(id: &str, cur: &str, locked: bool, local: Option<&LocalAiState>) -> String {
+    team_control(id, cur, locked, &member_options(cur, local))
+}
+
+/// `2026-12-17T03:04:05Z` as `2026-12-17 03:04 UTC`; anything else is shown as it is (escaped).
+fn checked_at(iso: &str) -> String {
+    let b = iso.as_bytes();
+    let shaped = b.len() == 20 && b[10] == b'T' && b[19] == b'Z' && b[4] == b'-' && b[7] == b'-' && b[13] == b':' && b[16] == b':';
+    if shaped && iso.bytes().enumerate().all(|(i, c)| matches!(i, 4 | 7 | 10 | 13 | 16 | 19) || c.is_ascii_digit()) {
+        format!("{} {} UTC", &iso[..10], &iso[11..16])
+    } else {
+        esc(iso)
+    }
+}
+
+/// The Local AI status line, from the launcher's state file only: running, unavailable, or not set up.
+fn local_ai_status(local: Option<&LocalAiState>) -> String {
+    let (en, th) = match local {
+        None => ("Local AI: not set up".to_string(), "Local AI: ยังไม่ได้ตั้ง".to_string()),
+        Some(l) => {
+            let when = if l.checked.is_empty() { String::new() } else { checked_at(&l.checked) };
+            let (e, h) = if l.up { ("running", "ทำงาน") } else { ("unavailable", "ใช้ไม่ได้") };
+            if when.is_empty() { (format!("Local AI: {e}"), format!("Local AI: {h}")) } else { (format!("Local AI: {e} (last checked {when})"), format!("Local AI: {h} (เช็กล่าสุด {when})")) }
+        }
+    };
+    // `when` is escaped already, so the two-language helper (which escapes) is not used here
+    format!("<p class=\"lai-status muted small\"><span class=\"l-en\">{en}</span><span class=\"l-th\">{th}</span></p>")
+}
+
+/// "If Local AI is unavailable, use ...": saves `local_fallback` in `team-models.json`.
+fn fallback_field(cur: &str, locked: bool) -> String {
+    let cur = if cur.is_empty() { "sonnet" } else { cur };
+    let opts: String = FALLBACK_CHOICES.iter().map(|(v, label)| option(v, label, cur, false)).collect();
+    field(t("If Local AI is unavailable, use", "ถ้า Local AI ใช้ไม่ได้ ให้ใช้"), team_control("local_fallback", cur, locked, &opts))
 }
 
 /// The warning for a `team-models.json` that cannot be read: everyone runs on auto and only the
@@ -225,6 +289,8 @@ pub(crate) fn team_table(projects: &[Project], s: Option<&Snapshot>) -> String {
     let rows = model_rows(&all);
     let locked = s.is_some_and(|s| s.team_newer);
     let mut out = if s.is_some_and(|s| s.team_error) { team_error_note() } else if locked { team_newer_note() } else { String::new() };
+    out += &local_ai_status(s.and_then(|s| s.local_ai.as_ref()));
+    out += &fallback_field(s.map(|s| s.team_fallback.as_str()).unwrap_or(""), locked);
     out += &format!("<div class=\"tablebox\"><table><thead><tr><th>{}</th><th>{}</th><th>{}</th><th>{}</th></tr></thead><tbody>",
                     t("Member", "สมาชิก"), t("Role", "หน้าที่"), t("Model setting", "การตั้ง"), t("Used", "ใช้จริง"));
     for (name, en, th) in MEMBERS.iter().skip(1) {
@@ -243,7 +309,7 @@ pub(crate) fn team_table(projects: &[Project], s: Option<&Snapshot>) -> String {
         let id = MEMBER_IDS.iter().find(|id| domain::agent_name(id) == *name).copied().unwrap_or_default();
         let pinned = s.and_then(|s| s.team.get(id)).map(String::as_str).unwrap_or("auto");
         out += &format!("<tr data-member=\"{name}\"><td>{name}</td><td>{}</td><td>{}</td><td>{} <span class=\"pill{class}\">{}</span></td></tr>",
-                        t(en, th), team_select(id, pinned, locked), if models.is_empty() { "<span class=\"muted\">—</span>".into() } else { esc(&models) }, t(&pen, &pth));
+                        t(en, th), team_select(id, pinned, locked, s.and_then(|s| s.local_ai.as_ref())), if models.is_empty() { "<span class=\"muted\">—</span>".into() } else { esc(&models) }, t(&pen, &pth));
     }
     out + "</tbody></table></div>"
 }
@@ -252,8 +318,8 @@ fn team_section(projects: &[Project], s: Option<&Snapshot>) -> String {
     format!("<section class=\"card scard\" data-pane=\"team\" hidden><div class=\"scard-h\"><h2>{}</h2><code>team-models.json</code></div>\
              <p class=\"muted small\">{}</p><div id=\"s-team\">{}</div></section>",
             t("AI team · which models they use", "ทีม AI · โมเดลที่แต่ละคนใช้"),
-            t("Pin a model per member, or leave it on auto. Uno passes the pinned model every time it calls the member and a hook refuses any other. Match = the model used was the one expected; Unknown = not enough to judge.",
-              "ตั้งโมเดลให้สมาชิกแต่ละคน หรือปล่อยเป็นอัตโนมัติ · Uno ใส่โมเดลที่ตั้งไว้ทุกครั้งที่เรียก และ hook จะปฏิเสธโมเดลอื่น · ตรง = ใช้โมเดลที่ควรใช้ · ไม่ทราบ = ข้อมูลไม่พอตัดสิน"),
+            t("Pin a model per member, or leave it on auto. Uno passes an alias pin every time it calls the member and a hook refuses any other. A Local AI member is called without a model in a uno session through Local AI (its agent file names the model), and with the fallback in any other session. Match = the model used was the one expected; Unknown = not enough to judge.",
+              "ตั้งโมเดลให้สมาชิกแต่ละคน หรือปล่อยเป็นอัตโนมัติ · Uno ใส่โมเดลที่ตั้งไว้ทุกครั้งที่เรียก และ hook จะปฏิเสธโมเดลอื่น · สมาชิก Local AI ถูกเรียกโดยไม่ใส่โมเดลในเซสชัน uno ที่ผ่าน Local AI (ไฟล์ agent ระบุโมเดลไว้แล้ว) และใส่โมเดลสำรองในเซสชันอื่น · ตรง = ใช้โมเดลที่ควรใช้ · ไม่ทราบ = ข้อมูลไม่พอตัดสิน"),
             team_table(projects, s))
 }
 

@@ -2,7 +2,7 @@
 """UserPromptSubmit hook: the owner approves a plan by typing `approve T7` (or `อนุมัติ T7`).
 
 Only a human can submit a prompt, so an agent cannot trigger this. The hook appends
-`Approved-by: <git user.name> <time> via prompt sha256:<hash> backend:<anthropic|host> model:<name>`
+`Approved-by: <git user.name> <time> via prompt sha256:<hash> backend:<anthropic|local-ai|host> model:<name>`
 to .uno/plans/<task>.md
 (the same format guard_plan checks) and tells Claude the result. Other prompts pass through.
 Active only in onboarded projects (`.uno/zones` exists).
@@ -25,6 +25,9 @@ REQUIRED = ["## Goal", "## UI design", "## Dependencies", "## Files to change", 
 def backend():
     """Which model service this Claude Code session talks to, from its own environment."""
     url = os.environ.get("ANTHROPIC_BASE_URL", "").strip()
+    local_ai = os.environ.get("UNO_LOCAL_AI_URL", "").strip()
+    if url and local_ai and url.rstrip("/") == local_ai.rstrip("/"):  # the `uno` launcher's LiteLLM (v0.5.55)
+        return "local-ai", os.environ.get("ANTHROPIC_MODEL") or "claude"
     if not url or "anthropic.com" in url:
         return "anthropic", os.environ.get("ANTHROPIC_MODEL", "claude")
     host = re.sub(r"^https?://", "", url).split("/")[0]

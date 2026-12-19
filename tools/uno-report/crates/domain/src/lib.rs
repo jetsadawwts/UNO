@@ -21,7 +21,7 @@ pub use queue::{queue, Cross, Group, QueueItem, Why};
 pub use sessions::{open_sessions, parse_time, SESSION_IDLE_SECS};
 pub use task::{clip, is_open, valid_project_name, Task, DONE, DROPPED, RECENT_KEEP};
 pub use settings::{
-    edit_preview, edit_registry, edit_team, edit_zones, host_allowed, host_entries, read_preview, read_registry, read_team, read_zones, team_is_newer,
+    edit_preview, edit_registry, edit_team, edit_team_context_tokens, edit_team_fallback, edit_zones, host_allowed, host_entries, read_local_ai, read_preview, read_registry, read_team, read_team_context_tokens, read_zones, team_is_newer,
     validate, MEMBER_IDS,
-    Change, FieldError, RegistryEntry, SettingFile, Snapshot,
+    Change, FieldError, LocalAiState, LocalModel, RegistryEntry, SettingFile, Snapshot,
 };

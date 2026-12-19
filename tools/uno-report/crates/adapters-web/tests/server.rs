@@ -44,7 +44,7 @@ const REG: &str = "projects:\n  - name: wiki\n    tier: internal\n    wave: 1\n 
 #[derive(Clone, Default)]
 struct Mem(Arc<Mutex<MemInner>>);
 #[derive(Default)]
-struct MemInner { reg: String, team: String, writes: usize, logs: Vec<serde_json::Value>, lock: u32, lock_fails: bool }
+struct MemInner { reg: String, team: String, state: String, writes: usize, logs: Vec<serde_json::Value>, lock: u32, lock_fails: bool }
 impl Mem {
     fn new() -> Self { let m = Mem::default(); m.0.lock().unwrap().reg = REG.into(); m.0.lock().unwrap().lock = 10; m }
     fn rev(&self) -> String { sha256_hex(self.0.lock().unwrap().reg.as_bytes()) }
@@ -52,8 +52,9 @@ impl Mem {
 }
 impl SettingsStore for Mem {
     fn snapshot(&self) -> (Snapshot, BTreeMap<String, String>) {
-        let (team, team_error) = domain::read_team(&self.0.lock().unwrap().team);
-        let s = Snapshot { registry: domain::read_registry(&self.0.lock().unwrap().reg), team, team_error, ..Default::default() };
+        let local_ai = domain::read_local_ai(&self.0.lock().unwrap().state);
+        let (team, team_fallback, team_error) = domain::read_team(&self.0.lock().unwrap().team);
+        let s = Snapshot { registry: domain::read_registry(&self.0.lock().unwrap().reg), team, team_fallback, team_error, local_ai, ..Default::default() };
         (s, BTreeMap::from([("registry".to_string(), self.rev()), ("team".to_string(), self.team_rev())]))
     }
     fn write(&self, file: &FileRef, old_rev: &str, text: String) -> Result<(), WriteError> {
@@ -573,7 +574,7 @@ async fn team_change_saves_over_api() {
     let pin = |v: &str| format!(r#"[{{"file":"team","project":"","field":"security-reviewer","old":"auto","new":"{v}"}}]"#);
     let (code, _, b) = post(&l, "/api/settings", Some(&c), &team_save_body(&l, &pin("opus"))).await;
     assert_eq!((code, b["saved"].as_u64()), (200, Some(1)), "{b}");
-    assert_eq!(l.mem.0.lock().unwrap().team, "{\n  \"members\": {\n    \"security-reviewer\": \"opus\"\n  },\n  \"version\": 1\n}\n");
+    assert_eq!(l.mem.0.lock().unwrap().team, "{\n  \"local_fallback\": \"sonnet\",\n  \"members\": {\n    \"security-reviewer\": \"opus\"\n  },\n  \"version\": 2\n}\n");
     let v = get_json(&l, "/api/settings", Some(&c)).await;
     assert_eq!(v["snapshot"]["team"]["security-reviewer"], "opus");
     assert_eq!(v["snapshot"]["team_error"], false);
@@ -589,6 +590,41 @@ async fn team_change_saves_over_api() {
     // an unreadable file is reported, not hidden
     l.mem.0.lock().unwrap().team = "{nope".into();
     assert_eq!(get_json(&l, "/api/settings", Some(&c)).await["snapshot"]["team_error"], true);
+}
+
+#[tokio::test]
+async fn fallback_select_saves() {
+    let l = start().await;
+    let c = unlocked(&l).await;
+    let set = |old: &str, new: &str| format!(r#"[{{"file":"team","project":"","field":"local_fallback","old":"{old}","new":"{new}"}}]"#);
+    let v = get_json(&l, "/api/settings", Some(&c)).await;
+    assert_eq!(v["snapshot"]["team_fallback"], "sonnet", "default when the file is missing");
+    let (code, _, b) = post(&l, "/api/settings", Some(&c), &team_save_body(&l, &set("sonnet", "opus"))).await;
+    assert_eq!((code, b["saved"].as_u64()), (200, Some(1)), "{b}");
+    assert_eq!(l.mem.0.lock().unwrap().team, "{\n  \"local_fallback\": \"opus\",\n  \"members\": {},\n  \"version\": 2\n}\n");
+    assert_eq!(get_json(&l, "/api/settings", Some(&c)).await["snapshot"]["team_fallback"], "opus");
+    assert_eq!(l.mem.0.lock().unwrap().logs.last().unwrap()["field"], "local_fallback");
+    let (code, _, b) = post(&l, "/api/settings", Some(&c), &team_save_body(&l, &set("opus", "gpt"))).await;
+    assert_eq!((code, b["errors"][0]["index"].as_u64()), (422, Some(0)), "{b}");
+    assert!(l.mem.0.lock().unwrap().team.contains("\"local_fallback\": \"opus\""), "refused value not written");
+}
+
+#[tokio::test]
+async fn tool_less_model_is_refused_over_the_api() {
+    let l = start().await;
+    let c = unlocked(&l).await;
+    l.mem.0.lock().unwrap().state = r#"{"version":1,"up":true,"models":[{"name":"Elysium","model":"qwen4:35b-a3b","tools":true},{"name":"Mu","model":"tiny:1b","tools":false}],"context_tokens":65536,"checked":"2026-12-17T03:04:05Z"}"#.into();
+    let pin = |v: &str| format!(r#"[{{"file":"team","project":"","field":"developer","old":"auto","new":"{v}"}}]"#);
+    let (code, _, b) = post(&l, "/api/settings", Some(&c), &team_save_body(&l, &pin("local:Mu"))).await;
+    assert_eq!((code, b["errors"][0]["index"].as_u64()), (422, Some(0)), "{b}");
+    assert!(b["errors"][0]["en"].as_str().unwrap().contains("cannot use tools"), "{b}");
+    assert_eq!(l.mem.0.lock().unwrap().writes, 0, "nothing written");
+    let (code, _, b) = post(&l, "/api/settings", Some(&c), &team_save_body(&l, &pin("local:Elysium"))).await;
+    assert_eq!((code, b["saved"].as_u64()), (200, Some(1)), "{b}");
+    assert!(l.mem.0.lock().unwrap().team.contains("\"developer\": \"local:Elysium\""));
+    // a model the state does not list is saveable (and a saved one stays when the state changes)
+    let (code, _, _) = post(&l, "/api/settings", Some(&c), &team_save_body(&l, &pin("local:Gone").replace("\"old\":\"auto\"", "\"old\":\"local:Elysium\""))).await;
+    assert_eq!(code, 200);
 }
 
 #[tokio::test]

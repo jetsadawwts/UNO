@@ -61,8 +61,9 @@ Uno says `mode: pr` and gives the task id, the plan, the branch and its base, `l
      6. touches auth, config, deploy or CI files
      7. Epsilon (security-reviewer) gave anything but a plain PASS
      8. the PR lists a NEEDS HUMAN DECISION item
-     9. the plan's `Approved-by:` line shows a `backend:` other than `anthropic` (work done with a local or third-party model)
+     9. the plan's `Approved-by:` line shows a `backend:` other than `anthropic` or `local-ai` (work done with a local or third-party model)
      10. the change touches app code and the on-screen check was skipped or failed — except when the profile's `## Preview` says `URL: none` (the app has no screens) and Delta's verify ran the acceptance check with a pass
+     11. the plan's `Local AI:` line lists a member that changed files in this task (from the ledger and the commits: work written by a Local AI model)
      A C4 result of `pass-with-reasons` always makes it `review: careful`. `review: quick` still needs Epsilon PASS and green checks.
    - `second-reviewer`: the repo requires another approver. Say so in the body, add the label as above, and never suggest the owner merge alone.
 
