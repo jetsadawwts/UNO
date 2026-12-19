@@ -559,3 +559,66 @@ fn status_line_three_states() {
     let page = settings_page(&PageMode::Live, Some("abc"), Some(&sn));
     assert!(page.split("id=\"s-team\"").nth(1).unwrap().contains("lai-status"));
 }
+
+const MAN: &str = "# Manual\n\nv1\n\n## What do you want to do?\n\n### Run a task {#job-work}\n\n1. go\n\n→ [Local AI](#local-ai)\n\n### Update {#job-up}\n\n1. push\n\n## Getting started {#start}\n\nshort\n\n## Local AI {#local-ai}\n\ndo this\n\n### First\n\none\n\n### Diagram\n\n<svg viewBox=\"0 0 10 10\"><text x=\"1\">x</text></svg>\n";
+
+fn man(en: Option<&str>, th: Option<&str>) -> String {
+    manual_html(&ManualText { en: en.map(Into::into), th: th.map(Into::into), location: "/m".into() })
+}
+
+#[test]
+fn menu_lists_jobs_then_topics() {
+    let h = man(Some(MAN), Some(MAN));
+    let en = &h[..h.find("<div class=\"l-th\">").unwrap()];
+    let targets: Vec<&str> = en.match_indices("data-target=\"").map(|(i, m)| { let s = &en[i + m.len()..]; &s[..s.find('"').unwrap()] }).collect();
+    assert_eq!(targets, ["job-work", "job-up", "start", "local-ai"]);
+    assert!(en.contains("What do you want to do?"));
+    assert!(en.contains("All topics"));
+    assert!(en.contains("class=\"man-sel\""));
+    assert!(en.contains("<optgroup"));
+    assert!(en.contains("class=\"man-q\""));
+    let th = &h[h.find("<div class=\"l-th\">").unwrap()..];
+    assert!(th.contains("อยากทำอะไร?"));
+    assert!(th.contains("หัวข้อทั้งหมด"));
+}
+
+#[test]
+fn job_panel_has_link() {
+    let h = man(Some(MAN), None);
+    let p = &h[h.find("data-panel=\"job-work\"").unwrap()..];
+    let p = &p[..p.find("</section>").unwrap()];
+    assert!(p.contains("<h2>Run a task</h2>"));
+    assert!(p.contains("<a class=\"man-go\" href=\"#local-ai\">→ Local AI</a>"));
+    let p2 = &h[h.find("data-panel=\"job-up\"").unwrap()..];
+    assert!(!p2[..p2.find("</section>").unwrap()].contains("man-go"));
+}
+
+#[test]
+fn topic_details_have_data_k() {
+    let h = man(Some(MAN), Some(MAN));
+    assert!(h.contains("<details data-k=\"m-en-local-ai-1\"><summary>First</summary>"));
+    assert!(h.contains("<details data-k=\"m-th-local-ai-2\"><summary>Diagram</summary>"));
+}
+
+#[test]
+fn raw_html_survives_in_details() {
+    let h = man(Some(MAN), None);
+    let d = &h[h.find("<summary>Diagram</summary>").unwrap()..];
+    let d = &d[..d.find("</details>").unwrap()];
+    assert!(d.contains("<svg viewBox=\"0 0 10 10\"><text x=\"1\">x</text></svg>"));
+}
+
+#[test]
+fn one_language_fills_both() {
+    let h = man(None, Some(MAN));
+    let i = h.find("<div class=\"l-th\">").unwrap();
+    assert_eq!(h[..i].matches("data-target=").count(), 4);
+    assert_eq!(h[i..].matches("data-target=").count(), 4);
+}
+
+#[test]
+fn unstructured_is_single_page() {
+    let h = man(Some("# A\n\ntext"), None);
+    assert!(!h.contains("man-row"));
+    assert!(h.contains("text"));
+}
