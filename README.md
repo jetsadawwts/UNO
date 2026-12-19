@@ -11,24 +11,37 @@ autonomy levels, backlog and guard hooks. How one task gets coded is delegated t
 
 | Path | What |
 |---|---|
-| `plugins/core/skills/` | `portfolio-scan`, `onboard`, `work`, `new-project`, `refactor` |
+| `plugins/core/skills/` | 9 skills: `portfolio-scan`, `onboard`, `new-project`, `intake`, `work`, `refactor`, `release`, `incident`, `link` |
 | `plugins/core/agents/` | the 12 members (Alpha to Mu); each has a Responsibility section and ends every reply with HANDOFF and DELIVERABLES |
-| `plugins/core/hooks/` | guards (`guard_zones`, `guard_plan`, `guard_git`, `guard_secrets`, `guard_infra`, `guard_danger`, `guard_browser`), traces, `approve_on_prompt`, `allow_uno_scripts`, `guard_lead_bash` (Uno: one plain read-only command per call); `member_scopes.json` (who may write what) |
-| `plugins/core/scripts/` | `route.py` (who a task needs, checkpoints C1–C4), `ledger.py` (one record per deliverable), `doc_capture.py` (members' screenshots of the fake-data preview) and `doc_check.py` (HTML user-doc check), installed with the plugin |
+| `plugins/core/hooks/` | 10 guards: `guard_zones`, `guard_plan`, `guard_git`, `guard_secrets`, `guard_infra`, `guard_danger`, `guard_browser`, `guard_lead_bash` (Uno: one plain read-only command per call), `guard_model` (the model pinned per member) and `guard_links` (linked repos are read-only); traces `trace_agents`, `trace_heartbeat`, `trace_session`, `trace_tokens`; `approve_on_prompt`, `allow_uno_scripts`; `hooks.json` (which hook runs on which event); `member_scopes.json` (who may write what) |
+| `plugins/core/scripts/` | `route.py` (who a task needs, checkpoints C1–C4), `uno_routing.py` (helpers for route and ledger), `ledger.py` (one record per deliverable), `task_queue.py` (which task is first), `doc_capture.py` (members' screenshots of the fake-data preview), `doc_check.py` (HTML user-doc check), `team_models.py` (reads the model pinned per member), `local_ai.py` (Local AI launcher), `links.py` and `link_task.py` (linked projects); installed with the plugin |
 | `plugins/core/skills/work/references/` | team, routing registry (`responsibilities.yaml`) and its rules (`routing.md`) |
-| `scripts/` | plan approval, data check, smoke test, `make_sandbox.sh` (a local project for dry runs; `--web` adds a static site for capture) |
+| `scripts/` | `approve_plan.py` (plan approval), `check_no_company_data.py` (data check), `acceptance_report.py`, `smoke_test.sh` (also `local-ai` mode), `make_sandbox.sh` (a local project for dry runs; `--web` adds a static site for capture) |
+| `tools/uno-report/` | the local dashboard and manual (Rust, built from source): Dashboard, Office, Manual and Settings tabs; see its `ARCHITECTURE.md` and `SECURITY.md` |
+| `docs/local-ai/` | `litellm.example.yaml`, the example LiteLLM config for Local AI |
+| `docs/proposals/`, `docs/superpowers/` | design proposals, specs and plans (history; not instructions) |
+| `tests/` | Python tests for hooks, scripts, skills and agents; `.githooks/pre-commit` runs the data check |
 | `registry/projects.example.yaml` | shape of the local project registry |
-| `ONBOARDING.md` | playbook: flows, loops, install, update, rollback, limits |
+| `THIRD_PARTY.md` | third-party plugins UNO may use |
+| `ONBOARDING.md` | playbook: flows, loops, install, update, rollback, Local AI, linked projects, limits |
 | `CHANGELOG.md` | what changed in each version |
 
 ## Install
 
+Real work uses one `core@uno` plugin installed from GitHub, at user scope:
+
 ```
-/plugin marketplace add ~/UNO/uno
-/plugin install core@uno
+claude plugin marketplace add https://jetsadawwts@github.com/jetsadawwts/UNO.git
+claude plugin install core@uno
 ```
 
+The GitHub user in the URL makes the keychain pick the right account. A change in `~/UNO/uno`
+reaches your sessions only after it is committed and pushed, then `claude plugin marketplace
+update uno && claude plugin update core@uno`. See "One installed UNO for daily use" in
+`ONBOARDING.md`. `/plugin marketplace add ~/UNO/uno` is only for testing a local copy.
+
 Then copy `registry/projects.example.yaml` to `registry/projects.yaml` (ignored by git).
+To build the dashboard: `cargo install --path tools/uno-report --force --locked`.
 
 ## Versioning
 
