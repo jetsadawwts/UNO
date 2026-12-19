@@ -119,7 +119,7 @@ details.more{margin-top:0}details.more summary{cursor:pointer;font-size:13px;col
 .scr{border:1px solid var(--line);border-radius:10px;padding:12px 14px;display:flex;flex-direction:column;gap:6px;margin-bottom:10px}.scr-h{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 10px}.scr-d{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:14px}
 .scr-d s{background:color-mix(in srgb,var(--c3) 16%,var(--card));padding:2px 10px;border-radius:6px;overflow-wrap:anywhere}.scr-d .nw{background:color-mix(in srgb,var(--c2) 18%,var(--card));padding:2px 10px;border-radius:6px;overflow-wrap:anywhere}
 @media (max-width:700px){.smenu{max-width:none;flex:1 1 100%;flex-direction:row;flex-wrap:wrap}.smi{flex:1 1 40%}.scode{letter-spacing:8px}.sbar{padding:12px 16px}.shist .when{width:100%}}
-#manual{max-width:860px}#manual table{margin:10px 0}#manual pre{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 14px;overflow:auto}
+#manual{max-width:1180px}#manual>.l-en>:not(.man),#manual>.l-th>:not(.man){max-width:860px}.man-h{margin-bottom:16px}.man-h h1{margin:0 0 4px}.man-row{display:flex;flex-wrap:wrap;gap:28px;align-items:flex-start}.man-nav{flex:0 0 240px;display:flex;flex-direction:column;gap:2px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:8px;position:sticky;top:12px;max-height:calc(100vh - 24px);overflow:auto;box-sizing:border-box}.man-q{height:40px;border:1px solid var(--line);border-radius:8px;padding:0 10px;font:inherit;background:var(--bg);color:var(--fg);margin-bottom:4px}.man-g{font-size:12px;font-weight:600;color:var(--muted);letter-spacing:.05em;padding:10px 12px 4px}.man-i{border:0;border-radius:8px;background:transparent;color:var(--fg);font:inherit;font-size:15px;padding:9px 12px;min-height:44px;text-align:left;cursor:pointer}.man-i:hover{background:color-mix(in srgb,var(--c1) 8%,transparent)}.man-i[aria-current]{background:color-mix(in srgb,var(--c1) 15%,transparent);color:var(--c1);font-weight:600}.man-i.dim{opacity:.45}.man-sel{display:none;width:100%;min-height:44px;font:inherit;font-size:15px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--fg);padding:0 10px}.man-main{flex:1 1 560px;min-width:0;max-width:860px}.man-p[hidden]{display:none}#manual .man-p>h2{border-top:0;padding-top:0;margin-top:0}.man-p details{border:1px solid var(--line);border-radius:8px;background:var(--card);margin:8px 0}.man-p summary{cursor:pointer;padding:10px 14px;font-weight:600}.man-d{padding:0 14px 12px;overflow-x:auto}#manual blockquote{margin:12px 0;padding:10px 14px;border-radius:8px;border:1px solid var(--line);background:var(--card)}#manual blockquote.warn{border-color:color-mix(in srgb,var(--c3) 45%,transparent);background:color-mix(in srgb,var(--c3) 9%,transparent)}#manual blockquote p{margin:4px 0}.man-go{display:inline-block;margin-top:12px;color:var(--c1)}@media (max-width:720px){.man-nav{display:none}.man-sel{display:block}.man-row{gap:16px}}#manual table{margin:10px 0}#manual pre{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 14px;overflow:auto}
 #manual code{font-size:13px}#manual h1{font-size:24px}#manual h2{border-top:1px solid var(--line);padding-top:18px}
 main:has(#office.on){max-width:1440px}
 .ofc-head{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}.ofc-head h2{margin:0}
@@ -254,7 +254,7 @@ function syncForm(){document.querySelectorAll('#settings .seg[data-key]').forEac
 function applyDisplay(){setLang(S('lang','en'));window.unoTheme();ages();armReload();if(window.unoLiveArm)window.unoLiveArm();if(window.unoOfficeRead)window.unoOfficeRead();syncForm()}
 document.querySelectorAll('#settings .seg[data-key] button').forEach(b=>b.onclick=()=>{put(b.parentNode.dataset.key,b.dataset.val);applyDisplay()});
 ['s-day','s-night'].forEach(id=>document.getElementById(id).onchange=e=>{put(id==='s-day'?'day':'night',Math.max(0,Math.min(23,+e.target.value||0)));applyDisplay()});
-document.getElementById('s-reset').onclick=()=>{['lang','theme','reload','window','start','day','night','proj','view','live','srv','ofc-open','filter'].forEach(k=>{try{localStorage.removeItem('uno-'+k)}catch(e){}});
+document.getElementById('s-reset').onclick=()=>{['lang','theme','reload','window','start','day','night','proj','view','live','srv','ofc-open','filter','manual'].forEach(k=>{try{localStorage.removeItem('uno-'+k)}catch(e){}});
  setLang('en');window.unoTheme();syncForm();ages();armReload()};
 syncForm();
 var rt=null;function armReload(){if(rt)clearTimeout(rt);var m=+S('reload','0');var b=document.getElementById('reloadflag');
@@ -637,12 +637,35 @@ load()})();
 
 /// Live page only (`uno-report --serve`): pane updates over `/ws`; polling `/version` while the
 /// socket is down, reconnecting after 1, 2, 4 … 30 s. Runs after `JS` and uses its functions.
+/// The manual tab: one panel at a time, a search that dims menu items, the choice kept in `uno-manual`.
+pub(crate) const MANUAL_JS: &str = r##"
+(function(){var M=document.getElementById('manual');if(!M)return;var cur=null,q='';
+function roots(){return M.querySelectorAll(':scope>.l-en,:scope>.l-th')}
+function ids(){return [...new Set([...M.querySelectorAll('.man-p')].map(p=>p.dataset.panel))]}
+function show(id,save){var all=ids();if(!all.includes(id))id=all[0];if(!id)return;cur=id;
+ M.querySelectorAll('.man-p').forEach(p=>{p.hidden=p.dataset.panel!==id});
+ M.querySelectorAll('.man-i').forEach(b=>{if(b.dataset.target===id)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')});
+ M.querySelectorAll('.man-sel').forEach(s=>{s.value=id});
+ if(save!==false)put('manual',id)}
+function filter(v){q=v||'';var t=q.trim().toLowerCase();
+ M.querySelectorAll('.man-q').forEach(i=>{if(i.value!==q)i.value=q});
+ roots().forEach(r=>r.querySelectorAll('.man-i').forEach(b=>{var p=r.querySelector('.man-p[data-panel="'+CSS.escape(b.dataset.target)+'"]');
+  b.classList.toggle('dim',!!t&&!(b.textContent+' '+(p?p.textContent:'')).toLowerCase().includes(t))}))}
+M.addEventListener('click',e=>{var b=e.target.closest('.man-i');if(b){show(b.dataset.target);return}
+ var a=e.target.closest('a[href^="#"]');if(!a)return;var id=decodeURIComponent(a.getAttribute('href').slice(1));
+ if(ids().includes(id)){e.preventDefault();show(id);window.scrollTo(0,0)}});
+M.addEventListener('change',e=>{if(e.target.classList.contains('man-sel'))show(e.target.value)});
+M.addEventListener('input',e=>{if(e.target.classList.contains('man-q'))filter(e.target.value)});
+window.unoManual={show:show,keep:()=>({id:cur,q:q}),restore:k=>{show(k&&k.id?k.id:S('manual',''),false);filter(k?k.q:'')}};
+show(S('manual',''),false)})();
+"##;
+
 pub(crate) const LIVE_JS: &str = r#"
 (function(){var lf=document.getElementById('liveflag');lf.hidden=false;
 var st=document.createElement('style');st.textContent='#liveflag .l-poll{display:none}#liveflag.poll .l-on{display:none}#liveflag.poll .l-poll{display:inline}#liveflag.poll .ld{background:var(--c4);box-shadow:none}';document.head.appendChild(st);
 var lp=document.createElement('span');lp.className='l-poll';lp.innerHTML='<span class="l-en">Polling</span><span class="l-th">ตรวจเป็นระยะ</span>';lf.appendChild(lp);
 function setState(s){lf.classList.toggle('poll',s==='poll');lf.classList.toggle('off',s==='off');lf.dataset.state=s}
-function put(el,h){var tm=el.id==='s-team'&&window.unoTeam,k=tm&&tm.keep();el.innerHTML=h;if(tm)tm.restore(k)}
+function put(el,h){var tm=el.id==='s-team'&&window.unoTeam,k=tm&&tm.keep(),mn=el.id==='manual'&&window.unoManual,mk=mn&&mn.keep();el.innerHTML=h;if(tm)tm.restore(k);if(mn)mn.restore(mk)}
 function flash(){lf.classList.add('flash');setTimeout(()=>lf.classList.remove('flash'),900)}
 // open <details> are remembered by key, so a list that grew or shrank reopens the right ones
 function keep(){return {cur:document.getElementById('psel').value,opened:[...document.querySelectorAll('details[data-k]')].filter(d=>d.open).map(d=>d.dataset.k)}}

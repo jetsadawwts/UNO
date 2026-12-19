@@ -66,7 +66,7 @@ fn render(md: &str, lang: Lang) -> String {
         panels.push_str(&format!("<section class=\"man-p\" data-panel=\"{}\"><h2>{}</h2>{}{}</section>", esc(&tp.id), esc(&tp.title), tp.short_html, details));
     }
     format!(
-        "<div class=\"man\">{4}<div class=\"man-row\"><nav class=\"man-nav\" aria-label=\"{0}\">{1}</nav><select class=\"man-sel\" aria-label=\"{0}\">{2}</select><div class=\"man-main\">{3}</div></div></div>",
+        "<div class=\"man\">{4}<div class=\"man-row\"><div class=\"man-nav\" role=\"navigation\" aria-label=\"{0}\">{1}</div><select class=\"man-sel\" aria-label=\"{0}\">{2}</select><div class=\"man-main\">{3}</div></div></div>",
         esc(lang.menu()), nav, sel, panels, header(&d)
     )
 }

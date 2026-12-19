@@ -312,7 +312,7 @@ pub fn render_page(d: &app::Dashboard, m: &app::ports::ManualText, data_label: &
     let page = format!(
         "<!DOCTYPE html><html lang=\"en\" data-lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\
          <title>UNO — Dashboard and Manual</title><script>{}{HEAD_JS}</script><style>{CSS}</style>{}{}</head><body>{header}\
-         <main><div id=\"dash\" class=\"view on\">{}</div><div id=\"stats\" class=\"view\">{}</div><div id=\"office\" class=\"view\">{}</div><div id=\"manual\" class=\"view\">{}</div><div id=\"settings\" class=\"view\">{}</div></main><script>{JS}{SETTINGS_JS}</script>{}</body></html>",
+         <main><div id=\"dash\" class=\"view on\">{}</div><div id=\"stats\" class=\"view\">{}</div><div id=\"office\" class=\"view\">{}</div><div id=\"manual\" class=\"view\">{}</div><div id=\"settings\" class=\"view\">{}</div></main><script>{JS}{SETTINGS_JS}{MANUAL_JS}</script>{}</body></html>",
         if matches!(mode, PageMode::Live) { "window.UNO_LIVE=true;" } else { "" },
         office_style(),
         match (mode, token) {

@@ -622,3 +622,21 @@ fn unstructured_is_single_page() {
     assert!(!h.contains("man-row"));
     assert!(h.contains("text"));
 }
+
+#[test]
+fn page_has_manual_script() {
+    let d = app::build_dashboard(&Store, &Sess(None), &Clk).unwrap();
+    let page = render_page(&d, &Man.manual(), "/d", &PageMode::Live, None, None);
+    assert!(page.contains("window.unoManual="));
+    assert!(page.contains("'filter','manual']"));
+    assert!(page.contains("el.id==='manual'&&window.unoManual"));
+}
+
+#[test]
+fn manual_css_has_narrow_rule() {
+    let d = app::build_dashboard(&Store, &Sess(None), &Clk).unwrap();
+    let page = render_page(&d, &Man.manual(), "/d", &PageMode::File { watch: None }, None, None);
+    assert!(page.contains("@media (max-width:720px){.man-nav{display:none}.man-sel{display:block}"));
+    assert!(page.contains(".man-i{"));
+    assert!(!page.contains("<nav class=\"man-nav\""));
+}
