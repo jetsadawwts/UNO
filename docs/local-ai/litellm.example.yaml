@@ -21,6 +21,11 @@ model_list:
   - model_name: claude-haiku-5-5
     litellm_params:
       model: anthropic/claude-haiku-5-5
+  # Any other Claude name Claude Code asks for (for example claude-sonnet-5 at session start) goes to
+  # Anthropic as asked, instead of failing with "400 Invalid model name". Named entries above win over this.
+  - model_name: "claude-*"
+    litellm_params:
+      model: "anthropic/claude-*"
 
   # ---- Local AI: model_name is the codename UNO shows and stores (local:<Name>) ----
   # Warning: if Ollama is on a public HTTP address, anyone who knows it can use it, replace or delete its models
