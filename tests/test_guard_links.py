@@ -167,9 +167,24 @@ def main():
         check("bash ls clean subfolder allowed", denied(bash("ls ../web-portal/docs")), False)
         # N1: names-only listing of a linked folder (linked read access design, rev 2)
         glob_root = {"tool_name": "Glob", "tool_input": {"path": other, "pattern": "**/*"}}
-        check("N1 Glob root **/* allowed (names only)", d(glob_root), None)
-        for cmd in ("ls ../web-portal", "ls -R ../web-portal", "find ../web-portal -name '*.py'"):
-            check(f"N1 names-only allowed: {cmd!r}", d(bash(cmd)), None)
+        for cmd in ("ls ../web-portal", "ls -l ../web-portal", "ls -a ../web-portal"):
+            check(f"N1 one-level listing allowed: {cmd!r}", d(bash(cmd)), None)
+        # final review: a listing that goes down the tree shows names inside forbidden folders, so it is walked again
+        write(os.path.join(other, "secrets", "sub", "PATIENT_X.csv"), "x\n")
+        for cmd in ("ls -R ../web-portal", "ls -lR ../web-portal", "ls --recursive ../web-portal",
+                    "find ../web-portal -name '*.csv'", "find -L ../web-portal -name '*.csv'"):
+            check(f"N1 recursive listing still walked and denied: {cmd!r}", denied(bash(cmd)), True)
+        check("N1 Glob root **/* denied (goes down the tree)", denied(glob_root), True)
+        check("N1 Glob */sub/*.csv denied (goes down the tree)",
+              denied({"tool_name": "Glob", "tool_input": {"path": other, "pattern": "*/sub/*.csv"}}), True)
+        check("N1 Glob * on root allowed (one level)",
+              d({"tool_name": "Glob", "tool_input": {"path": other, "pattern": "*"}}), None)
+        # final review, Critical: a names-only segment must not hide a content reader on the same path
+        for cmd in ("ls ../web-portal; grep -r x ../web-portal", "ls ../web-portal && grep -r x ../web-portal",
+                    "ls ../web-portal | grep -r x ../web-portal", "ls ../web-portal; rg -uu x ../web-portal",
+                    "ls ../web-portal && diff -r ../web-portal ../web-portal/src",
+                    "ls ../web-portal/secrets/..; grep -r x ../web-portal"):
+            check(f"N1 names-only then content reader on the same path denied: {cmd!r}", denied(bash(cmd)), True)
         for cmd in ("ls ../web-portal/secrets", "ls ../web-portal/.git", "ls -R ../web-portal/.git"):
             check(f"N1 listing a forbidden folder still denied: {cmd!r}", denied(bash(cmd)), True)
         check("N1 symlink to forbidden folder: ls still denied", denied(bash("ls sneaky")), True)

@@ -14,9 +14,10 @@ compared casefolded on macOS, CASE_FOLD) under a linked project's root, data fol
   - a folder read (Grep/Glob path, or their cwd when no path is given; Read of a folder; a Bash
     word that names a folder) that is inside a linked path or holds one is walked (no symlinked
     folders; a linked `.git` is denied, our own `.git` skipped): denied at the first file the rules
-    above deny, or when it has more than WALK_LIMIT entries. A names-only listing (ls, find, the Glob tool)
-    of a folder under a linked root is not walked: it is denied only when the folder itself is a protected
-    place (`.git`, a forbidden folder). Our own data folder (`.uno`) is not a
+    above deny, or when it has more than WALK_LIMIT entries. A one-level listing (`ls` without -R, the Glob
+    tool with a pattern that has no `/` or `**`) of a folder under a linked root is not walked: it shows only
+    the names of that folder's direct children and is denied when the folder itself is protected (`.git`, a
+    forbidden folder). Anything that goes down the tree (ls -R, find, deeper Glob patterns) is walked. Our own data folder (`.uno`) is not a
     holder except its linked-worktrees/: `ls .uno` passes, a recursive read of it walks linked-worktrees/;
   - a linked side whose zones file exists but cannot be read is closed to reads ("zones unreadable").
 The link record is protected: Edit-family tools, redirects and any Bash command that is not read-only
@@ -49,7 +50,9 @@ Deny = exit 2 with an English then Thai reason, logged to .uno/audit.log with "r
 Any other internal error allows the call (exit 0). This is the second layer next to the Claude Code
 deny rules that /core:link writes, and the only one covering Bash, reads and zones.
 
-Known limits: `bash -c` / `sh -c` / eval strings are not parsed as commands (their words are checked as
+Known limits: a one-level listing can show the names of forbidden files in the folder (not their contents), and
+those names can be fed to a later command that names no linked path (`xargs cat < list`), which is seen only
+where a path is spelled out, like the other run-time paths below; `bash -c` / `sh -c` / eval strings are not parsed as commands (their words are checked as
 words, so a linked path in them still triggers the read-only rule); scripts and programs read beyond the
 words they are given; a path held in a shell variable or built with $(...) or backticks is seen only where
 it is spelled out (`f=../web-portal/.env; cat $f` is denied, since the assignment names the linked path and is
@@ -571,10 +574,11 @@ def _bash_find(cmd, cwd, ctx):
             continue  # cd / pushd only move; what runs there is checked by its run folder
         words = infos[i][0]["words"]
         follow = _follows(words)
-        if (real, follow) in walked:
+        names = _names_only(words)
+        if (real, follow, names) in walked:  # `names` is part of the key: a names-only check must not hide a later content read
             continue
-        walked.add((real, follow))
-        hit = _read_hit(shown, real, follow, _recursive(words), ctx, names_only=_names_only(words))
+        walked.add((real, follow, names))
+        hit = _read_hit(shown, real, follow, _recursive(words), ctx, names_only=names)
         if hit:
             return hit
     for i, (seg, kind, run_shown, run, _) in enumerate(infos):
@@ -614,9 +618,17 @@ def _unresolved(token, bases, links, own_root, tmp):
 # ---------- one check for every tool ----------
 
 def _names_only(words):
-    """True when the segment only lists names (ls, find): it never reads file contents. `_read_only` already
-    refuses find's -exec / -delete / -fprint family, so a find that gets here cannot run or write anything."""
-    return _command(words) in ("ls", "find")
+    """True when the segment lists one level of names and nothing more: `ls` without -R / --recursive. Nothing
+    that goes down the tree (ls -R, find) qualifies: it would show names inside forbidden folders."""
+    if _command(words) != "ls":
+        return False
+    args = [w for w in words if w.startswith("-")]
+    return "R" not in _short_flags(args) and "--recursive" not in args
+
+
+def _one_level(pattern):
+    """True for a Glob pattern that stays in the folder it is given (no `/`, no `**`)."""
+    return isinstance(pattern, str) and bool(pattern) and "/" not in pattern and "**" not in pattern
 
 
 def _read_hit(shown, path, follow, recursive, ctx, names_only=False):
@@ -678,6 +690,7 @@ def _find(event, project_root, cache, limit):
         tin = event.get("tool_input")
         cmd = tin.get("command") if isinstance(tin, dict) else None
         return _bash_find(cmd, cwd, ctx) if isinstance(cmd, str) else None
+    glob_level = tool == "Glob" and _one_level((event.get("tool_input") or {}).get("pattern"))
     for shown, path, lexical, write in _tool_targets(event, cwd):
         link = _owner(path, links)
         if write and link:
@@ -686,7 +699,7 @@ def _find(event, project_root, cache, limit):
             return shown, None, "link record", False
         if write:
             continue
-        hit = _read_hit(shown, path, False, tool == "Grep", ctx, names_only=(tool == "Glob"))
+        hit = _read_hit(shown, path, False, tool == "Grep", ctx, names_only=glob_level)
         if hit:
             return hit
     return None

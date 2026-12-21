@@ -10,6 +10,8 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-21-linked-read-access-design.md`
 
+**Rev note (after final review):** Task 2's names-only set was narrowed to `ls` without -R and one-level Glob patterns (`find`, `ls -R`, `**` stay walked), and the walk dedup key now includes `names_only`; see spec rev 3 and the extra tests under "final review" in `tests/test_guard_links.py`.
+
 ## Global Constraints
 - Run tests with `python3 tests/test_guard_links.py`; the output ends `UNO guard_links tests: N/N passed`, exit 0. The suite builds temp projects only; nothing outside the temp folder is touched.
 - Python stdlib only; keep the "unlinked project = one `stat`, no imports" fast path in `main()` untouched.
