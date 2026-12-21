@@ -45,7 +45,7 @@
 ขยาย `guard_zones.py` (หรือ hook ใหม่ `guard_links.py` ถ้าแยกแล้วอ่านง่ายกว่า):
 - path ที่อยู่ใต้ root ของโปรเจ็ตที่ลิงก์ (resolve symlink แล้ว):
   - เขียน (Edit/Write/MultiEdit/NotebookEdit, Bash ที่เขียนไฟล์ตามกฎเดิมของ `guard_plan`) → ปฏิเสธเสมอ แม้ settings จะ deny อยู่แล้ว
-  - อ่าน (Read/Grep/Glob, Bash `cat`/`rg`/`grep` ฯลฯ) → ปฏิเสธถ้าตรง `[forbidden]` ใน `zones` ของโปรเจ็ตนั้น และถ้าโปรเจ็ตนั้น tier `sensitive` ปฏิเสธ `[review]` ด้วย
+  - อ่าน (Read/Grep/Glob, Bash `cat`/`rg`/`grep` ฯลฯ) → ปฏิเสธถ้าตรง `[forbidden]` ใน `zones` ของโปรเจ็ตนั้น และถ้าโปรเจ็ตนั้น tier `sensitive` ปฏิเสธ `[review]` ด้วย _(ถูกแทนที่ด้วย `2026-12-21-linked-read-access-design.md`: review อ่านได้ทุก tier)_
   - `.uno` ของอีกฝั่ง: อ่านได้เฉพาะ `tasks.md` และ `project-profile.md` เขียนไม่ได้ (การเพิ่ม task ทำผ่านสคริปต์ข้อถัดไปเท่านั้น)
 - ข้อความปฏิเสธบอกชื่อโปรเจ็ต เหตุผล และว่าเป็นกฎของฝั่งนั้น (สองภาษา)
 - โปรเจ็ตที่ไม่มีลิงก์: hook ไม่ต้องอ่าน registry เพิ่ม (เช็กลิงก์จาก cache ที่ `/core:link` เขียนไว้ใน `.uno/links.json`)
@@ -82,7 +82,7 @@ v0.5.54 (หลัง v0.5.53 ทีม AI) หรือสลับลำดั
 
 ## เทสต์ที่ต้องมี
 - เขียนไฟล์ในอีก repo ทุกเครื่องมือ (รวม Bash) → ถูกปฏิเสธ
-- อ่าน forbidden ของอีกฝั่ง → ถูกปฏิเสธ, อ่าน review ของอีกฝั่งที่เป็น sensitive → ถูกปฏิเสธ, ไฟล์ปกติ → ผ่าน
+- อ่าน forbidden ของอีกฝั่ง → ถูกปฏิเสธ, อ่าน review ของอีกฝั่งที่เป็น sensitive → ถูกปฏิเสธ, ไฟล์ปกติ → ผ่าน _(ถูกแทนที่ด้วย `2026-12-21-linked-read-access-design.md`: review อ่านได้ทุก tier)_
 - symlink ที่ชี้เข้า forbidden ของอีกฝั่ง → ถูกปฏิเสธ
 - โปรเจ็ตไม่มีลิงก์ → hook ให้ผลเหมือนเดิม (เทสต์เดิมผ่านทั้งหมด)
 - `/core:link` แก้ `linked` ทั้งสองรายการ รายการละบรรทัด, settings ทั้งสองฝั่งได้รายการตรง, `--remove` เอาออกเฉพาะของตัวเอง
