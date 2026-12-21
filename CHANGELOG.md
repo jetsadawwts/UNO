@@ -2,6 +2,14 @@
 
 Newest first. Each entry: what changed, why, and what to do after updating.
 
+## Unreleased — 2026-12-21
+**Linked projects can read each other: a linked repo's `[review]` files are readable at every tier, and `ls` and one-level Glob can list its folders.** Spec: `docs/superpowers/specs/2026-12-21-linked-read-access-design.md`, plan: `docs/superpowers/plans/2026-12-21-linked-read-access.md`.
+- **Why:** sessions of linked projects were blocked on almost every read of the other repo: a `sensitive` link hid its `[review]` files (`Api.ts`, `src/api/**`, `package.json`), and any folder read was refused when the folder held `.git` or a forbidden file, so even `ls` of the root failed.
+- **What changed (`guard_links.py`):** `[review]` is no longer denied when the linked project's tier is `sensitive` (tier no longer affects reads of a link). `ls` without -R and the Glob tool with a one-level pattern (no `/`, no `**`) on a folder under a linked root are not walked; they are denied only when the folder itself is protected (`.git`, `secrets/`, a forbidden folder). `ls -R`, `find` and deeper Glob patterns are still walked, because they would list names inside forbidden folders. Unchanged: `[forbidden]` files, `Read(...)` deny files, `.git`, the data-folder rule, every write, Bash default-deny, and content readers (Grep, `grep -r`, `rg`, `diff -r`) on a folder that holds forbidden files or `.git`, so search a subfolder such as `src/`.
+- **Costs and limits:** a secret kept in a `[review]` file is now readable by the linked side (keep secrets in `[forbidden]`); a one-level listing shows the names of forbidden files in that folder, not their contents, and those names could be fed to a later command that names no linked path (a known limit of the hook); `ls` of a folder that holds several linked repos (such as `~/UNO`) is still refused.
+- **Tests:** guard_links 366/366; test_hooks 477/477, hooks.json 35/35, links 114/114, link_task 42/42.
+- **After updating:** the hook runs from the installed plugin, so update `core@uno` to the release that carries this change and open a new session.
+
 ## v0.5.56 — 2026-12-19
 **The manual tab has a side menu: "What do you want to do?" jobs on top, then nine topics, one panel at a time.** Spec: `docs/superpowers/specs/2026-12-19-manual-tabs-design.md`.
 - **Jobs:** seven common jobs (run a task, start something new, turn on Local AI, Local AI not working, link two projects, update UNO, seeing 429). Each shows numbered steps, a note, and a link to its full topic.

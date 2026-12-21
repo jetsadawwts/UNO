@@ -7,14 +7,17 @@ only protects the link record (below). For a path (resolved with os.path.realpat
 compared casefolded on macOS, CASE_FOLD) under a linked project's root, data folder or read-only worktree:
   - write -> deny always: Edit/Write/MultiEdit/NotebookEdit; in Bash see the default-deny rules below;
   - read (Read/Grep/Glob/NotebookRead; every path-like word of a Bash command) -> deny when it
-    matches that project's `.uno/zones` [forbidden], or [review] when its tier is sensitive, or
+    matches that project's `.uno/zones` [forbidden] ([review] files are readable at every tier), or
     its `Read(...)` deny rules (same list guard_secrets uses for its own project), or lies inside its
     `.git` (git metadata; config may hold tokens);
   - its data folder -> only tasks.md and project-profile.md may be read;
   - a folder read (Grep/Glob path, or their cwd when no path is given; Read of a folder; a Bash
     word that names a folder) that is inside a linked path or holds one is walked (no symlinked
     folders; a linked `.git` is denied, our own `.git` skipped): denied at the first file the rules
-    above deny, or when it has more than WALK_LIMIT entries. Our own data folder (`.uno`) is not a
+    above deny, or when it has more than WALK_LIMIT entries. A one-level listing (`ls` without -R, the Glob
+    tool with a pattern that has no `/` or `**`) of a folder under a linked root is not walked: it shows only
+    the names of that folder's direct children and is denied when the folder itself is protected (`.git`, a
+    forbidden folder). Anything that goes down the tree (ls -R, find, deeper Glob patterns) is walked. Our own data folder (`.uno`) is not a
     holder except its linked-worktrees/: `ls .uno` passes, a recursive read of it walks linked-worktrees/;
   - a linked side whose zones file exists but cannot be read is closed to reads ("zones unreadable").
 The link record is protected: Edit-family tools, redirects and any Bash command that is not read-only
@@ -47,7 +50,9 @@ Deny = exit 2 with an English then Thai reason, logged to .uno/audit.log with "r
 Any other internal error allows the call (exit 0). This is the second layer next to the Claude Code
 deny rules that /core:link writes, and the only one covering Bash, reads and zones.
 
-Known limits: `bash -c` / `sh -c` / eval strings are not parsed as commands (their words are checked as
+Known limits: a one-level listing can show the names of forbidden files in the folder (not their contents), and
+those names can be fed to a later command that names no linked path (`xargs cat < list`), which is seen only
+where a path is spelled out, like the other run-time paths below; `bash -c` / `sh -c` / eval strings are not parsed as commands (their words are checked as
 words, so a linked path in them still triggers the read-only rule); scripts and programs read beyond the
 words they are given; a path held in a shell variable or built with $(...) or backticks is seen only where
 it is spelled out (`f=../web-portal/.env; cat $f` is denied, since the assignment names the linked path and is
@@ -217,10 +222,6 @@ def _read_rule(path, link, memo):
     for pattern in zones["forbidden"]:
         if guard_zones.matches(_fold(rel), _fold(pattern)):
             return f"forbidden zone {pattern}"
-    if link["tier"] == "sensitive":
-        for pattern in zones["review"]:
-            if guard_zones.matches(_fold(rel), _fold(pattern)):
-                return f"review zone {pattern}, sensitive project"
     if not _fold(path).endswith(guard_secrets.EXAMPLE_SUFFIXES):
         same = os.path.join(root, rel) if rel != "." else root
         for pattern in patterns:
@@ -573,10 +574,11 @@ def _bash_find(cmd, cwd, ctx):
             continue  # cd / pushd only move; what runs there is checked by its run folder
         words = infos[i][0]["words"]
         follow = _follows(words)
-        if (real, follow) in walked:
+        names = _names_only(words)
+        if (real, follow, names) in walked:  # `names` is part of the key: a names-only check must not hide a later content read
             continue
-        walked.add((real, follow))
-        hit = _read_hit(shown, real, follow, _recursive(words), ctx)
+        walked.add((real, follow, names))
+        hit = _read_hit(shown, real, follow, _recursive(words), ctx, names_only=names)
         if hit:
             return hit
     for i, (seg, kind, run_shown, run, _) in enumerate(infos):
@@ -615,9 +617,25 @@ def _unresolved(token, bases, links, own_root, tmp):
 
 # ---------- one check for every tool ----------
 
-def _read_hit(shown, path, follow, recursive, ctx):
+def _names_only(words):
+    """True when the segment lists one level of names and nothing more: `ls` without -R / --recursive. Nothing
+    that goes down the tree (ls -R, find) qualifies: it would show names inside forbidden folders."""
+    if _command(words) != "ls":
+        return False
+    args = [w for w in words if w.startswith("-")]
+    return "R" not in _short_flags(args) and "--recursive" not in args
+
+
+def _one_level(pattern):
+    """True for a Glob pattern that stays in the folder it is given (no `/`, no `**`)."""
+    return isinstance(pattern, str) and bool(pattern) and "/" not in pattern and "**" not in pattern
+
+
+def _read_hit(shown, path, follow, recursive, ctx, names_only=False):
     """-> (shown, link name, rule, folder?) when reading `path` is denied, or None. A folder inside a
-    linked path, or holding one, is walked; so is a folder in our own project when `follow` is set."""
+    linked path, or holding one, is walked; so is a folder in our own project when `follow` is set.
+    names_only (ls, find, the Glob tool) on a folder under a link's root skips the walk: it is denied only
+    when a file directly inside that folder would be (the folder is `.git`, `secrets/`, a forbidden folder)."""
     links = ctx["links"]
     link = _owner(path, links)
     is_dir = os.path.isdir(path)
@@ -629,6 +647,10 @@ def _read_hit(shown, path, follow, recursive, ctx):
             return None
         hit = _walk_rule(own["worktrees"], links, ctx["limit"], ctx["memo"], follow)
         return (shown, hit[0], hit[1].replace("holds ", "holds linked-worktrees/", 1), True) if hit else None
+    if names_only and is_dir and link and _under(path, link["root"]) \
+            and not any(k in link and _under(path, link[k]) for k in ("data", "worktree")):
+        rule = _read_rule(os.path.join(path, "_probe"), link, ctx["memo"])
+        return (shown, link["name"], rule, True) if rule else None
     if is_dir and (link or holder or (follow and _under(path, ctx["root"]))):
         hit = _walk_rule(path, links, ctx["limit"], ctx["memo"], follow)
         return (shown, hit[0], hit[1], True) if hit else None
@@ -668,6 +690,7 @@ def _find(event, project_root, cache, limit):
         tin = event.get("tool_input")
         cmd = tin.get("command") if isinstance(tin, dict) else None
         return _bash_find(cmd, cwd, ctx) if isinstance(cmd, str) else None
+    glob_level = tool == "Glob" and _one_level((event.get("tool_input") or {}).get("pattern"))
     for shown, path, lexical, write in _tool_targets(event, cwd):
         link = _owner(path, links)
         if write and link:
@@ -676,7 +699,7 @@ def _find(event, project_root, cache, limit):
             return shown, None, "link record", False
         if write:
             continue
-        hit = _read_hit(shown, path, False, tool == "Grep", ctx)
+        hit = _read_hit(shown, path, False, tool == "Grep", ctx, names_only=glob_level)
         if hit:
             return hit
     return None
