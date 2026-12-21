@@ -162,10 +162,26 @@ def main():
         check("Grep on src allowed when sensitive", denied(read("Grep", os.path.join(other, "src")), sens), False)
         check("Grep on clean subfolder allowed", d(read("Grep", os.path.join(other, "docs"))), None)
         check("Grep on clean subfolder allowed when sensitive", d(read("Grep", os.path.join(other, "docs")), sens), None)
-        check("Glob root **/* denied", denied({"tool_name": "Glob", "tool_input": {"path": other, "pattern": "**/*"}}), True)
         check("Read on linked root folder denied", denied(read("Read", other)), True)
         check("bash grep -rn x ../web-portal denied", denied(bash("grep -rn x ../web-portal")), True)
         check("bash ls clean subfolder allowed", denied(bash("ls ../web-portal/docs")), False)
+        # N1: names-only listing of a linked folder (linked read access design, rev 2)
+        glob_root = {"tool_name": "Glob", "tool_input": {"path": other, "pattern": "**/*"}}
+        check("N1 Glob root **/* allowed (names only)", d(glob_root), None)
+        for cmd in ("ls ../web-portal", "ls -R ../web-portal", "find ../web-portal -name '*.py'"):
+            check(f"N1 names-only allowed: {cmd!r}", d(bash(cmd)), None)
+        for cmd in ("ls ../web-portal/secrets", "ls ../web-portal/.git", "ls -R ../web-portal/.git"):
+            check(f"N1 listing a forbidden folder still denied: {cmd!r}", denied(bash(cmd)), True)
+        check("N1 symlink to forbidden folder: ls still denied", denied(bash("ls sneaky")), True)
+        for cmd in ("grep -rn x ../web-portal", "rg x ../web-portal", "diff -r ../web-portal ../web-portal",
+                    "find ../web-portal -exec cat {} \\;", "ls ../web-portal | xargs cat"):
+            check(f"N1 content readers still denied: {cmd!r}", denied(bash(cmd)), True)
+        check("N1 Grep root still denied (holds forbidden files)", denied(read("Grep", other)), True)
+        check("N1 own worktree listing unchanged (holds forbidden files)", denied(bash("ls .uno/linked-worktrees/web-portal")), True)
+        small_ls, small_grep = bash("ls ../web-portal"), read("Grep", os.path.join(other, "docs"))
+        small_ls["cwd"] = small_grep["cwd"] = me
+        check("N1 ls passes a folder over the walk limit", G.decide(small_ls, me, cache, 3), None)
+        check("N1 Grep still refuses a folder over the walk limit", "too large" in (G.decide(small_grep, me, cache, 3) or ""), True)
         check("Grep with no path uses cwd inside linked root",
               denied({"tool_name": "Grep", "tool_input": {"pattern": "x"}, "cwd": other}), True)
         check("Grep with no path in own project allowed", d({"tool_name": "Grep", "tool_input": {"pattern": "x"}}), None)
@@ -431,6 +447,8 @@ def main():
             for label, event in case_cases:
                 check(f"D deny (case-fold): {label}", denied(event, sens if "sensitive" in label else None), True)
             check("D allow (case-fold): Read README in another case", d(read("Read", os.path.join(upper, "README.md"))), None)
+            check("N1 case-fold: ls ../Web-Portal allowed", d(bash("ls ../Web-Portal")), None)
+            check("N1 case-fold: ls ../WEB-PORTAL/.GIT denied", denied(bash("ls ../WEB-PORTAL/.GIT")), True)
             check("D allow (case-fold): review zone case variant (sensitive)",
                   denied(read("Read", os.path.join(other, "SRC", "Billing", "x.py")), sens), False)
             check("D allow (case-fold): data TASKS.md readable", d(read("Read", os.path.join(other_data, "TASKS.md"))), None)
