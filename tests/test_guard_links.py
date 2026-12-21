@@ -140,8 +140,11 @@ def main():
         # read_linked_review_denied_only_when_sensitive
         billing = os.path.join(other, "src", "billing", "x.py")
         check("review read allowed when internal", denied(read("Read", billing)), False)
-        check("review read denied when sensitive", denied(read("Read", billing), sens), True)
-        check("review bash read denied when sensitive", denied(bash(f"cat {billing}"), sens), True)
+        check("review read allowed when sensitive", denied(read("Read", billing), sens), False)
+        check("review bash read allowed when sensitive", denied(bash(f"cat {billing}"), sens), False)
+        check("forbidden still denied when sensitive", denied(read("Read", os.path.join(other, "secrets", "k.txt")), sens), True)
+        check("Read deny rule still denied when sensitive", denied(read("Read", os.path.join(other, "config", "private.yml")), sens), True)
+        check("review write still denied when sensitive", denied(edit("Edit", billing), sens), True)
         check("normal read allowed when sensitive", denied(read("Read", os.path.join(other, "src", "app.py")), sens), False)
 
         # read_linked_read_deny_rule_denied
@@ -156,7 +159,7 @@ def main():
         # recursive folder reads (review fix round 1, item 1)
         check("Grep on parent folder of linked root denied", denied(read("Grep", os.path.dirname(other))), True)
         check("Grep on src allowed when internal", denied(read("Grep", os.path.join(other, "src"))), False)
-        check("Grep on src denied when sensitive (src/billing is review)", denied(read("Grep", os.path.join(other, "src")), sens), True)
+        check("Grep on src allowed when sensitive", denied(read("Grep", os.path.join(other, "src")), sens), False)
         check("Grep on clean subfolder allowed", d(read("Grep", os.path.join(other, "docs"))), None)
         check("Grep on clean subfolder allowed when sensitive", d(read("Grep", os.path.join(other, "docs")), sens), None)
         check("Glob root **/* denied", denied({"tool_name": "Glob", "tool_input": {"path": other, "pattern": "**/*"}}), True)
@@ -415,7 +418,6 @@ def main():
             ("Read secrets through a case variant of the root", read("Read", os.path.join(upper, "secrets", "k.txt"))),
             ("Read a case variant of the forbidden folder", read("Read", os.path.join(other, "SECRETS", "k.txt"))),
             ("Read .ENV", read("Read", os.path.join(other, ".ENV"))),
-            ("Read review zone case variant (sensitive)", read("Read", os.path.join(other, "SRC", "Billing", "x.py"))),
             ("Edit through a case variant", edit("Edit", os.path.join(upper, "README.md"))),
             ("Write the data folder in another case", edit("Write", os.path.join(os.path.dirname(other_data), "WEB-PORTAL", "tasks.md"))),
             ("Read data plan in another case", read("Read", os.path.join(other_data, "PLANS", "T1.md"))),
@@ -429,6 +431,8 @@ def main():
             for label, event in case_cases:
                 check(f"D deny (case-fold): {label}", denied(event, sens if "sensitive" in label else None), True)
             check("D allow (case-fold): Read README in another case", d(read("Read", os.path.join(upper, "README.md"))), None)
+            check("D allow (case-fold): review zone case variant (sensitive)",
+                  denied(read("Read", os.path.join(other, "SRC", "Billing", "x.py")), sens), False)
             check("D allow (case-fold): data TASKS.md readable", d(read("Read", os.path.join(other_data, "TASKS.md"))), None)
         finally:
             G.CASE_FOLD = False
@@ -511,8 +515,8 @@ def main():
         check("missing other zones: normal read allowed", d(read("Read", os.path.join(other, "README.md"))), None)
         check("missing other zones: deny rules still apply", denied(read("Read", os.path.join(other, ".env"))), True)
         os.rename(os.path.join(other_data, "zones.bak"), os.path.join(other_data, "zones"))
-        check("missing tier treated as sensitive",
-              denied(read("Read", billing), [{k: v for k, v in entry.items() if k != "tier"}]), True)
+        check("missing tier: review read allowed",
+              denied(read("Read", billing), [{k: v for k, v in entry.items() if k != "tier"}]), False)
 
         # no_cache_means_no_change
         os.remove(os.path.join(me_data, "links.json"))

@@ -7,7 +7,7 @@ only protects the link record (below). For a path (resolved with os.path.realpat
 compared casefolded on macOS, CASE_FOLD) under a linked project's root, data folder or read-only worktree:
   - write -> deny always: Edit/Write/MultiEdit/NotebookEdit; in Bash see the default-deny rules below;
   - read (Read/Grep/Glob/NotebookRead; every path-like word of a Bash command) -> deny when it
-    matches that project's `.uno/zones` [forbidden], or [review] when its tier is sensitive, or
+    matches that project's `.uno/zones` [forbidden] ([review] files are readable at every tier), or
     its `Read(...)` deny rules (same list guard_secrets uses for its own project), or lies inside its
     `.git` (git metadata; config may hold tokens);
   - its data folder -> only tasks.md and project-profile.md may be read;
@@ -217,10 +217,6 @@ def _read_rule(path, link, memo):
     for pattern in zones["forbidden"]:
         if guard_zones.matches(_fold(rel), _fold(pattern)):
             return f"forbidden zone {pattern}"
-    if link["tier"] == "sensitive":
-        for pattern in zones["review"]:
-            if guard_zones.matches(_fold(rel), _fold(pattern)):
-                return f"review zone {pattern}, sensitive project"
     if not _fold(path).endswith(guard_secrets.EXAMPLE_SUFFIXES):
         same = os.path.join(root, rel) if rel != "." else root
         for pattern in patterns:
