@@ -3,7 +3,7 @@
 Newest first. Each entry: what changed, why, and what to do after updating.
 
 ## Unreleased
-- **CI:** `.github/workflows/ci.yml` runs every Python test, clippy and the Rust tests on each pull request and push to `main` (Linux, read-only, no secrets). Not covered: the macOS Keychain code, the 11 browser checks and the company-data check (still in `.githooks/pre-commit`). Plan: `docs/superpowers/plans/2026-12-22-ci.md`.
+- **CI:** `.github/workflows/ci.yml` runs every `tests/test_*.py`, clippy and the Rust tests on each pull request and push to `main` (Linux, Rust pinned to 1.97.0, read-only, no secrets). Not covered: the macOS Keychain code, the checks that need Playwright (they skip), the `e2e_*.py` scripts and the company-data check (still in `.githooks/pre-commit`). Plan: `docs/superpowers/plans/2026-12-22-ci.md`.
 - **`tests/test_hooks.py`** no longer builds its fake project under `/tmp`, where `guard_danger` keeps no backups on purpose; two checks failed on Linux because of it.
 
 ## v0.5.58 — 2026-12-22

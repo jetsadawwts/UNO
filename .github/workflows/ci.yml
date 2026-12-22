@@ -10,7 +10,7 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   python:
@@ -50,10 +50,11 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+      # Pinned: a new Rust brings new clippy warnings, which would fail an unrelated pull request.
       - name: Install Rust
         run: |
-          rustup toolchain install stable --profile minimal --component clippy
-          rustup default stable
+          rustup toolchain install 1.97.0 --profile minimal --component clippy
+          rustup default 1.97.0
       - name: Clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Rust tests

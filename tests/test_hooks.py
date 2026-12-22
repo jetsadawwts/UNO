@@ -3,7 +3,8 @@
 
 Builds a throwaway git repo in a temp folder that looks like an onboarded project in personal
 mode (.uno is a symlink to a data folder with zones and plans), then feeds hook events to the
-real hook scripts and checks exit codes / output. No network, nothing outside the temp folder.
+real hook scripts and checks exit codes / output. No network, nothing outside that folder
+(a new `~/.uno-test-*` when the temp folder is under /tmp; removed at the end).
 """
 import json
 import os
