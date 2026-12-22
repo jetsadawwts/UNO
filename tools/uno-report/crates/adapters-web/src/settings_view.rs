@@ -206,10 +206,19 @@ fn option(value: &str, label: &str, cur: &str, disabled: bool) -> String {
     format!("<option value=\"{}\"{}{}>{}</option>", esc(value), if value == cur { " selected" } else { "" }, if disabled { " disabled" } else { "" }, esc(label))
 }
 
+/// An alias with the version it last ran on: `Opus (ล่าสุดที่ใช้ / last used: 5.6)`. Other choices, and an
+/// alias nobody has used yet, keep their plain label (v0.5.58).
+fn alias_label(value: &str, label: &str, rows: &[domain::ModelRow]) -> String {
+    match domain::last_used(rows, value) {
+        Some(v) => format!("{label} (ล่าสุดที่ใช้ / last used: {v})"),
+        None => label.to_string(),
+    }
+}
+
 /// A member's options: the aliases, then one `<Name> (<ollama model>)` per model in the Local AI state
 /// (disabled when it cannot call tools). A saved `local:<Name>` the state no longer lists stays, selected.
-fn member_options(cur: &str, local: Option<&LocalAiState>) -> String {
-    let mut opts: String = TEAM_CHOICES.iter().map(|(v, label)| option(v, label, cur, false)).collect();
+fn member_options(cur: &str, local: Option<&LocalAiState>, rows: &[domain::ModelRow]) -> String {
+    let mut opts: String = TEAM_CHOICES.iter().map(|(v, label)| option(v, &alias_label(v, label, rows), cur, false)).collect();
     let models = local.map(|l| l.models.as_slice()).unwrap_or_default();
     for m in models {
         let label = if m.tools { format!("{} ({})", m.name, m.model) } else { format!("{} ({}) — เรียกเครื่องมือไม่ได้ / cannot use tools", m.name, m.model) };
@@ -229,8 +238,8 @@ fn team_control(field: &str, cur: &str, locked: bool, opts: &str) -> String {
 }
 
 /// The select for one member: `cur` is the pinned value, `auto` when the member is not in the file.
-fn team_select(id: &str, cur: &str, locked: bool, local: Option<&LocalAiState>) -> String {
-    team_control(id, cur, locked, &member_options(cur, local))
+fn team_select(id: &str, cur: &str, locked: bool, local: Option<&LocalAiState>, rows: &[domain::ModelRow]) -> String {
+    team_control(id, cur, locked, &member_options(cur, local, rows))
 }
 
 /// `2026-12-17T03:04:05Z` as `2026-12-17 03:04 UTC`; anything else is shown as it is (escaped).
@@ -259,9 +268,9 @@ fn local_ai_status(local: Option<&LocalAiState>) -> String {
 }
 
 /// "If Local AI is unavailable, use ...": saves `local_fallback` in `team-models.json`.
-fn fallback_field(cur: &str, locked: bool) -> String {
+fn fallback_field(cur: &str, locked: bool, rows: &[domain::ModelRow]) -> String {
     let cur = if cur.is_empty() { "sonnet" } else { cur };
-    let opts: String = FALLBACK_CHOICES.iter().map(|(v, label)| option(v, label, cur, false)).collect();
+    let opts: String = FALLBACK_CHOICES.iter().map(|(v, label)| option(v, &alias_label(v, label, rows), cur, false)).collect();
     field(t("If Local AI is unavailable, use", "ถ้า Local AI ใช้ไม่ได้ ให้ใช้"), team_control("local_fallback", cur, locked, &opts))
 }
 
@@ -290,26 +299,34 @@ pub(crate) fn team_table(projects: &[Project], s: Option<&Snapshot>) -> String {
     let locked = s.is_some_and(|s| s.team_newer);
     let mut out = if s.is_some_and(|s| s.team_error) { team_error_note() } else if locked { team_newer_note() } else { String::new() };
     out += &local_ai_status(s.and_then(|s| s.local_ai.as_ref()));
-    out += &fallback_field(s.map(|s| s.team_fallback.as_str()).unwrap_or(""), locked);
+    out += &fallback_field(s.map(|s| s.team_fallback.as_str()).unwrap_or(""), locked, &rows);
     out += &format!("<div class=\"tablebox\"><table><thead><tr><th>{}</th><th>{}</th><th>{}</th><th>{}</th></tr></thead><tbody>",
                     t("Member", "สมาชิก"), t("Role", "หน้าที่"), t("Model setting", "การตั้ง"), t("Used", "ใช้จริง"));
     for (name, en, th) in MEMBERS.iter().skip(1) {
         let mine: Vec<&domain::ModelRow> = rows.iter().filter(|r| r.member == *name).collect();
         let models = mine.iter().map(|r| if r.model.is_empty() { "?".to_string() } else { r.model.clone() }).collect::<Vec<_>>().join(", ");
         let (n_mis, stops, unknown) = mine.iter().fold((0, 0, 0), |a, r| (a.0 + r.mismatches, a.1 + r.stops, a.2 + r.unknown));
+        let older = domain::behind(&rows, name);
         let (pen, pth, class) = if mine.is_empty() {
             ("Not used yet".to_string(), "ยังไม่ใช้".to_string(), "")
         } else if n_mis > 0 {
             (format!("Mismatch ({n_mis}×)"), format!("ไม่ตรง ({n_mis} ครั้ง)"), " s-blocked")
+        } else if older.is_some() {
+            (String::new(), String::new(), "")
         } else if unknown == stops {
             ("Unknown".to_string(), "ไม่ทราบ".to_string(), "")
         } else {
             ("Match".to_string(), "ตรง".to_string(), " s-done")
         };
+        let mut pills = if pen.is_empty() { String::new() } else { format!(" <span class=\"pill{class}\">{}</span>", t(&pen, &pth)) };
+        if let Some(b) = older {
+            pills += &format!(" <span class=\"pill s-blocked\">{}</span>",
+                              t(&format!("Older version ({}, others on {})", b.used, b.others), &format!("รุ่นเก่า ({} คนอื่นใช้ {})", b.used, b.others)));
+        }
         let id = MEMBER_IDS.iter().find(|id| domain::agent_name(id) == *name).copied().unwrap_or_default();
         let pinned = s.and_then(|s| s.team.get(id)).map(String::as_str).unwrap_or("auto");
-        out += &format!("<tr data-member=\"{name}\"><td>{name}</td><td>{}</td><td>{}</td><td>{} <span class=\"pill{class}\">{}</span></td></tr>",
-                        t(en, th), team_select(id, pinned, locked, s.and_then(|s| s.local_ai.as_ref())), if models.is_empty() { "<span class=\"muted\">—</span>".into() } else { esc(&models) }, t(&pen, &pth));
+        out += &format!("<tr data-member=\"{name}\"><td>{name}</td><td>{}</td><td>{}</td><td>{}{pills}</td></tr>",
+                        t(en, th), team_select(id, pinned, locked, s.and_then(|s| s.local_ai.as_ref()), &rows), if models.is_empty() { "<span class=\"muted\">—</span>".into() } else { esc(&models) });
     }
     out + "</tbody></table></div>"
 }
@@ -318,8 +335,8 @@ fn team_section(projects: &[Project], s: Option<&Snapshot>) -> String {
     format!("<section class=\"card scard\" data-pane=\"team\" hidden><div class=\"scard-h\"><h2>{}</h2><code>team-models.json</code></div>\
              <p class=\"muted small\">{}</p><div id=\"s-team\">{}</div></section>",
             t("AI team · which models they use", "ทีม AI · โมเดลที่แต่ละคนใช้"),
-            t("Pin a model per member, or leave it on auto. Uno passes an alias pin every time it calls the member and a hook refuses any other. A Local AI member is called without a model in a uno session through Local AI (its agent file names the model), and with the fallback in any other session. Match = the model used was the one expected; Unknown = not enough to judge.",
-              "ตั้งโมเดลให้สมาชิกแต่ละคน หรือปล่อยเป็นอัตโนมัติ · Uno ใส่โมเดลที่ตั้งไว้ทุกครั้งที่เรียก และ hook จะปฏิเสธโมเดลอื่น · สมาชิก Local AI ถูกเรียกโดยไม่ใส่โมเดลในเซสชัน uno ที่ผ่าน Local AI (ไฟล์ agent ระบุโมเดลไว้แล้ว) และใส่โมเดลสำรองในเซสชันอื่น · ตรง = ใช้โมเดลที่ควรใช้ · ไม่ทราบ = ข้อมูลไม่พอตัดสิน"),
+            t("Pin a model per member, or leave it on auto. Uno passes an alias pin every time it calls the member and a hook refuses any other. A Local AI member is called without a model in a uno session through Local AI (its agent file names the model), and with the fallback in any other session. Match = the model used was the one expected; Unknown = not enough to judge. Older version = others already use a newer version of the same model.",
+              "ตั้งโมเดลให้สมาชิกแต่ละคน หรือปล่อยเป็นอัตโนมัติ · Uno ใส่โมเดลที่ตั้งไว้ทุกครั้งที่เรียก และ hook จะปฏิเสธโมเดลอื่น · สมาชิก Local AI ถูกเรียกโดยไม่ใส่โมเดลในเซสชัน uno ที่ผ่าน Local AI (ไฟล์ agent ระบุโมเดลไว้แล้ว) และใส่โมเดลสำรองในเซสชันอื่น · ตรง = ใช้โมเดลที่ควรใช้ · ไม่ทราบ = ข้อมูลไม่พอตัดสิน · รุ่นเก่า = คนอื่นใช้โมเดลเดียวกันในรุ่นที่ใหม่กว่าแล้ว"),
             team_table(projects, s))
 }
 
@@ -417,4 +434,57 @@ pub(crate) fn settings_view_with_team(s: Option<&Snapshot>, mode: &PageMode, tok
         t("Anyone can look · changing UNO's values needs the 6-digit code from Google Authenticator · display choices stay in this browser and need no unlock.",
           "ดูได้ทุกคน · แก้ค่าของ UNO ต้องปลดล็อกด้วยรหัส 6 หลักจาก Google Authenticator · ค่าการแสดงผลเก็บในเบราว์เซอร์นี้ ไม่ต้องปลดล็อก"),
         display_section(watch), project_section(s), team_section(projects, s), security_section(editable))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use domain::AuditRecord;
+
+    /// One project with token stops `(day, member, model, expected)`, all in session `s1`.
+    fn used(stops: &[(u8, &str, &str, &str)]) -> Vec<Project> {
+        let mut p = Project { name: "a".into(), ..Default::default() };
+        for (day, name, model, expected) in stops {
+            p.apply(&AuditRecord { action: "tokens".into(), time: format!("2026-01-{day:02}T03:00:00+00:00"), session: "s1".into(), name: name.to_string(),
+                                   model: model.to_string(), expected: expected.to_string(), tokens: [1000, 0, 0, 0], ..Default::default() });
+        }
+        p.finish();
+        vec![p]
+    }
+
+    fn mu_row(table: &str) -> &str {
+        table.split("<tr data-member=\"Mu\">").nth(1).and_then(|r| r.split("</tr>").next()).expect("Mu's row")
+    }
+
+    #[test]
+    fn alias_options_show_the_version_last_used() {
+        let tb = team_table(&used(&[(1, "uno", "claude-opus-5-5", ""), (2, "uno", "claude-opus-5-6", "")]), None);
+        let mu = mu_row(&tb);
+        assert!(mu.contains("<option value=\"opus\">Opus (ล่าสุดที่ใช้ / last used: 5.6)</option>"), "{mu}");
+        assert!(mu.contains("<option value=\"haiku\">Haiku</option>"), "never used: plain name: {mu}");
+        let fallback = tb.split("data-field=\"local_fallback\"").nth(1).unwrap().split("</select>").next().unwrap();
+        assert!(fallback.contains("<option value=\"opus\">Opus (ล่าสุดที่ใช้ / last used: 5.6)</option>"), "{fallback}");
+    }
+
+    #[test]
+    fn team_table_flags_an_older_version() {
+        let tb = team_table(&used(&[(1, "uno", "claude-opus-5-6", ""), (2, "core:developer", "claude-opus-5-5", "opus")]), None);
+        let mu = mu_row(&tb);
+        assert!(mu.contains("Older version (5.5, others on 5.6)") && mu.contains("รุ่นเก่า (5.5 คนอื่นใช้ 5.6)"), "{mu}");
+        assert!(!mu.contains(">Match<"), "{mu}");
+    }
+
+    #[test]
+    fn mismatch_wins_over_older_version() {
+        let tb = team_table(&used(&[(1, "uno", "claude-opus-5-6", ""), (2, "core:developer", "claude-opus-5-5", "sonnet")]), None);
+        let mu = mu_row(&tb);
+        assert!(mu.contains("Mismatch (1×)") && !mu.contains("Older version"), "{mu}");
+    }
+
+    #[test]
+    fn an_old_mismatch_does_not_hide_an_older_version() {
+        let tb = team_table(&used(&[(1, "core:developer", "claude-haiku-5-5", "opus"), (2, "uno", "claude-opus-5-6", ""), (3, "core:developer", "claude-opus-5-5", "opus")]), None);
+        let mu = mu_row(&tb);
+        assert!(mu.contains("Mismatch (1×)") && mu.contains("Older version (5.5, others on 5.6)"), "{mu}");
+    }
 }

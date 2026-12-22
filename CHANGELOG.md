@@ -2,6 +2,15 @@
 
 Newest first. Each entry: what changed, why, and what to do after updating.
 
+## v0.5.58 — 2026-12-22
+**The dashboard names the Claude version behind Opus / Sonnet / Haiku, and flags a member that runs an older one than the others.** Spec: `docs/superpowers/specs/2026-12-22-model-version-design.md`, plan: `docs/superpowers/plans/2026-12-22-model-version.md`.
+- **Why:** the Team selects hold aliases only, so nothing said which version a member really ran on, and a member left on an older version still showed "Match".
+- **Settings → Team:** each alias shows the version it last ran on in any project, for example `Opus (ล่าสุดที่ใช้ / last used: 5.6)`; an alias nobody has used keeps its plain name. The Local AI fallback select does the same. What is saved in `team-models.json` does not change.
+- **Older version:** a new state in the "Used" column, and a Needs-you item per project on the dashboard. A member is flagged when its latest run used an older version than the one the others used last, and they had started on that version before this run. A member idle since then is not flagged. After a deliberate step back to an older version, the first member to run may be flagged until another one runs. When the latest run was a mismatch, only the mismatch is shown; an older mismatch in the log does not hide this state.
+- **Limits:** if the others try a new version, step back and later move to it again, a member idle since before the second move can be flagged until its next run. A member's run inside Uno's very first turn on a new version is not flagged until its next run. It knows only what `tokens.log` holds, so a whole team on an old version is not flagged (the number in the select still shows it). Names that are not `claude-<family>-<major>[-<minor>]` are not compared.
+- **No change** to hooks, `tokens.log` or any saved file; no new dependency.
+- **After updating:** copy `manual.md` and `manual.th.md` from `Claude outputs/model-version/` to `~/UNO/data/`, run `cargo install --path ~/UNO/uno/tools/uno-report --force --locked` and restart `uno-report --serve`.
+
 ## v0.5.57 — 2026-12-21
 **Linked projects can read each other: a linked repo's `[review]` files are readable at every tier, and `ls` and one-level Glob can list its folders.** Spec: `docs/superpowers/specs/2026-12-21-linked-read-access-design.md`, plan: `docs/superpowers/plans/2026-12-21-linked-read-access.md`.
 - **Why:** sessions of linked projects were blocked on almost every read of the other repo: a `sensitive` link hid its `[review]` files (`Api.ts`, `src/api/**`, `package.json`), and any folder read was refused when the folder held `.git` or a forbidden file, so even `ls` of the root failed.

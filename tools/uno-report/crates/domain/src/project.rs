@@ -90,6 +90,7 @@ pub struct Project {
 #[doc(hidden)]
 #[derive(Default)]
 pub struct TokenStop {
+    time: Option<i64>,
     session: String,
     /// The name as logged (`uno`, `core:developer`, `superpowers:x`, `Explore`).
     raw: String,
@@ -163,7 +164,7 @@ impl Project {
                 self.tokens.add(r.tokens);
                 self.tokens_by_member.entry(who.clone()).or_default().add(r.tokens);
                 self.tokens_by_day.entry(r.time.chars().take(10).collect()).or_default().add(r.tokens);
-                self.token_stops.push(TokenStop { session: r.session.clone(), raw: clip(&r.name, 64), who, model: clip(&r.model, 64),
+                self.token_stops.push(TokenStop { time: crate::parse_time(&r.time), session: r.session.clone(), raw: clip(&r.name, 64), who, model: clip(&r.model, 64),
                                                   expected: clip(&r.expected, 64), tokens: r.tokens });
             }
             return;
@@ -280,6 +281,7 @@ impl Project {
                 member: s.who.clone(), model: s.model.clone(), ..Default::default() });
             row.tokens.add(s.tokens);
             row.stops += 1;
+            row.seen(s.time, s.time);
             // Only UNO's own members (`core:`) are judged: other agents' pins are not known here.
             let f = if s.who == "Uno" {
                 Fit::Lead
@@ -290,7 +292,10 @@ impl Project {
             };
             match f {
                 Fit::Lead => row.lead = true,
-                Fit::Mismatch => row.mismatches += 1,
+                Fit::Mismatch => {
+                    row.mismatches += 1;
+                    row.mismatched = row.mismatched.max(s.time);
+                }
                 Fit::Unknown => row.unknown += 1,
                 Fit::Match => {}
             }
@@ -584,5 +589,31 @@ mod tests {
         assert_eq!(p.models.iter().filter(|r| r.model.contains("sonnet") || r.model.contains("haiku")).map(|r| r.unknown).sum::<usize>(), 2);
         assert_eq!(p.tokens.input, 6000, "totals unchanged");
         assert!(p.recent.is_empty());
+    }
+
+    #[test]
+    fn models_keep_first_and_last_use() {
+        let (early, late) = ("2026-01-02T03:00:00+00:00", "2026-01-03T03:00:00+00:00");
+        let tk = |time: &str| rec(|r| {
+            r.action = "tokens".into(); r.time = time.into(); r.session = "s1".into();
+            r.name = "core:developer".into(); r.model = "claude-opus-5-5".into(); r.tokens = [1000, 0, 0, 0];
+        });
+        let p = built(&[tk(late), tk(early), tk("")]);
+        assert_eq!(p.models.len(), 1);
+        assert_eq!((p.models[0].stops, p.models[0].first, p.models[0].last), (2, crate::parse_time(early), crate::parse_time(late)), "a line with no time is not counted");
+    }
+
+    #[test]
+    fn model_times_compare_across_utc_offsets() {
+        let tk = |time: &str, name: &str, model: &str| rec(|r| {
+            r.action = "tokens".into(); r.time = time.into(); r.session = "s1".into();
+            r.name = name.into(); r.model = model.into(); r.expected = "opus".into(); r.tokens = [1000, 0, 0, 0];
+        });
+        // Mu ran at 02:00Z, before Uno's first 5.6 run at 03:00Z, though "09:00" sorts after "03:00"
+        let idle = built(&[tk("2026-01-02T09:00:00+07:00", "core:developer", "claude-opus-5-5"), tk("2026-01-02T03:00:00+00:00", "uno", "claude-opus-5-6")]);
+        assert_eq!(crate::behind(&idle.models, "Mu"), None);
+        assert_eq!(crate::last_used(&idle.models, "opus").unwrap().to_string(), "5.6");
+        let late = built(&[tk("2026-01-02T03:00:00+00:00", "core:developer", "claude-opus-5-5"), tk("2026-01-02T09:00:00+07:00", "uno", "claude-opus-5-6")]);
+        assert!(crate::behind(&late.models, "Mu").is_some());
     }
 }
