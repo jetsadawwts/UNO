@@ -23,6 +23,9 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.13"
+      # route.py reads its registry with PyYAML; it is the only package the tests need.
+      - name: Install PyYAML
+        run: python -m pip install pyyaml==6.0.5
       - name: Python tests
         run: |
           shopt -s nullglob
