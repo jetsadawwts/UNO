@@ -90,6 +90,7 @@ pub struct Project {
 #[doc(hidden)]
 #[derive(Default)]
 pub struct TokenStop {
+    time: String,
     session: String,
     /// The name as logged (`uno`, `core:developer`, `superpowers:x`, `Explore`).
     raw: String,
@@ -163,7 +164,7 @@ impl Project {
                 self.tokens.add(r.tokens);
                 self.tokens_by_member.entry(who.clone()).or_default().add(r.tokens);
                 self.tokens_by_day.entry(r.time.chars().take(10).collect()).or_default().add(r.tokens);
-                self.token_stops.push(TokenStop { session: r.session.clone(), raw: clip(&r.name, 64), who, model: clip(&r.model, 64),
+                self.token_stops.push(TokenStop { time: r.time.clone(), session: r.session.clone(), raw: clip(&r.name, 64), who, model: clip(&r.model, 64),
                                                   expected: clip(&r.expected, 64), tokens: r.tokens });
             }
             return;
@@ -280,6 +281,7 @@ impl Project {
                 member: s.who.clone(), model: s.model.clone(), ..Default::default() });
             row.tokens.add(s.tokens);
             row.stops += 1;
+            row.seen(&s.time, &s.time);
             // Only UNO's own members (`core:`) are judged: other agents' pins are not known here.
             let f = if s.who == "Uno" {
                 Fit::Lead
@@ -584,5 +586,17 @@ mod tests {
         assert_eq!(p.models.iter().filter(|r| r.model.contains("sonnet") || r.model.contains("haiku")).map(|r| r.unknown).sum::<usize>(), 2);
         assert_eq!(p.tokens.input, 6000, "totals unchanged");
         assert!(p.recent.is_empty());
+    }
+
+    #[test]
+    fn models_keep_first_and_last_use() {
+        let (early, late) = ("2026-01-02T03:00:00+00:00", "2026-01-03T03:00:00+00:00");
+        let tk = |time: &str| rec(|r| {
+            r.action = "tokens".into(); r.time = time.into(); r.session = "s1".into();
+            r.name = "core:developer".into(); r.model = "claude-opus-5-5".into(); r.tokens = [1000, 0, 0, 0];
+        });
+        let p = built(&[tk(late), tk(early), tk("")]);
+        assert_eq!(p.models.len(), 1);
+        assert_eq!((p.models[0].stops, p.models[0].first.as_str(), p.models[0].last.as_str()), (2, early, late), "a line with no time is not counted");
     }
 }

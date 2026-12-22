@@ -48,6 +48,21 @@ pub struct ModelRow {
     pub unknown: usize,
     /// Uno's own row: not judged.
     pub lead: bool,
+    /// First and last time of use, as logged ("" = no time known) (v0.5.58).
+    pub first: String,
+    pub last: String,
+}
+
+impl ModelRow {
+    /// Widens the time range; an empty time is ignored.
+    pub fn seen(&mut self, first: &str, last: &str) {
+        if !first.is_empty() && (self.first.is_empty() || first < self.first.as_str()) {
+            self.first = first.to_string();
+        }
+        if last > self.last.as_str() {
+            self.last = last.to_string();
+        }
+    }
 }
 
 #[cfg(test)]
