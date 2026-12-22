@@ -309,6 +309,17 @@ pub(crate) fn attention_at(i: usize, p: &Project) -> Vec<Attn> {
             out.push(item(AttnKind::Model, None, format!("{} used another model ({})", m.member, m.model),
                           format!("{} ใช้โมเดลไม่ตรง ({})", m.member, m.model)));
         }
+        // UNO's members except Uno; one with a mismatch already has its own item above.
+        for (name, ..) in crate::office::MEMBERS.iter().skip(1) {
+            if p.models.iter().any(|m| m.member == *name && m.mismatches > 0) {
+                continue;
+            }
+            if let Some(b) = domain::behind(&p.models, name) {
+                let family = b.family[..1].to_uppercase() + &b.family[1..];
+                out.push(item(AttnKind::Model, None, format!("{name} runs an older {family} ({}, others on {})", b.used, b.others),
+                              format!("{name} ใช้ {family} รุ่นเก่า ({} คนอื่นใช้ {})", b.used, b.others)));
+            }
+        }
         let mut open_subtasks: Vec<(&str, usize)> = Vec::new();
         for d in p.open_task_deliverables().into_iter().filter(|d| d.is_open()) {
             match open_subtasks.iter_mut().find(|(t, _)| *t == d.task) {
@@ -508,5 +519,22 @@ pub(crate) mod tests {
         let h = home_view(&ps, true);
         let card = h.split("class=\"pcard\" href=\"#\" data-go=\"p1\"").nth(1).unwrap().split("</a>").next().unwrap();
         assert!(card.contains("class=\"lc-line\"") && card.contains("T9 · Uno"), "{card}");
+    }
+
+    #[test]
+    fn home_warns_about_an_older_version() {
+        let run = |mu_model: &str, mu_expected: &str| {
+            let mut p = Project { name: "a".into(), ..Default::default() };
+            for (day, name, model, expected) in [(1, "uno", "claude-opus-5-6", ""), (2, "core:developer", mu_model, mu_expected)] {
+                p.apply(&AuditRecord { action: "tokens".into(), time: format!("2026-01-{day:02}T03:00:00+00:00"), session: "s1".into(), name: name.into(),
+                                       model: model.into(), expected: expected.into(), tokens: [1, 0, 0, 0], ..Default::default() });
+            }
+            p.finish();
+            attention(&[p]).into_iter().filter(|a| a.kind == AttnKind::Model).map(|a| (a.en, a.th)).collect::<Vec<_>>()
+        };
+        assert_eq!(run("claude-opus-5-5", "opus"), vec![("Mu runs an older Opus (5.5, others on 5.6)".to_string(), "Mu ใช้ Opus รุ่นเก่า (5.5 คนอื่นใช้ 5.6)".to_string())]);
+        assert!(run("claude-opus-5-6", "opus").is_empty(), "everyone on the same version");
+        let both = run("claude-opus-5-5", "sonnet");
+        assert!(both.len() == 1 && both[0].0.contains("used another model"), "a mismatch already says it: {both:?}");
     }
 }
