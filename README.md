@@ -20,7 +20,7 @@ autonomy levels, backlog and guard hooks. How one task gets coded is delegated t
 | `tools/uno-report/` | the local dashboard and manual (Rust, built from source): Dashboard, Office, Manual and Settings tabs; see its `ARCHITECTURE.md` and `SECURITY.md` |
 | `docs/local-ai/` | `litellm.example.yaml`, the example LiteLLM config for Local AI |
 | `docs/proposals/`, `docs/superpowers/` | design proposals, specs and plans (history; not instructions) |
-| `tests/` | Python tests for hooks, scripts, skills and agents; `.githooks/pre-commit` runs the data check |
+| `tests/` | Python tests for hooks, scripts, skills and agents; `.githooks/pre-commit` runs the data check; CI (`.github/workflows/ci.yml`) runs all of them plus the Rust tests on every pull request and push to `main` |
 | `registry/projects.example.yaml` | shape of the local project registry |
 | `THIRD_PARTY.md` | third-party plugins UNO may use |
 | `ONBOARDING.md` | playbook: flows, loops, install, update, rollback, Local AI, linked projects, limits |
