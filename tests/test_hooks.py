@@ -48,8 +48,23 @@ def edit(path, text="x"):
     return {"tool_name": "Edit", "tool_input": {"file_path": path, "new_string": text}}
 
 
+def make_tmp():
+    """A folder for the fake project, not under /tmp: guard_danger keeps no backup of files there."""
+    base = os.path.realpath(tempfile.gettempdir()) + "/"
+    if base.startswith(("/tmp/", "/private/tmp/")):
+        return tempfile.mkdtemp(prefix=".uno-test-", dir=os.path.expanduser("~"))
+    return tempfile.mkdtemp(prefix="uno-test-")
+
+
 def main():
-    tmp = tempfile.mkdtemp(prefix="uno-test-")
+    tmp = make_tmp()
+    try:
+        return run_all(tmp)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def run_all(tmp):
     data, repo = os.path.join(tmp, "data"), os.path.join(tmp, "repo")
     os.makedirs(os.path.join(data, "plans"))
     sh("git", "init", "-q", "-b", "master", repo, cwd=tmp)
@@ -752,7 +767,6 @@ def main():
     except AssertionError as e:
         check("secrets: UNO auth folder denied for Read and Bash", repr(e), True)
 
-    shutil.rmtree(tmp, ignore_errors=True)
     failed = [r for r in results if not r[1]]
     for label, ok, got, want in results:
         if not ok:
