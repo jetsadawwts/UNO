@@ -12,9 +12,15 @@
 
 model_list:
   # ---- Claude: passed through with the owner's own login (no api_key) ----
+  - model_name: claude-opus-5-6
+    litellm_params:
+      model: anthropic/claude-opus-5-6
   - model_name: claude-opus-5-5
     litellm_params:
       model: anthropic/claude-opus-5-5
+  - model_name: claude-sonnet-5-6
+    litellm_params:
+      model: anthropic/claude-sonnet-5-6
   - model_name: claude-sonnet-5-5
     litellm_params:
       model: anthropic/claude-sonnet-5-5
@@ -63,10 +69,10 @@ model_list:
 router_settings:
   # If Ollama is down while LiteLLM is up, a Local AI call falls back to Claude Sonnet.
   fallbacks:
-    - Transcendence: [claude-sonnet-5-5]
-    - Genesis: [claude-sonnet-5-5]
-    - Elysium: [claude-sonnet-5-5]
-    - Aether: [claude-sonnet-5-5]
+    - Transcendence: [claude-sonnet-5-6, claude-sonnet-5-5]
+    - Genesis: [claude-sonnet-5-6, claude-sonnet-5-5]
+    - Elysium: [claude-sonnet-5-6, claude-sonnet-5-5]
+    - Aether: [claude-sonnet-5-6, claude-sonnet-5-5]
 
 litellm_settings:
   drop_params: true              # drop request params Ollama does not accept
