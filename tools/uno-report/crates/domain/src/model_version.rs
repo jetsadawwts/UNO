@@ -43,26 +43,32 @@ pub fn claude_version(model: &str) -> Option<(&str, Version)> {
     Some((family, Version { major, minor }))
 }
 
-/// The rows of `family` with a known time and version.
-fn of_family<'a>(rows: &'a [ModelRow], family: &'a str) -> impl Iterator<Item = (&'a ModelRow, Version)> {
-    rows.iter().filter(|r| !r.last.is_empty())
-        .filter_map(move |r| claude_version(&r.model).filter(|(f, _)| *f == family).map(|(_, v)| (r, v)))
+/// The rows of `family` with a known time and version, as (last use, version, row).
+fn of_family<'a>(rows: &'a [ModelRow], family: &'a str) -> impl Iterator<Item = (i64, Version, &'a ModelRow)> {
+    rows.iter().filter_map(move |r| {
+        let (_, v) = claude_version(&r.model).filter(|(f, _)| *f == family)?;
+        Some((r.last?, v, r))
+    })
 }
 
 /// The version of `family` used most recently, by anyone: by time, so it follows a step back too.
 pub fn last_used(rows: &[ModelRow], family: &str) -> Option<Version> {
-    of_family(rows, family).max_by(|a, b| a.0.last.cmp(&b.0.last)).map(|(_, v)| v)
+    of_family(rows, family).max_by_key(|(t, v, _)| (*t, *v)).map(|(_, v, _)| v)
 }
 
 /// `Some` when `member`'s latest run used an older version than the one the others used last, and
-/// the others had started on that version before this run (a member idle since then is not behind).
+/// the others had first used that version before this run (a member idle since then is not behind).
+/// A latest run that was a mismatch is `None`: the mismatch says it.
 pub fn behind(rows: &[ModelRow], member: &str) -> Option<Behind> {
-    let mine = rows.iter().filter(|r| r.member == member && !r.last.is_empty()).max_by(|a, b| a.last.cmp(&b.last))?;
+    let mine = rows.iter().filter(|r| r.member == member && r.last.is_some()).max_by_key(|r| r.last)?;
+    if mine.mismatched == mine.last {
+        return None;
+    }
     let (family, used) = claude_version(&mine.model)?;
-    let others: Vec<(&ModelRow, Version)> = of_family(rows, family).filter(|(r, _)| r.member != member).collect();
-    let newest = others.iter().max_by(|a, b| a.0.last.cmp(&b.0.last))?.1;
-    let since = others.iter().filter(|(_, v)| *v == newest).map(|(r, _)| r.first.as_str()).min()?;
-    (newest > used && since < mine.last.as_str()).then(|| Behind { family: family.to_string(), used, others: newest })
+    let others: Vec<(i64, Version, &ModelRow)> = of_family(rows, family).filter(|(_, _, r)| r.member != member).collect();
+    let newest = others.iter().max_by_key(|(t, v, _)| (*t, *v))?.1;
+    let since = others.iter().filter(|(_, v, _)| *v == newest).filter_map(|(_, _, r)| r.first).min();
+    (newest > used && since < mine.last).then(|| Behind { family: family.to_string(), used, others: newest })
 }
 
 #[cfg(test)]
@@ -70,7 +76,25 @@ mod tests {
     use super::*;
 
     fn row(member: &str, model: &str, first: &str, last: &str) -> ModelRow {
-        ModelRow { member: member.into(), model: model.into(), first: first.into(), last: last.into(), ..Default::default() }
+        let secs = |t: &str| t.strip_prefix('t').and_then(|n| n.parse().ok());
+        ModelRow { member: member.into(), model: model.into(), first: secs(first), last: secs(last), ..Default::default() }
+    }
+
+    #[test]
+    fn a_tie_in_time_goes_to_the_newer_version() {
+        let mut r = [row("Uno", "claude-opus-5-6", "t01", "t05"), row("Mu", "claude-opus-5-5", "t01", "t05")];
+        assert_eq!(last_used(&r, "opus").unwrap().to_string(), "5.6");
+        r.reverse();
+        assert_eq!(last_used(&r, "opus").unwrap().to_string(), "5.6");
+    }
+
+    #[test]
+    fn behind_leaves_a_latest_run_that_mismatched_to_the_mismatch() {
+        let uno = row("Uno", "claude-opus-5-6", "t01", "t04");
+        let now = ModelRow { mismatches: 1, mismatched: Some(5), ..row("Mu", "claude-opus-5-5", "t02", "t05") };
+        assert_eq!(behind(&[uno.clone(), now], "Mu"), None);
+        let old = ModelRow { mismatches: 1, mismatched: Some(2), ..row("Mu", "claude-opus-5-5", "t02", "t05") };
+        assert!(behind(&[uno, old], "Mu").is_some(), "an old mismatch does not hide it");
     }
 
     #[test]

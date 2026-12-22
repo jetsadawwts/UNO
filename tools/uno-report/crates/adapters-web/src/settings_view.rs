@@ -306,21 +306,27 @@ pub(crate) fn team_table(projects: &[Project], s: Option<&Snapshot>) -> String {
         let mine: Vec<&domain::ModelRow> = rows.iter().filter(|r| r.member == *name).collect();
         let models = mine.iter().map(|r| if r.model.is_empty() { "?".to_string() } else { r.model.clone() }).collect::<Vec<_>>().join(", ");
         let (n_mis, stops, unknown) = mine.iter().fold((0, 0, 0), |a, r| (a.0 + r.mismatches, a.1 + r.stops, a.2 + r.unknown));
+        let older = domain::behind(&rows, name);
         let (pen, pth, class) = if mine.is_empty() {
             ("Not used yet".to_string(), "ยังไม่ใช้".to_string(), "")
         } else if n_mis > 0 {
             (format!("Mismatch ({n_mis}×)"), format!("ไม่ตรง ({n_mis} ครั้ง)"), " s-blocked")
-        } else if let Some(b) = domain::behind(&rows, name) {
-            (format!("Older version ({}, others on {})", b.used, b.others), format!("รุ่นเก่า ({} คนอื่นใช้ {})", b.used, b.others), " s-blocked")
+        } else if older.is_some() {
+            (String::new(), String::new(), "")
         } else if unknown == stops {
             ("Unknown".to_string(), "ไม่ทราบ".to_string(), "")
         } else {
             ("Match".to_string(), "ตรง".to_string(), " s-done")
         };
+        let mut pills = if pen.is_empty() { String::new() } else { format!(" <span class=\"pill{class}\">{}</span>", t(&pen, &pth)) };
+        if let Some(b) = older {
+            pills += &format!(" <span class=\"pill s-blocked\">{}</span>",
+                              t(&format!("Older version ({}, others on {})", b.used, b.others), &format!("รุ่นเก่า ({} คนอื่นใช้ {})", b.used, b.others)));
+        }
         let id = MEMBER_IDS.iter().find(|id| domain::agent_name(id) == *name).copied().unwrap_or_default();
         let pinned = s.and_then(|s| s.team.get(id)).map(String::as_str).unwrap_or("auto");
-        out += &format!("<tr data-member=\"{name}\"><td>{name}</td><td>{}</td><td>{}</td><td>{} <span class=\"pill{class}\">{}</span></td></tr>",
-                        t(en, th), team_select(id, pinned, locked, s.and_then(|s| s.local_ai.as_ref()), &rows), if models.is_empty() { "<span class=\"muted\">—</span>".into() } else { esc(&models) }, t(&pen, &pth));
+        out += &format!("<tr data-member=\"{name}\"><td>{name}</td><td>{}</td><td>{}</td><td>{}{pills}</td></tr>",
+                        t(en, th), team_select(id, pinned, locked, s.and_then(|s| s.local_ai.as_ref()), &rows), if models.is_empty() { "<span class=\"muted\">—</span>".into() } else { esc(&models) });
     }
     out + "</tbody></table></div>"
 }
@@ -473,5 +479,12 @@ mod tests {
         let tb = team_table(&used(&[(1, "uno", "claude-opus-5-6", ""), (2, "core:developer", "claude-opus-5-5", "sonnet")]), None);
         let mu = mu_row(&tb);
         assert!(mu.contains("Mismatch (1×)") && !mu.contains("Older version"), "{mu}");
+    }
+
+    #[test]
+    fn an_old_mismatch_does_not_hide_an_older_version() {
+        let tb = team_table(&used(&[(1, "core:developer", "claude-haiku-5-5", "opus"), (2, "uno", "claude-opus-5-6", ""), (3, "core:developer", "claude-opus-5-5", "opus")]), None);
+        let mu = mu_row(&tb);
+        assert!(mu.contains("Mismatch (1×)") && mu.contains("Older version (5.5, others on 5.6)"), "{mu}");
     }
 }

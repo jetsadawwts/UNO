@@ -48,20 +48,18 @@ pub struct ModelRow {
     pub unknown: usize,
     /// Uno's own row: not judged.
     pub lead: bool,
-    /// First and last time of use, as logged ("" = no time known) (v0.5.58).
-    pub first: String,
-    pub last: String,
+    /// First and last time of use, in seconds since 1970, so different UTC offsets compare (v0.5.58).
+    pub first: Option<i64>,
+    pub last: Option<i64>,
+    /// Time of the latest mismatch.
+    pub mismatched: Option<i64>,
 }
 
 impl ModelRow {
-    /// Widens the time range; an empty time is ignored.
-    pub fn seen(&mut self, first: &str, last: &str) {
-        if !first.is_empty() && (self.first.is_empty() || first < self.first.as_str()) {
-            self.first = first.to_string();
-        }
-        if last > self.last.as_str() {
-            self.last = last.to_string();
-        }
+    /// Widens the time range; an unknown time is ignored.
+    pub fn seen(&mut self, first: Option<i64>, last: Option<i64>) {
+        self.first = [self.first, first].into_iter().flatten().min();
+        self.last = self.last.max(last);
     }
 }
 

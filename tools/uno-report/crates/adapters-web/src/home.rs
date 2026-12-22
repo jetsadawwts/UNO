@@ -309,11 +309,8 @@ pub(crate) fn attention_at(i: usize, p: &Project) -> Vec<Attn> {
             out.push(item(AttnKind::Model, None, format!("{} used another model ({})", m.member, m.model),
                           format!("{} ใช้โมเดลไม่ตรง ({})", m.member, m.model)));
         }
-        // UNO's members except Uno; one with a mismatch already has its own item above.
+        // UNO's members except Uno.
         for (name, ..) in crate::office::MEMBERS.iter().skip(1) {
-            if p.models.iter().any(|m| m.member == *name && m.mismatches > 0) {
-                continue;
-            }
             if let Some(b) = domain::behind(&p.models, name) {
                 let family = b.family[..1].to_uppercase() + &b.family[1..];
                 out.push(item(AttnKind::Model, None, format!("{name} runs an older {family} ({}, others on {})", b.used, b.others),

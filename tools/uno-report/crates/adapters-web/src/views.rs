@@ -130,8 +130,9 @@ pub(crate) fn model_rows(projects: &[&Project]) -> Vec<domain::ModelRow> {
                 .or_insert_with(|| domain::ModelRow { member: m.member.clone(), model: m.model.clone(), ..Default::default() });
             r.tokens.add([m.tokens.input, m.tokens.output, m.tokens.cache_read, m.tokens.cache_write]);
             r.stops += m.stops;
-            r.seen(&m.first, &m.last);
+            r.seen(m.first, m.last);
             r.mismatches += m.mismatches;
+            r.mismatched = r.mismatched.max(m.mismatched);
             r.unknown += m.unknown;
             r.lead |= m.lead;
         }

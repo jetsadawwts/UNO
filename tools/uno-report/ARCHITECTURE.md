@@ -58,8 +58,8 @@ The Settings tab edits UNO's own config after a Google Authenticator unlock. Dis
 - **Parity:** a file written by the Rust editor is the fixture `tools/uno-report/tests/fixtures/team-models.json`, which `test_team_models.py` reads with the Python reader, so the two cannot drift. Same-user limit: an agent running as the owner can edit the file directly.
 
 ## Model versions (v0.5.58)
-- `domain::model_version` is pure and holds no version numbers: `claude_version` reads family and version from a model name, `last_used` is the version of a family used latest by time, `behind` says whether a member ran an older version after the others had moved on. All three work on `ModelRow`s, whose `first` and `last` times come from `tokens.log`.
-- `settings_view::team_table` judges over all projects together; the home item (`AttnKind::Model`) judges each project alone. A mismatch hides the older-version state in both.
+- `domain::model_version` is pure and holds no version numbers: `claude_version` reads family and version from a model name, `last_used` is the version of a family used latest by time, `behind` says whether a member ran an older version after the others had moved on. The last two work on `ModelRow`s, whose `first`, `last` and `mismatched` times come from `tokens.log` as seconds (`parse_time`), so lines with different UTC offsets compare. "Others" is everyone else in the log: Uno, members and agents UNO does not own.
+- `settings_view::team_table` judges over all projects together; the home item (`AttnKind::Model`) judges each project alone. `behind` is `None` when the member's latest run was a mismatch, so one run is not reported twice.
 
 ## Manual tab (v0.5.56)
 - **Read:** `FsManual` reads `<data>/manual.md` (English) and `<data>/manual.th.md` (Thai, optional), or the paths given by `--manual`; `manual_stamp` fingerprints both, and the watcher also watches their folder when it is outside the data folder, so an edit reaches the open page (pane `manual`). Nothing is written and no network is used.
