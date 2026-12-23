@@ -15,7 +15,8 @@ rules decide. A deny from any other hook still wins. Never blocks on its own bug
 Added in v0.5.28 (flow redesign, phase 3, decision D2). Since v0.5.32 the capture scripts
 doc_capture.py and doc_check.py are allowed the same way, but only for the members who capture
 screens: Delta (test-writer), Gamma (ui-designer) and Theta (doc-writer), by `agent_type`. Uno and
-every other member get no answer for them.
+every other member get no answer for them. Since v0.5.59 screen_steps.py is allowed for Delta only, and
+`doc_capture.py --check`, which opens no page, for everyone.
 """
 import json
 import os
@@ -26,6 +27,8 @@ import sys
 SCRIPTS = ("route.py", "ledger.py", "task_queue.py", "team_models.py", "links.py", "link_task.py")
 CAPTURE_SCRIPTS = ("doc_capture.py", "doc_check.py")
 CAPTURE_MEMBERS = {"test-writer", "ui-designer", "doc-writer"}
+STEP_SCRIPTS = ("screen_steps.py",)  # clicks through the owner-approved steps of a plan (v0.5.59)
+STEP_MEMBERS = {"test-writer"}
 SHELL_SYNTAX = re.compile(r"[;&|`$<>\n\r\\]")
 PLAIN_ARG = re.compile(r"[A-Za-z0-9_./:@=,+-]+\Z")
 
@@ -106,7 +109,9 @@ def allowed(command, plugin_root, member=None):
         return False
     if len(parts) < 2 or parts[0] != "python3":
         return False
-    names = SCRIPTS + (CAPTURE_SCRIPTS if member in CAPTURE_MEMBERS else ())
+    names = SCRIPTS + (CAPTURE_SCRIPTS if member in CAPTURE_MEMBERS else ()) + (STEP_SCRIPTS if member in STEP_MEMBERS else ())
+    if parts[2:] == ["--check"]:
+        names += ("doc_capture.py",)
     wanted = {os.path.realpath(os.path.join(plugin_root, "scripts", s)) for s in names}
     if os.path.realpath(parts[1]) not in wanted or not os.path.isfile(parts[1]):
         return False

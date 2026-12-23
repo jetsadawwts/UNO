@@ -31,7 +31,7 @@ MOVES = {
 }
 ACTIVE = {"open", "in-progress"}
 NEEDS_REASON = {"conditionally-complete", "incomplete", "dropped"}
-REASONS = ("no-preview", "no-browser", "login-needed", "owner-skipped", "blocked-by-zone", "out-of-scope", "other")
+REASONS = ("no-preview", "no-browser", "login-needed", "needs-hand-check", "owner-skipped", "blocked-by-zone", "out-of-scope", "other")
 SOURCES = ("c1", "c2", "c3", "c4")
 EVIDENCE_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*)*")
 

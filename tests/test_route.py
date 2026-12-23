@@ -379,12 +379,13 @@ class _Repo(_Proj):
         self.git("commit", "-q", "-m", msg)
         return self.git("rev-parse", "HEAD")
 
-    def plan(self, files, ui="none"):
+    def plan(self, files, ui="none", head="- Critical: no", scenarios="none: internal", steps="", screen="none"):
         rows = "\n".join(f"| `{f}` | free | change |" for f in files)
         p = self.dir / ".uno" / "plans" / "T7.md"
         p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(f"# Plan T7\n\n## Goal and acceptance check\nx\n\n## UI design (Gamma)\n{ui}\n\n"
-                     f"## Files to change\n| File | Zone | What changes |\n|---|---|---|\n{rows}\n\n## Steps\n1. x\n")
+        p.write_text(f"# Plan T7\n\n{head}\n\n## Goal and acceptance check\nx\n\n## Scenarios\n{scenarios}\n\n## Screen steps\n{steps}\n\n"
+                     f"## UI design (Gamma)\n{ui}\n\n## Files to change\n| File | Zone | What changes |\n|---|---|---|\n{rows}\n\n"
+                     f"## Steps\n1. x\n\n## Verification\n- On screen: {screen}\n", encoding="utf-8")
         return str(p)
 
     def route(self, *args, code=0, env=None):
@@ -661,6 +662,164 @@ def case_route_ui_section_none_variants():
             assert "gamma-ui" not in _rules(r.route("c1", "--plan", r.plan(["src/server/x.rs"], ui=ui))), ui
         assert "gamma-ui" in _rules(r.route("c1", "--plan", r.plan(["src/server/x.rs"],
                                                                     ui="Intent: none of the old colours stay")))
+
+
+# ---------------------------------------------------------------- scenarios and screen tests (v0.5.59)
+
+ROWS = """### User side
+| # | Who is doing what | What happens | They must see | Source | Tested by |
+|---|---|---|---|---|---|
+| U1 | staff on patient A | opens B | only B | bug T3 | screen |
+| U2 | staff asks | the AI is slow | a wait sign | assumed | {u2} |
+
+### System side
+| # | Where | What can go wrong | Must hold | Can cause | Tested by |
+|---|---|---|---|---|---|
+| S1 | src/a.ts:3 | old patient in cache | not sent | U1 | code |
+"""
+FLOW = '### switch (U1)\n1. open /\n2. expect text "B"\n'
+GUARD = "\n\n## Invariants\n- I1: the HN sent is the HN shown — guard: src/a.ts:3 — test: src/a.test.ts"
+
+
+def _why(r, **plan):
+    return r.route("c1", "--plan", r.plan(["src/server/x.rs"], **plan), code=3).stderr
+
+
+def case_c1_asks_for_scenarios_and_a_screen_level():
+    good = {"scenarios": ROWS.format(u2="code"), "steps": FLOW, "screen": "steps"}
+    with _Repo() as r:
+        assert "mu-code" in _rules(r.route("c1", "--plan", r.plan(["src/server/x.rs"], **good)))
+        assert "Critical" in _why(r, **{**good, "head": ""})
+        assert "On screen" in _why(r, **{**good, "screen": "all of it"})
+        assert "reason" in _why(r, **{**good, "screen": "by-hand"})
+        assert "Screen steps" in _why(r, **{**good, "steps": "", "scenarios": "none: x"})
+        assert "U1" in _why(r, **{**good, "steps": FLOW.replace("U1", "U2")})
+        err = _why(r, **{**good, "steps": FLOW.replace("open /", "open x"), "head": ""})
+        assert "path" in err and "Critical" in err, "every problem at once: " + err
+        assert "Invariants" in _why(r, **{**good, "head": "- Critical: yes — patient choice"})
+        r.route("c1", "--plan", r.plan(["src/server/x.rs"], **{**good, "head": "- Critical: yes — patient choice" + GUARD}))
+        assert "steps" in _why(r, **{**good, "screen": "smoke"}), "a screen scenario needs level steps"
+        p = r.dir / ".uno" / "plans" / "T7.md"
+        r.plan(["src/server/x.rs"], **good)
+        p.write_text(p.read_text().replace("- On screen: steps", "tests only"))
+        assert "On screen" in r.route("c1", "--plan", str(p), code=3).stderr
+
+
+def _done(r, **plan):
+    """A repo where every ledger item is done; the plan as given."""
+    ids = _started(r)
+    r.commit("step 1", "src/server/handler.rs")
+    for iid in ids.values():
+        _finish(r, iid)
+    r.plan(["src/server/handler.rs"], **plan)
+
+
+def _screen(r, commit=None, **parts):
+    p = r.dir / ".uno" / "evidence" / "T7" / "screen.json"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    commit = commit or r.git("rev-parse", "HEAD")
+    doc = {"version": 1}
+    for part, res in parts.items():
+        doc[part] = {"result": res, "reason": None if res in ("pass", "fail") else "no-browser", "commit": commit}
+        if part == "steps":
+            doc[part]["flows"] = [{"name": "switch", "scenarios": ["U1"], "result": res if res == "fail" else "pass"}]
+    p.write_text(_json.dumps(doc))
+
+
+def _verify(r, text, name="delta-verify.md"):
+    p = r.dir / ".uno" / "evidence" / "T7" / name
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(text)
+
+
+def case_c4_reads_the_smoke_result():
+    with _Repo() as r:
+        _done(r, screen="smoke")
+        close = _c4(r, 2)
+        assert (close["screen"]["result"], close["screen"]["why"]) == ("not-done", "smoke: never run"), close
+        assert {"item": None, "rule": "screen", "status": "not-done", "reason": "smoke: never run"} in close["partial"], close
+        _screen(r, smoke="pass")
+        assert _c4(r, 0)["screen"] == {"level": "smoke", "result": "pass", "why": ""}
+        _screen(r, smoke="fail")
+        close = _c4(r, 1)
+        assert close["screen"]["result"] == "fail" and close["blocked"][0]["rule"] == "screen", close
+        _screen(r, smoke="not-done")
+        assert _c4(r, 2)["screen"]["why"] == "smoke: no-browser"
+        _screen(r, smoke="pass")
+        r.commit("fix after the test", "src/server/handler.rs")
+        assert _c4(r, 2)["screen"]["why"] == "smoke: tested on another commit"
+        (r.dir / ".uno" / "evidence" / "T7" / "screen.json").write_text("{nope")
+        assert _c4(r, 2)["screen"]["result"] == "not-done"
+
+
+def case_c4_none_by_hand_and_undeclared():
+    with _Repo() as r:
+        _done(r, screen="none")
+        assert _c4(r, 0)["screen"]["result"] == "not-needed"
+        r.plan(["src/server/handler.rs"], screen="by-hand — iOS app")
+        close = _c4(r, 2)
+        assert close["screen"] == {"level": "by-hand", "result": "by-hand", "why": "iOS app"}, close
+        p = r.dir / ".uno" / "plans" / "T7.md"
+        p.write_text("# Plan T7\n\n## Verification\nnpm test\n")                       # approved before v0.5.59
+        assert _c4(r, 2)["screen"]["result"] == "undeclared"
+        p.write_text("# Plan T7\n\n## Verification\n- On screen: whatever\n")
+        assert _c4(r, 2)["screen"]["result"] == "undeclared"
+        p.unlink()
+        assert _c4(r, 2)["screen"]["result"] == "undeclared"
+
+
+def case_c4_steps_need_both_parts_and_every_flow():
+    good = {"scenarios": ROWS.format(u2="code"), "steps": FLOW, "screen": "steps"}
+    with _Repo() as r:
+        _done(r, **good)
+        _verify(r, "CODE: PASS\n- U1: PASS\n- U2: PASS\n- S1: PASS — src/a.test.ts\n")
+        _screen(r, steps="pass")
+        assert _c4(r, 2)["screen"]["why"] == "smoke: never run"
+        _screen(r, smoke="pass", steps="pass")
+        close = _c4(r, 0)
+        assert close["screen"]["result"] == "pass" and close["scenarios"] == {"U1": "pass", "U2": "pass", "S1": "pass"}, close
+        r.plan(["src/server/handler.rs"], **{**good, "steps": FLOW + FLOW.replace("switch", "again")})
+        assert _c4(r, 2)["screen"]["why"] == "steps: not every flow of the plan was run"
+
+
+def case_c4_scenarios_one_by_one():
+    good = {"scenarios": ROWS.format(u2="hand — needs the real AI"), "steps": FLOW, "screen": "steps"}
+    with _Repo() as r:
+        _done(r, **good)
+        _screen(r, smoke="pass", steps="pass")
+        close = _c4(r, 2)
+        assert close["scenarios"] == {"U1": "not-done", "U2": "not-done", "S1": "not-done"}, close
+        _verify(r, "U1: PASS\nU2: PASS\nS1: PASS\n")
+        close = _c4(r, 2)
+        assert close["scenarios"]["U2"] == "not-done", "a hand check counts only from the owner"
+        assert {"item": None, "rule": "scenario:U2", "status": "not-done", "reason": "hand check not reported"} in close["partial"], close
+        _verify(r, "- U2: PASS — owner, 2026-12-24\n", "hand-checks.md")
+        assert _c4(r, 0)["scenarios"]["U2"] == "pass"
+        _verify(r, "U1: PASS\nS1: FAIL — still sent\n")
+        close = _c4(r, 1)
+        assert "scenario:S1" in [b["rule"] for b in close["blocked"]], close
+        _verify(r, "U1: PASS\nS1: PASS\n")
+        _screen(r, smoke="pass", steps="not-done")
+        assert _c4(r, 2)["scenarios"]["U1"] == "not-done", "the script's result wins over the report"
+
+
+def case_c4_critical_needs_the_mutation_report():
+    good = {"scenarios": ROWS.format(u2="code"), "steps": FLOW, "screen": "steps", "head": "- Critical: yes — patient choice" + GUARD}
+    with _Repo() as r:
+        _done(r, **good)
+        _screen(r, smoke="pass", steps="pass")
+        _verify(r, "U1: PASS\nU2: PASS\nS1: PASS\n")
+        assert "invariant:I1" in [b["rule"] for b in _c4(r, 1)["blocked"]]
+        _verify(r, "- I1: MISSED\n", "delta-mutation.md")
+        assert "invariant:I1" in [b["rule"] for b in _c4(r, 1)["blocked"]]
+        _verify(r, "- I1: CAUGHT — src/a.test.ts fails without the guard\n", "delta-mutation.md")
+        assert _c4(r, 0)["result"] == "pass"
+
+
+def case_ledger_hand_check_reason():
+    with _Repo() as r:
+        ids = _started(r)
+        _finish(r, ids["epsilon-security"], "--status", "conditionally-complete", "--reason", "needs-hand-check")
 
 
 def case_ledger_evidence_must_exist():

@@ -20,6 +20,7 @@ import re
 import subprocess
 from pathlib import Path, PurePosixPath
 
+import screen_plan as sp
 from uno_routing import BadInput, check_task, load_registry, run, _yaml
 
 ACTIVE = {"open", "in-progress"}
@@ -208,6 +209,41 @@ def decide(checkpoint, task, rules, hits, ledger):
     return out
 
 
+def plan_text(path):
+    try:
+        return Path(path).read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
+def check_plan(path):
+    """v0.5.59: scenarios, screen steps and invariants must be usable before the owner sees the plan.
+    Every problem is reported at once."""
+    text, problems, got = plan_text(path) or "", [], {}
+    for name, read in (("critical", sp.critical), ("rows", sp.parse_scenarios), ("flows", sp.parse_flows),
+                       ("level", sp.screen_level), ("invariants", sp.parse_invariants)):
+        try:
+            got[name] = read(text)
+        except sp.PlanError as e:
+            problems.append(str(e))
+    if "critical" in got and got["critical"] is None:
+        problems.append("the plan's header needs `- Critical: yes — <reason>` or `- Critical: no`")
+    if got.get("critical") and got["critical"][0] and "invariants" in got and not got["invariants"]:
+        problems.append("Critical: yes needs `## Invariants`: what must never break, each with its guard and test")
+    if "level" in got and got["level"] is None:
+        problems.append("`## Verification` needs `- On screen: none | smoke | steps | by-hand — <reason>`")
+    level = (got.get("level") or ("",))[0]
+    if "flows" in got:
+        if level == "steps" and not got["flows"]:
+            problems.append("On screen: steps needs flows in `## Screen steps`")
+        if level and level != "steps" and got["flows"]:
+            problems.append("the plan has screen flows, so `- On screen:` must be steps")
+        if "rows" in got:
+            problems += sp.check_coverage(got["rows"], got["flows"])
+    if problems:
+        raise BadInput("plan: " + " · ".join(problems))
+
+
 def c1(a, rules):
     files = list(a.files or [])
     sections, events = set(), set()
@@ -215,6 +251,7 @@ def c1(a, rules):
         events.add("request")
     if a.plan:
         sections, plan_files = read_plan(a.plan)
+        check_plan(a.plan)
         files += plan_files
         events |= {"step-done", "branch-ready"}  # every plan has steps and ends in a branch
     base = set(git(a.repo, "ls-files"))
@@ -303,6 +340,71 @@ def c3(a, rules):
     return out
 
 
+REPORTED = re.compile(r"^[\s*`-]*([USI]\d{1,3})[`*]*:\s*[`*]*(PASS|FAIL|NOT DONE|CAUGHT|MISSED)\b", re.M)
+
+
+def reported(folder, name):
+    """{id: word} from the `U1: PASS` lines of a member's report; the last line for an id counts."""
+    return dict(REPORTED.findall(plan_text(folder / name) or ""))
+
+
+def screen_close(repo, task, text, head):
+    """What the plan asked to see on screen, against screen.json, which only the scripts write."""
+    try:
+        level = sp.screen_level(text) if text else None
+        flows = {f.name for f in sp.parse_flows(text)} if text else set()
+    except sp.PlanError:
+        level, flows = None, set()
+    if level is None:
+        return {"level": None, "result": "undeclared", "why": "the plan does not say what is tested on screen"}
+    level, reason = level
+    if level in ("none", "by-hand"):
+        return {"level": level, "result": "not-needed" if level == "none" else "by-hand", "why": reason}
+    try:
+        doc = json.loads((repo / ".uno" / "evidence" / task / "screen.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        doc = {}
+    fails, gaps = [], []
+    for part in ("smoke",) if level == "smoke" else ("smoke", "steps"):
+        got = doc.get(part) if isinstance(doc, dict) else None
+        if not isinstance(got, dict):
+            gaps.append(f"{part}: never run")
+        elif got.get("commit") != head:
+            gaps.append(f"{part}: tested on another commit")
+        elif got.get("result") == "fail":
+            fails.append(f"{part}: failed")
+        elif got.get("result") != "pass":
+            gaps.append(f"{part}: {got.get('reason') or 'not done'}")
+        elif part == "steps" and {f.get("name") for f in got.get("flows") or [] if isinstance(f, dict)} != flows:
+            gaps.append("steps: not every flow of the plan was run")
+    return {"level": level, "result": "fail" if fails else "not-done" if gaps else "pass", "why": "; ".join(fails or gaps)}
+
+
+def scenario_close(folder, text, screen):
+    """[(rule, result, why)] for every scenario, and for every invariant of a critical task."""
+    try:
+        rows, crit, invariants = sp.parse_scenarios(text) or [], sp.critical(text), sp.parse_invariants(text)
+    except sp.PlanError:
+        return []  # a plan from before v0.5.59: `undeclared` above says so
+    said, hand = reported(folder, "delta-verify.md"), reported(folder, "hand-checks.md")
+    out = []
+    for r in rows:
+        word = (hand if r.by == "hand" else said).get(r.id)
+        if word == "FAIL":
+            out.append((f"scenario:{r.id}", "fail", "failed"))
+        elif word != "PASS":
+            out.append((f"scenario:{r.id}", "not-done", "hand check not reported" if r.by == "hand" else "not reported"))
+        elif "screen" in r.by and screen["result"] != "pass":
+            out.append((f"scenario:{r.id}", "not-done", "not passed on screen"))
+        else:
+            out.append((f"scenario:{r.id}", "pass", ""))
+    if crit and crit[0]:
+        proof = reported(folder, "delta-mutation.md")
+        out += [(f"invariant:{i.id}", "pass" if proof.get(i.id) == "CAUGHT" else "fail",
+                 "" if proof.get(i.id) == "CAUGHT" else "no proof that its test fails without the guard") for i in invariants]
+    return out
+
+
 def c4(a, rules):
     """Close check: every required deliverable done, or each gap has a reason."""
     ledger = need_ledger(a, "c4")
@@ -328,6 +430,18 @@ def c4(a, rules):
     for rid in sorted(hits):
         if rules[rid]["required_at_close"] and rid not in have:
             close["blocked"].append({"item": None, "rule": rid, "reason": "required but not in the ledger"})
+    repo = Path(a.repo)
+    text = plan_text(repo / ".uno" / "plans" / f"{a.task}.md")
+    screen = screen_close(repo, a.task, text, "".join(git(a.repo, "rev-parse", "HEAD")))
+    close["screen"], close["scenarios"] = screen, {}
+    checks = [("screen", screen["result"], screen["why"])] + scenario_close(repo / ".uno" / "evidence" / a.task, text or "", screen)
+    for rule, result, why in checks:
+        if rule.startswith("scenario:"):
+            close["scenarios"][rule[9:]] = result
+        if result == "fail":
+            close["blocked"].append({"item": None, "rule": rule, "reason": why})
+        elif result not in ("pass", "not-needed"):
+            close["partial"].append({"item": None, "rule": rule, "status": result, "reason": why})
     close["result"] = "blocked" if close["blocked"] else "pass-with-reasons" if close["partial"] else "pass"
     out["close"] = close
     return out
