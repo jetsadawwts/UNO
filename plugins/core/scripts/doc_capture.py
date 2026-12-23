@@ -55,6 +55,8 @@ HEIGHT = 800
 TIMEOUT_MS = 20000
 MAX_ERRORS = 5
 START_TIMEOUT = 60
+INSTALL_HINT = ("Playwright or its Chromium is missing. The owner runs: python3 -m pip install --user playwright "
+                "(with --break-system-packages if pip says externally-managed), then python3 -m playwright install chromium")
 
 
 class Refused(Exception):
