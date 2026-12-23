@@ -2,7 +2,20 @@
 
 Newest first. Each entry: what changed, why, and what to do after updating.
 
-## Unreleased
+## v0.5.59 — 2026-12-23
+**UNO tests screens by clicking again, plans start from real situations, and no report says "pass" for a screen nobody tested.** Spec: `docs/superpowers/specs/2026-12-23-screen-tests-design.md`, plan: `docs/superpowers/plans/2026-12-23-screen-tests.md`.
+- **Why:** until 28 Nov 2026 screens were tested by hand-driving the built-in browser. v0.5.31 took the browser from Uno and v0.5.32 gave members a capture script that never clicks, so flows that need clicking stopped being tested. On top of that an old profile's `Main pages` could not be opened, a Mac without Playwright was noticed by nobody, and `VERIFY: PASS` was allowed with the screens not done.
+- **Scenarios first (`## Scenarios` in every plan):** a user side (who is doing what, what happens, what they must see, and where it comes from: `bug T<n>`, `owner`, `guide` or `assumed`) and a system side (`file:line`, what can go wrong, which user row it leads to). Delta writes them in the new `mode: scenarios`; you see them with the plan and add your own. C1 refuses a plan without them (or `none: <reason>`).
+- **Critical tasks (`- Critical: yes — <reason>`):** which patient or person is shown, health, medicine or money data, access, saved records. They also need `## Invariants` with a guard in the code, a second set of scenarios from Epsilon, and proof that each test fails when its guard is removed (Delta `mode: mutation`, `delta-mutation.md`). C4 blocks without the proof.
+- **Screen steps (`screen_steps.py`, new):** open, fill, click, select, press, wait, expect text / address / requests, and screenshots, written in the plan and approved with it. It refuses a plan that is not approved or changed after approval, a profile without `- Data: fake` **and** `- Interact: allowed`, other hosts (requests and WebSockets), login pages, and a name that matches two elements. Typed text, query values, bodies and hosts are never stored. Delta only.
+- **`screen.json`:** both scripts write what really happened to `.uno/evidence/<task>/`. C4 reads it, only for the last commit: a failed screen blocks, one that was not tested makes the PR `review: careful`, whatever the report says.
+- **Reports:** Delta's verify, the PR (`## Tested`) and Uno's last message start with `CODE:` and `SCREEN:` lines, then one line per scenario. `VERIFY: PASS` needs both; otherwise `CODE ONLY`. What you test by hand counts only when you say so in chat (`hand-checks.md`).
+- **`doc_capture.py`:** still never clicks. `Main pages` may carry a query with fake values (`/chatbot?hn=TEST001`); only the names are stored. `--check` says whether the machine and profile are ready; `/core:work` runs it before planning.
+- **No silent skips:** with `UNO_REQUIRE_BROWSER=1` (set in the smoke test and CI) a missing browser fails the tests. CI now installs Chromium.
+- **Limits:** no iOS apps, no login, no file upload or download, no real AI answers: those are `hand` scenarios. A request that an allowed host redirects to another host is not caught. About 5 % more tokens for a task without screens, 10 % for a web task and 20–30 % for a critical one (estimate, not measured).
+- **After updating:** update `core@uno` and restart sessions. In each web project run `python3 ~/UNO/uno/plugins/core/scripts/doc_capture.py --check` and fix what it prints. Add `- Interact: allowed` to `## Preview` only where you have checked that the app, its proxy and its config talk to a test backend. Plans already approved keep working; C4 marks their screens `undeclared` (careful).
+
+### Also in this release
 - **CI:** `.github/workflows/ci.yml` runs every `tests/test_*.py`, clippy and the Rust tests on each pull request and push to `main` (Linux, Rust pinned to 1.97.0, read-only, no secrets). Not covered: the macOS Keychain code, the checks that need Playwright (they skip), the `e2e_*.py` scripts and the company-data check (still in `.githooks/pre-commit`). Plan: `docs/superpowers/plans/2026-12-22-ci.md`.
 - **`tests/test_hooks.py`** no longer builds its fake project under `/tmp`, where `guard_danger` keeps no backups on purpose; two checks failed on Linux because of it.
 

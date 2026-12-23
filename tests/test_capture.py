@@ -499,6 +499,10 @@ def main():
             print(f"FAIL capture: {name}: {e.__class__.__name__}: {e}")
     note = f", {skipped} skipped (no browser)" if skipped else ""
     print(f"UNO capture tests: {len(CASES) - failed - skipped}/{len(CASES)} passed{note}")
+    if skipped and os.environ.get("UNO_REQUIRE_BROWSER") == "1":
+        print(f"FAIL capture: {skipped} checks need a browser and none was found: python3 -m pip install playwright, "
+              "then python3 -m playwright install chromium")
+        return 1
     return 1 if failed else 0
 
 

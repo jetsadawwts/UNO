@@ -15,7 +15,7 @@ concurrency:
 jobs:
   python:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
         with:
@@ -23,10 +23,14 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.13"
-      # route.py reads its registry with PyYAML; it is the only package the tests need.
-      - name: Install PyYAML
-        run: python -m pip install pyyaml==6.0.5
+      # route.py reads its registry with PyYAML; the screen tests drive Chromium with Playwright.
+      - name: Install PyYAML, Playwright and Chromium
+        run: |
+          python -m pip install pyyaml==6.0.5 playwright==1.66.1
+          python -m playwright install --with-deps chromium
       - name: Python tests
+        env:
+          UNO_REQUIRE_BROWSER: "1"
         run: |
           shopt -s nullglob
           files=(tests/test_*.py)
