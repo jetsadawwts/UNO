@@ -161,9 +161,51 @@ def case_capture_members_use_the_scripts():
         assert "phase 4" not in t and "cannot capture" not in t, f"{name}: old 'not yet' wording left"
         assert "with Read" in t, f"{name}: must look at the images"
     assert "--assets <doc>" in text("doc-writer") and "doc_check.py" in text("doc-writer")
-    assert "never clicks" in text("test-writer") and "needs clicks" in text("test-writer")
+    assert "never clicks" in text("test-writer") and "screen_steps.py" in text("test-writer")
     for name in ("developer", "security-reviewer", "release-manager", "intake-triager", "codebase-explorer"):
         assert "doc_capture" not in text(name), f"{name} must not capture"
+
+
+def flat(name):
+    return re.sub(r"\s+", " ", text(name))
+
+
+def case_verify_says_code_and_screen_apart():
+    t = text("test-writer")
+    block = t.split("## Verify mode", 1)[1].split("```", 2)[1]
+    lines = block.strip().splitlines()
+    assert lines[0].startswith("CODE: PASS | FAIL"), lines[0]
+    assert lines[1].startswith("SCREEN: PASS | FAIL | NOT DONE — <reason> | NOT NEEDED"), lines[1]
+    assert lines[2].startswith("VERIFY: PASS | FAIL | CODE ONLY"), lines[2]
+    assert "U1: PASS | FAIL | NOT DONE — <reason>" in block
+    assert "`VERIFY: PASS` only when CODE is PASS and SCREEN is PASS or NOT NEEDED" in flat("test-writer")
+    assert "screen_steps.py" in t and "needs clicks" not in t
+
+
+def case_scenarios_from_both_sides():
+    t = flat("test-writer")
+    assert "## Scenarios mode" in text("test-writer") and "`mode: scenarios`" in t
+    for must in ("User side", "System side", "`file:line`", "`assumed`", "who would meet it", "past bugs", "no partner"):
+        assert must in t, must
+    e = flat("security-reviewer")
+    assert "`mode: scenarios`" in e and "wrong person" in e and "without seeing Delta's" in e
+
+
+def case_mutation_mode_proves_the_tests():
+    t = flat("test-writer")
+    for must in ("`mode: mutation`", "outside the repo", "1,000", "CAUGHT", "MISSED", "delta-mutation.md"):
+        assert must in t, must
+
+
+def case_incident_names_the_missed_scenario():
+    assert "MISSED SCENARIO" in text("incident-scribe")
+    tpl = (ROOT / "plugins/core/skills/incident/templates/incident.md").read_text(encoding="utf-8")
+    assert "## Missed scenario" in tpl
+
+
+def case_pr_says_what_was_tested_first():
+    t = flat("release-manager")
+    assert "## Tested" in t and "`close.screen`" in t and "`close.scenarios`" in t
 
 
 def case_ownership_moved():

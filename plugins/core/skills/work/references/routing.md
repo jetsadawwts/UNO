@@ -93,6 +93,6 @@ One file per task: `.uno/tasks/<T#>/ledger.json`, written only by `scripts/ledge
 
 - `done` needs at least one evidence entry, and every evidence name must exist: a file in `.uno/evidence/<T#>/`, a file in the repo (such as the source file Mu changed), or `reply` when the member's reply is the deliverable. Every other final status needs a reason.
 - A rule with `done_when: verify` (Delta's `delta-tests`) is `done` only with an evidence name containing `verify`; before that it stays `in-progress`, and `conditionally-complete`/`incomplete` need the reason `owner-skipped`.
-- **Reason codes** (no free text): `no-preview`, `no-browser`, `login-needed`, `owner-skipped`, `blocked-by-zone`, `out-of-scope`, `other`.
+- **Reason codes** (no free text): `no-preview`, `no-browser`, `login-needed`, `needs-hand-check`, `owner-skipped`, `blocked-by-zone`, `out-of-scope`, `other`.
 - **Evidence** is a name relative to the task's evidence folder or the repo (`.uno/evidence/<T#>/`, or `~/UNO/data/<project>/evidence/<T#>/` for user-doc shots). Absolute paths and `..` are refused.
 - **Never stored:** prompts, member answers, commands, file contents or changed-file lists. A rule id says why an item exists.

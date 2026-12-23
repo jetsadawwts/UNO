@@ -39,6 +39,8 @@ Uncommitted work: if `git status` shows changes, stop and ask the owner to commi
 
 Every claim in the profile carries a confidence tag: `[seen]` (read in code), `[inferred]` (deduced), `[unknown]` (needs a human). Never write `[seen]` for something you did not open.
 
+Preview check: when the project has screens, run `python3 "<plugin>/scripts/doc_capture.py" --check` (one plain command, opens nothing) once `## Preview` is filled, and put every line it prints under `READY: no` into the open questions. Leave `- Interact: none`: only the owner changes it.
+
 User docs: fill `## Preview` → `- User docs:` with the folder where the project already keeps user-facing guides (for example `docs/manual/`) `[seen]`; if there is none, write `docs/user-guide/ [inferred]` so the owner confirms it at the review gate. Theta writes user documents there.
 
 Ignore check: after the `## Stack` table is filled, check what Git keeps out for every row of `## Stack`, whatever the language or tool. No fixed list: work from the stack you found. Run each command on its own (one per Bash call):
