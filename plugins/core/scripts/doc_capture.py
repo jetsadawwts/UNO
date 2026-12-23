@@ -6,6 +6,7 @@ Run from the repo root by Delta (verify), Gamma (BEFORE/AFTER) and Theta (user-d
     python3 <plugin>/scripts/doc_capture.py --task T1 --shot footer-after=/ --viewport 375,1280
     python3 <plugin>/scripts/doc_capture.py --task T1 --smoke
     python3 <plugin>/scripts/doc_capture.py --task T1 --shot export-step1=/export --assets export
+    python3 <plugin>/scripts/doc_capture.py --check      (is this machine and profile ready? opens nothing)
 
 What it does
 - reads `## Preview` in .uno/project-profile.md: `URL` (the base), `Main pages` (for --smoke),
@@ -14,6 +15,8 @@ What it does
   status and console errors; saves `<name>-<viewport>.png` (full page) in
   .uno/evidence/<task>/raw/ and adds one entry per image to .uno/evidence/<task>/manifest.json
   (file, URL path, viewport, status, console errors, sha256, time). No host or full URL is stored;
+- a path may carry a query with fake test values (v0.5.59); only the names of the query are stored;
+- --smoke also writes the `smoke` part of .uno/evidence/<task>/screen.json: pass, fail or not done;
 - with --assets <doc>, also copies the images to <User docs>/assets/<doc>/ for Theta;
 - with --start (v0.5.37), when nothing answers on the URL: runs the profile's `Run` command, waits up
   to 60 s for the URL, captures, then stops everything it started (the process group), even on error.
@@ -44,12 +47,13 @@ import time
 import urllib.error
 import urllib.request
 from datetime import datetime, timezone
-from urllib.parse import urljoin, urlparse
+from urllib.parse import unquote, urljoin, urlparse
+
+import screen_plan as sp
 
 LOCAL = {"localhost", "127.0.0.1", "::1", "0.0.0.0"}
 NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,79}\Z")
 TASK = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,39}\Z")
-PATH = re.compile(r"/[A-Za-z0-9._~/%-]*\Z")
 VIEWPORTS = (320, 3840)
 HEIGHT = 800
 TIMEOUT_MS = 20000
@@ -67,6 +71,10 @@ class Refused(Exception):
 
 class BadInput(Exception):
     pass
+
+
+class BadProfile(BadInput):
+    """The profile's ## Preview cannot be used as it is written."""
 
 
 def preview(root):
@@ -114,7 +122,7 @@ def settings(root):
     allowed = host_list(pv.get("allowed hosts"))
     if not host_ok(base, allowed):
         raise Refused("no-preview", "the preview URL is not localhost or an Allowed host")
-    pages = [p for p in re.split(r"[,\s]+", pv.get("main pages") or "") if p.startswith("/")]
+    pages = [p for p in (q.strip("`") for q in re.split(r"[,\s]+", pv.get("main pages") or "")) if p.startswith("/")]
     return base, allowed, pages, pv.get("user docs")
 
 
@@ -189,17 +197,20 @@ def parse_shots(args, pages):
     shots = []
     for s in args.shot or []:
         name, sep, path = s.partition("=")
-        if not sep or not NAME.match(name) or not PATH.match(path) or ".." in path.split("/"):
-            raise BadInput(f"--shot must be <name>=<path>, name in a-z 0-9 -, path starting with /: {s}")
+        if not sep or not NAME.match(name) or sp.check_path(path):
+            raise BadInput(f"--shot must be <name>=<path>, name in a-z 0-9 -, path starting with /: {name[:80]}")
         shots.append((name, path))
     if args.smoke:
         if not pages:
-            raise BadInput("--smoke needs `- Main pages:` in the profile's ## Preview")
+            raise BadProfile("--smoke needs `- Main pages:` in the profile's ## Preview")
         for path in pages:
-            if not PATH.match(path):
-                raise BadInput(f"Main pages entry is not a plain path: {path}")
-            slug = re.sub(r"[^a-z0-9]+", "-", path.lower()).strip("-") or "home"
-            shots.append((f"smoke-{slug}"[:80], path))
+            why = sp.check_path(path)
+            if why:
+                raise BadProfile(f"Main pages in the profile's ## Preview: {sp.safe_path(path)}: {why}")
+            slug = re.sub(r"[^a-z0-9]+", "-", sp.safe_path(path).lower()).strip("-") or "home"
+            name = f"smoke-{slug}"[:76]
+            same = sum(1 for n, _ in shots if n == name or re.fullmatch(re.escape(name) + r"-\d+", n))
+            shots.append((f"{name}-{same + 1}" if same else name, path))
     if not shots:
         raise BadInput("nothing to capture: give --shot <name>=<path> or --smoke")
     if len({n for n, _ in shots}) != len(shots):
@@ -237,7 +248,7 @@ def capture(root, task, shots, viewports, assets=None, start=False):
     try:
         from playwright.sync_api import sync_playwright
     except Exception:
-        raise Refused("no-browser", "Playwright is not installed (owner: see the UNO manual, phase 4)")
+        raise Refused("no-browser", INSTALL_HINT)
     base, allowed, _, user_docs = settings(root)
     ev = os.path.join(root, ".uno", "evidence", task)
     raw = os.path.join(ev, "raw")
@@ -262,7 +273,7 @@ def capture(root, task, shots, viewports, assets=None, start=False):
             try:
                 browser = pw.chromium.launch()
             except Exception:
-                raise Refused("no-browser", "Chromium is not installed (owner: python3 -m playwright install chromium)")
+                raise Refused("no-browser", INSTALL_HINT)
             try:
                 for name, path in shots:
                     url = urljoin(base, path)
@@ -293,15 +304,24 @@ def capture(root, task, shots, viewports, assets=None, start=False):
     return done, copy_to
 
 
-def scrub(text):
-    """Console text without hosts or query strings, so no host name lands in the evidence."""
-    return re.sub(r"[a-z][a-z0-9+.-]*://[^\s'\"<>]+", "<url>", str(text), flags=re.I)[:200]
+def scrub(text, path=""):
+    """Console text without hosts, query strings or the values of the opened path's query."""
+    out = re.sub(r"[a-z][a-z0-9+.-]*://[^\s'\"<>]+", "<url>", str(text), flags=re.I)
+    values = {v for part in path.partition("?")[2].split("&") for v in (part.partition("=")[2],) if len(v) > 1}
+    for v in sorted(values | {unquote(v) for v in values}, key=len, reverse=True):
+        out = out.replace(v, "<value>")
+    return out[:200]
 
 
 def one_shot(browser, url, path, name, vp, allowed, raw):
+    shown = sp.safe_path(path)
     ctx = browser.new_context(viewport={"width": vp, "height": HEIGHT}, accept_downloads=False,
                               service_workers="block")
-    errors, blocked = [], []
+    errors, blocked, uncaught = [], [], []
+
+    def on_page_error(e):
+        uncaught.append(1)
+        errors.append(scrub(str(e), path))
 
     def route(r):
         if host_ok(r.request.url, allowed) or r.request.url.startswith(("data:", "blob:", "about:")):
@@ -312,32 +332,34 @@ def one_shot(browser, url, path, name, vp, allowed, raw):
 
     try:
         ctx.route("**/*", route)
+        ctx.route_web_socket(re.compile(".*"), lambda ws: ws.connect_to_server() if host_ok(ws.url, allowed) else blocked.append(1))
         page = ctx.new_page()
-        page.on("console", lambda m: m.type == "error" and errors.append(scrub(m.text)))
-        page.on("pageerror", lambda e: errors.append(scrub(str(e))))
+        page.on("console", lambda m: m.type == "error" and errors.append(scrub(m.text, path)))
+        page.on("pageerror", on_page_error)
         page.on("dialog", lambda d: d.dismiss())
         try:
             resp = page.goto(url, wait_until="load", timeout=TIMEOUT_MS)
         except Exception:
-            raise Refused("no-preview", f"{path} did not load (is the app running? profile `Run`)")
+            raise Refused("no-preview", f"{shown} did not load (is the app running? profile `Run`)")
         try:
             page.wait_for_load_state("networkidle", timeout=5000)
         except Exception:
             pass
         if not host_ok(page.url, allowed):
-            raise Refused("no-preview", f"{path} redirected to a host that is not allowed")
+            raise Refused("no-preview", f"{shown} redirected to a host that is not allowed")
         if page.locator("input[type=password]").count():
-            raise Refused("login-needed", f"{path} shows a password field; the owner signs in by hand")
+            raise Refused("login-needed", f"{shown} shows a password field; the owner signs in by hand")
         file = f"{name}-{vp}.png"
         out = os.path.join(raw, file)
         page.screenshot(path=out, full_page=True)
         digest = hashlib.sha256(open(out, "rb").read()).hexdigest()
         return {
             "file": f"raw/{file}",
-            "path": path,
+            "path": shown,
             "viewport": vp,
             "status": resp.status if resp else None,
             "console_errors": len(errors),
+            "page_errors": len(uncaught),
             "errors": errors[:MAX_ERRORS],
             "blocked_requests": len(blocked),
             "sha256": digest,
@@ -359,9 +381,50 @@ def known_task(root, task):
     return re.search(rf"^\|\s*{re.escape(task)}\s*\|", text, re.M) is not None
 
 
+def check(root):
+    """--check: everything that would stop a screen test later, named now. Returns the exit code."""
+    pv = preview(root)
+    if (pv.get("url") or "").split()[:1] == ["none"]:
+        print("- no screens: the profile's ## Preview says `URL: none`\nREADY: yes")
+        return 0
+    problems, code, running = [], 0, False
+    try:
+        base, _, pages, _ = settings(root)
+        running = answers(base)
+        if not pages:
+            problems.append("no `- Main pages:` in the profile's ## Preview, so the smoke check has nothing to open")
+        problems += [f"Main pages: {sp.safe_path(p)}: {why}" for p in pages for why in (sp.check_path(p),) if why]
+    except Refused as e:
+        problems.append(str(e))
+    if not running and not run_command(root):
+        problems.append("no `- Run:` command in backticks: UNO cannot start the app, and it is not running now")
+    try:
+        from playwright.sync_api import sync_playwright
+        with sync_playwright() as pw:
+            pw.chromium.launch().close()
+    except Exception:
+        problems.append(INSTALL_HINT)
+        code = 4
+    for p in problems:
+        print(f"- {p}")
+    if (pv.get("interact") or "").split()[:1] != ["allowed"]:
+        print("- note: clicking is off (`- Interact: allowed` is missing), so plans can use smoke or by-hand, not steps")
+    print(f"READY: {'no' if problems else 'yes'}")
+    return code or (1 if problems else 0)
+
+
+def smoke_outcome(done):
+    """("pass" or "fail", pages) of the smoke shots: a page fails on HTTP 400+ or an uncaught error."""
+    pages = [{k: d[k] for k in ("path", "viewport", "status", "console_errors", "page_errors")}
+             for d in done if d["file"].startswith("raw/smoke-")]
+    bad = any((p["status"] or 0) >= 400 or p["page_errors"] for p in pages)
+    return ("fail" if bad else "pass"), pages
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="doc_capture.py", description=__doc__.split("\n")[0])
-    ap.add_argument("--task", required=True)
+    ap.add_argument("--task")
+    ap.add_argument("--check", action="store_true", help="say whether this machine and the profile are ready; opens nothing")
     ap.add_argument("--shot", action="append", help="<name>=<path>, e.g. footer-after=/")
     ap.add_argument("--smoke", action="store_true", help="one shot per `Main pages` entry")
     ap.add_argument("--viewport", default="1280", help="widths, e.g. 375,768,1280")
@@ -373,23 +436,31 @@ def main(argv=None):
     except SystemExit as e:
         return 3 if e.code else 0
     root = os.getcwd()
+    known = False
     try:
-        if not TASK.match(args.task):
+        if args.check:
+            return check(root)
+        if not args.task or not TASK.match(args.task):
             raise BadInput("--task must be a task id like T1")
         if not known_task(root, args.task):
             raise BadInput(f"{args.task} is not in .uno/tasks.md or .uno/tasks/ (wrong task id, or not the repo root)")
         if args.assets is not None and not NAME.match(args.assets):
             raise BadInput("--assets takes a document name in a-z 0-9 -")
+        known = True
         _, _, pages, _ = settings(root)
         shots = parse_shots(args, pages)
         viewports = parse_viewports(args.viewport)
         done, copy_to = capture(root, args.task, shots, viewports, args.assets, args.start)
     except BadInput as e:
+        if known and args.smoke and isinstance(e, BadProfile):
+            sp.write_result(root, args.task, "smoke", {"result": "not-done", "reason": "bad-profile", "pages": []})
         print(f"CAPTURE: bad input — {e}")
         return 3
     except Refused as e:
         for d in getattr(e, "done", []):
             print(f"- .uno/evidence/{args.task}/{d['file']} — {d['path']} @{d['viewport']} — HTTP {d['status']}")
+        if args.smoke:
+            sp.write_result(root, args.task, "smoke", {"result": "not-done", "reason": e.code, "pages": smoke_outcome(getattr(e, "done", []))[1]})
         print(f"CAPTURE: refused — {e}")
         print(f"REASON: {e.code}")
         return 4 if e.code == "no-browser" else 1
@@ -397,6 +468,10 @@ def main(argv=None):
         print(f"- .uno/evidence/{args.task}/{d['file']} — {d['path']} @{d['viewport']} — HTTP {d['status']} — "
               f"console errors: {d['console_errors']}" + (f" — blocked requests to other hosts: {d['blocked_requests']}"
                                                          if d["blocked_requests"] else ""))
+    if args.smoke:
+        result, pages = smoke_outcome(done)
+        sp.write_result(root, args.task, "smoke", {"result": result, "reason": None, "pages": pages})
+        print(f"SMOKE: {result}")
     if copy_to:
         print(f"copied to {os.path.relpath(copy_to, root)}/")
     print(f"CAPTURE: ok — {len(done)} image(s), manifest .uno/evidence/{args.task}/manifest.json")

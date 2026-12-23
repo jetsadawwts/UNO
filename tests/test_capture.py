@@ -172,6 +172,50 @@ def case_smoke_names():
     assert shots == [("smoke-home", "/"), ("smoke-log-opd", "/log/opd")], shots
 
 
+def case_smoke_names_with_a_query():
+    shots = dc.parse_shots(type("A", (), {"shot": None, "smoke": True})(), ["/chat?hn=TEST1&usr=x", "/chat?hn=TEST2&usr=x"])
+    assert shots == [("smoke-chat-hn-usr", "/chat?hn=TEST1&usr=x"), ("smoke-chat-hn-usr-2", "/chat?hn=TEST2&usr=x")], shots
+
+
+def pages(tmp, value, extra=""):
+    p = Path(tmp, ".uno", "project-profile.md")
+    p.write_text(p.read_text().replace("- Main pages: /, /about.html", f"- Main pages: {value}{extra}"))
+
+
+def smoke_result(tmp):
+    return json.loads(Path(tmp, ".uno", "evidence", "T1", "screen.json").read_text())["smoke"]
+
+
+def case_placeholder_page_says_so():
+    with tempfile.TemporaryDirectory() as tmp:
+        project(tmp)
+        pages(tmp, "/chatbot?hn=<fake>&usr=<test>")
+        rc, out = run(tmp, "--task", "T1", "--smoke")
+        assert rc == 3 and "still a placeholder" in out and "Main pages" in out, out
+        assert (smoke_result(tmp)["result"], smoke_result(tmp)["reason"]) == ("not-done", "bad-profile")
+
+
+def case_check_reports_each_problem():
+    with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as fake:
+        project(tmp)
+        pages(tmp, "/a?hn=<fake>")
+        Path(fake, "playwright.py").write_text("raise ImportError('none here')\n")
+        def check():
+            r = subprocess.run([sys.executable, str(SCRIPT), "--check"], cwd=tmp, capture_output=True, text=True,
+                               env={**os.environ, "PYTHONPATH": fake}, timeout=60)
+            return r.returncode, r.stdout
+        rc, out = check()
+        assert rc == 4 and "READY: no" in out, out
+        for words in ("python3 -m playwright install chromium", "still a placeholder", "Run", "clicking is off"):
+            assert words in out, (words, out)
+        project(tmp, data="none")
+        assert "`- Data: fake`" in check()[1]
+        Path(tmp, ".uno", "project-profile.md").write_text("## Preview\n- URL: none\n")
+        rc, out = check()
+        assert rc == 0 and "READY: yes" in out and "no screens" in out, out
+        assert not Path(tmp, ".uno", "evidence").exists(), "a check writes nothing"
+
+
 def case_scrub_removes_hosts():
     s = dc.scrub("GET https://api.realcorp.example.invalid/patients?id=1 failed")
     assert "realcorp" not in s and "<url>" in s, s
@@ -235,7 +279,7 @@ def case_browser_capture_and_manifest(tmp):
     assert len(m["images"]) == 4, m
     img = next(i for i in m["images"] if i["file"] == "raw/smoke-about-html-1280.png")
     assert set(img) == {"file", "path", "viewport", "status", "console_errors", "errors", "blocked_requests",
-                        "sha256", "time", "preview"}, img
+                        "page_errors", "sha256", "time", "preview"}, img
     assert img["preview"] == "already running", img
     assert img["path"] == "/about.html" and img["viewport"] == 1280 and img["status"] == 200
     assert img["console_errors"] >= 1 and img["blocked_requests"] == 1, img
@@ -245,6 +289,40 @@ def case_browser_capture_and_manifest(tmp):
     rc, _ = run(tmp, "--task", "T1", "--shot", "smoke-home=/")  # same file again: replaced, not added
     m = json.loads((ev / "manifest.json").read_text())
     assert rc == 0 and len(m["images"]) == 4, m
+
+
+@with_site
+def case_browser_query_values_dropped(tmp):
+    Path(tmp, "site", "q.html").write_text("<html><body><script>console.error('no visit for ' + location.search)</script></body></html>")
+    pages(tmp, "`/q.html?hn=TEST0001&usr=nurse1`")
+    rc, out = run(tmp, "--task", "T1", "--smoke")
+    ev = Path(tmp, ".uno", "evidence", "T1")
+    stored = out + (ev / "manifest.json").read_text() + (ev / "screen.json").read_text() + " ".join(p.name for p in (ev / "raw").iterdir())
+    assert rc == 0 and "/q.html?hn&usr" in stored and "TEST0001" not in stored and "nurse1" not in stored, stored
+
+
+@with_site
+def case_browser_smoke_result_file(tmp):
+    assert run(tmp, "--task", "T1", "--smoke")[0] == 0
+    r = smoke_result(tmp)
+    assert r["result"] == "pass" and r["pages"][0] == {"path": "/", "viewport": 1280, "status": 200, "console_errors": 0, "page_errors": 0}, r
+    pages(tmp, "/gone.html")
+    rc, out = run(tmp, "--task", "T1", "--smoke")
+    assert smoke_result(tmp)["result"] == "fail" and "SMOKE: fail" in out, out
+    Path(tmp, "site", "index.html").write_text("<html><body><script>nope()</script></body></html>")
+    p = Path(tmp, ".uno", "project-profile.md")
+    p.write_text(p.read_text().replace("/gone.html", "/"))
+    run(tmp, "--task", "T1", "--smoke")
+    assert smoke_result(tmp)["result"] == "fail", "an uncaught error on the page"
+    p.write_text(p.read_text().replace("- Main pages: /", "- Main pages: /login.html"))
+    run(tmp, "--task", "T1", "--smoke")
+    assert (smoke_result(tmp)["result"], smoke_result(tmp)["reason"]) == ("not-done", "login-needed")
+
+
+@with_site
+def case_browser_check_is_ready(tmp):
+    rc, out = run(tmp, "--check")
+    assert rc == 0 and "READY: yes" in out, out
 
 
 @with_site
