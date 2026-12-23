@@ -14,6 +14,9 @@
 | Cause | Confidence | Evidence |
 |---|---|---|
 
+## Missed scenario
+<side (user | system) · the row that would have caught it · why it was not thought of; or "was listed as <task> U<n>/S<n>, and its test did not catch it">
+
 ## Decision
 <owner: confirmed cause · rollback or fix forward · date>
 

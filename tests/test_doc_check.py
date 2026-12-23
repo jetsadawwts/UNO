@@ -3,6 +3,7 @@
 fails on its own bad fixture. The layout case needs Playwright and Chromium and is skipped otherwise.
 Run: python3 tests/test_doc_check.py
 """
+import os
 import re
 import subprocess
 import sys
@@ -176,6 +177,10 @@ def main():
             print(f"FAIL doc_check: {name}: {e.__class__.__name__}: {e}")
     note = f", {skipped} skipped (no browser)" if skipped else ""
     print(f"UNO doc_check tests: {len(CASES) - failed - skipped}/{len(CASES)} passed{note}")
+    if skipped and os.environ.get("UNO_REQUIRE_BROWSER") == "1":
+        print(f"FAIL doc_check: {skipped} checks need a browser and none was found: python3 -m pip install playwright, "
+              "then python3 -m playwright install chromium")
+        return 1
     return 1 if failed else 0
 
 

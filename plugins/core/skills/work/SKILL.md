@@ -12,12 +12,12 @@ UNO decides **what** may be done and **how safe** it must be. The Superpowers sk
 | Hands-on job | Member |
 |---|---|
 | branch, each step's code and commit, push, draft PR | Mu (`developer`): `setup`, step, `handover` |
-| tests; per-step review; final verification | Delta (`test-writer`): default, `review`, `verify` |
+| scenarios; tests; per-step review; proof that critical tests catch; final verification | Delta (`test-writer`): default, `review`, `verify`, `scenarios`, `mutation` |
 | UI design and build | Gamma (`ui-designer`): `design`, `build` |
 | user and developer docs | Theta (`doc-writer`) |
 | infrastructure / database | Iota (`devops-engineer`) / Kappa (`data-engineer`) |
 | ADR; final branch review | Lambda (`architect`): default, `review` |
-| security verdict | Epsilon (`security-reviewer`) |
+| security verdict; its own scenarios on a critical task | Epsilon (`security-reviewer`): default, `scenarios` |
 | PR text and review label | Zeta (`release-manager`): `pr` |
 | task rows and Done log | Alpha (`intake-triager`): `backlog` |
 
@@ -88,6 +88,7 @@ Never edit `ledger.json` by hand and never mark an item `done` that the member d
 - `.uno/zones` and `.uno/tasks.md` exist. Missing → the project is not onboarded; tell the user to run `/core:onboard`.
 - Read `version` in `<plugin>/.claude-plugin/plugin.json` and write it into the plan as `UNO release:`. Run UNO's scripts only from the installed plugin, never from another folder (such as the UNO source tree). If a script, mode or rule the task needs is missing from the installed plugin, stop and ask the owner to update `core@uno` and restart.
 - Read the project's registry entry (`tier`, `autonomy`), `CLAUDE.md`, the header of `.uno/project-profile.md` (`Tier`, `Review`) and the **last 5 entries** of the Done log in `.uno/tasks.md` plus any task in `depends_on`. Do not read `.uno/audit.log` or the whole history; it is for retro and benchmarks.
+- **Screens ready?** When the profile's `## Preview` has a URL other than `none`, run `python3 "<plugin>/scripts/doc_capture.py" --check` (one plain command; it opens nothing). `READY: no` ⇒ stop now with a joint decision that quotes its lines: the owner fixes them first (recommended), or the plan says `- On screen: by-hand — <reason>` and the owner tests the screens. Never plan smoke or steps on a machine that is not ready.
 - Tasks in `in-review`: check each with `gh pr view <n> --json state,mergeCommit` (read-only; skip if `gh` does not work). Merged → Alpha (`backlog`) with the PR number, the merge commit and the plan's `Approved-by:` line, so it sets the row to `done` and writes the Done log entry in its own format (Alpha's backlog mode; do not restate the format in the brief).
 - The task is in `.uno/tasks.md` with status `ready` or `in-progress`. A request that is not in the backlog: Alpha (`intake-triager`) adds it as a `proposed` row; stop until a human marks it `ready`.
 - The task's level is allowed: L1 → only a plan and a PR the human reviews; never merge. `sensitive` tier caps at L2 and never auto-merges; `internal` and `open` may reach L3.
@@ -120,9 +121,11 @@ No code edit before the owner approves a plan. The `guard_plan` hook enforces it
    - **Other side first** ⇒ stop before any code. Run `python3 "<plugin>/scripts/link_task.py" add --to <other> --from <own project>:T<n> --title "<what the other side must do>" [--breaking] --change "<change>" --hit <file:line>` (one plain command, run from this project's folder; add `--breaking` when the other side breaks without it). `<own project>` is this project's registry name: the basename of the folder `.uno` points to (`~/UNO/data/<name>`); the script refuses any other name. `--hit` values are relative to the worktree (= the other repo's root), e.g. `src/billing/client.ts:42`, never a path through `.uno/linked-worktrees/`. It prints the id (new or existing; for an existing one it adds the new --change/--hit texts to that row's Notes). Have Alpha (`backlog`) set this task's `depends_on` to `<other>:T<id>`. Then ask the owner as a joint decision: wait for the other side, or do the independent part now (state which part, and which steps would stay blocked). Nothing is coded until the owner chooses.
 
 1. Collect drafts: Beta (`codebase-explorer`) answers concrete questions with file:line (do not read whole folders yourself); Gamma (`design`) for anything that changes how screens look, with the capture command so Gamma captures BEFORE now and the owner sees it before approving (copy the BEFORE names into the plan's "UI design"); Lambda (`architect`) first, for an ADR, when the task is bigger than one task (new service, cross-part change, new language or framework, major dependency) — the owner approves the ADR, then each of its tasks gets its own plan.
-2. Write `.uno/plans/<task-id>.md` from `templates/plan.md` in this skill's base directory (if it is missing, use these sections: Goal and acceptance check, Cross-project impact (only when the project has links), UI design, Files to change, Deliverables, Dependencies, Steps, Verification, Rollback, Decisions during the work, Risks and out of scope). Facts from the repo now: base = Mu's base sha; tier and review from `.uno/project-profile.md`; baseline test and lint counts from Delta (`verify` on the base, read-only) when the plan needs them. Steps: one commit each, with who does each (Mu, Delta, Gamma, Iota, Kappa, Theta) and the commit message as `<type>(<task-id>): <step>`. In full mode this is the output of `superpowers:writing-plans`, saved there. Small mode may keep each section to one line, but no section is skipped. **A user document Theta writes is three rows in "Files to change":** `<doc>.md` (the source), `<doc>.html`, and `<User docs>/assets/<doc>/*.png` (in the repo: the HTML links to them).
+   **Scenarios, before any test:** decide `- Critical:` (rules in the template; unsure = yes. Only the owner may set `no` on a task that touches which person is shown, health, medicine or money data, access, or saved records). Then Delta (`mode: scenarios`) fills the plan's Scenarios from both sides and drafts the Screen steps, with Beta's answer in the brief. Critical ⇒ Epsilon (`mode: scenarios`) writes its own set in parallel, without seeing Delta's; you merge them, renumber, and end the `What happens` cell of each row that only one of them found with `(one source)`. Critical plans also have `## Invariants`: the rule, the guard in the code and its test.
+2. Write `.uno/plans/<task-id>.md` from `templates/plan.md` in this skill's base directory (if it is missing, use these sections: Critical line, Goal and acceptance check, Scenarios, Invariants, Screen steps, Cross-project impact (only when the project has links), UI design, Files to change, Deliverables, Dependencies, Steps, Verification, Rollback, Decisions during the work, Risks and out of scope). Facts from the repo now: base = Mu's base sha; tier and review from `.uno/project-profile.md`; baseline test and lint counts from Delta (`verify` on the base, read-only) when the plan needs them. Steps: one commit each, with who does each (Mu, Delta, Gamma, Iota, Kappa, Theta) and the commit message as `<type>(<task-id>): <step>`. In full mode this is the output of `superpowers:writing-plans`, saved there. Small mode may keep each section to one line, but no section is skipped. **A user document Theta writes is three rows in "Files to change":** `<doc>.md` (the source), `<doc>.html`, and `<User docs>/assets/<doc>/*.png` (in the repo: the HTML links to them).
 3. **C1**: run `route.py c1` and fill "Deliverables" from its `dispatch` list. A member it names that the steps do not use: add the step, or say in the plan why not (the owner sees it).
-4. Show the plan in chat and **stop**. Ask the owner to approve with `approve <task-id>` as a chat message. Never write the `Approved-by:` line and never run `approve_plan.py` yourself; hooks block both. Only the owner's own chat message approves.
+   C1 refuses (exit `3`) a plan whose Scenarios, Screen steps, Invariants or `- On screen:` line cannot be used, and lists every problem.
+4. Show the plan in chat and **stop**. Put the Scenarios first and in full. Name the rows marked `assumed` or `(one source)`, and ask in one message which ones really happen and what is missing from real use. What the owner adds is a row with Source `owner`; only the owner removes one. Changes go into the plan (and through C1) before approval. Ask the owner to approve with `approve <task-id>` as a chat message. Never write the `Approved-by:` line and never run `approve_plan.py` yourself; hooks block both. Only the owner's own chat message approves.
 5. After approval: `ledger.py init`. Then, for every Deliverables row the approved plan marks as not needed (with its reason), run `ledger.py set --task <task-id> --item L<n> --status dropped --reason out-of-scope --plan-change-approved`: the owner approved that in the plan. An optional item still open at C4 goes into the PR's ledger summary as `open (optional)`.
 6. Never edit files under `~/UNO/uno` from a project session; UNO changes are made in the UNO repo and released as a version.
 
@@ -187,27 +190,33 @@ Review limit in both flows: 3 failed rounds on the same step or branch → `esca
 
 ## 6. Verify — evidence, not opinion
 
+Critical task: first Delta (`mode: mutation`); save its report as `.uno/evidence/<task-id>/delta-mutation.md`. A MISSED line goes back to Delta; C4 blocks without this proof for the last commit, so run it after the final fix. C4 also blocks when the plan is not the approved one, and says `flaky` when a screen failed and then passed with no code change: the PR names it.
+
 1. Delta (`mode: verify`): the acceptance check plus, for every part of the profile's `## Stack` the branch touches, that part's build, test and lint, with the plan's baseline. Retry limit: 3 failed attempts at the same check → `escalated`.
 2. On screen — how far depends on the change (write the level into the plan's Verification):
 
 | Change | On screen |
 |---|---|
 | touches app code (`src/` or equivalent) but no behaviour: types, lint, renames | **smoke**: the app starts, each main page in the profile's `URL` list loads, no errors in the browser console |
-| logic: filters, calculations, conditions, data handling | smoke + every step of the acceptance check done on screen |
-| UI: screens, components, layout | smoke + the steps + BEFORE / AFTER screenshots |
-| export, print, PDF, download | smoke + the steps + open the produced file and look at it |
+| logic: filters, calculations, conditions, data handling | `steps`: smoke + a flow for every `screen` scenario |
+| UI: screens, components, layout | `steps` + BEFORE / AFTER screenshots |
+| export, print, PDF, download | `steps`; opening the produced file is a `hand` scenario |
 | docs only, tests only | none (unless the docs need screenshots) |
 
    Only when `.uno/project-profile.md` has a `## Preview` section with `- Data: fake`. Otherwise skip it, the ledger item for it is `conditionally-complete — no-preview`, and the PR is `review: careful` (condition 10) — unless the profile says `URL: none` (no screens) and Delta's verify passed the acceptance check: then there is nothing to look at, and condition 10 does not apply.
 
+   Plain words for `- On screen:` are `none — <reason>`, `smoke`, `steps` and `by-hand — <reason>` (no screens a browser can open, such as an iOS app; or clicking is not allowed). `steps` needs `- Interact: allowed` in the profile; only the owner adds it, after checking that the app talks to a test backend only.
+
+   **`hand` scenarios:** list them to the owner with what to do and what to look for. Write only what the owner reports in chat to `.uno/evidence/<task-id>/hand-checks.md`: first `COMMIT: <the commit the owner tried>`, then one line each: `U4: PASS — owner, <date>` or `U4: FAIL — <what they saw>`. Never fill it in yourself.
+
    Shot names, given in each brief: Gamma `--shot <screen>-before=<path>` (in `design`) and `--shot <screen>-after=<path>` (in `build`), Delta `--shot <screen>-verify=<path>`, Theta `--shot <doc>-<step>=<path> --assets <doc>`.
 
-   **Members capture; you only route.** Put the commands in the brief of Delta (`verify`), Gamma and Theta, with `<plugin>` as in "Routing and the ledger": `Capture: python3 "<plugin>/scripts/doc_capture.py" --task <task-id>` and, for Theta, `Check: python3 "<plugin>/scripts/doc_check.py"`. The script opens only the fake-data preview (localhost or `Allowed hosts`), never clicks or types, and saves `.uno/evidence/<task-id>/raw/<name>-<viewport>.png` plus `manifest.json`. If the app is not running, the member adds `--start`: the script runs the profile's `Run` command and stops it after the capture. Nobody starts a server from the shell (`guard_danger` blocks it). Their reason codes go into the ledger unchanged: `no-preview`, `no-browser` (Playwright missing: the owner installs it, see the manual), `login-needed` (stop and ask the owner: capture cannot sign in, and nobody types a password). Hand Gamma's BEFORE/AFTER names to Delta and Theta; they judge; you do not.
+   **Members capture; you only route.** Put the commands in the brief of Delta (`verify`), Gamma and Theta, with `<plugin>` as in "Routing and the ledger": `Capture: python3 "<plugin>/scripts/doc_capture.py" --task <task-id>`, for Delta with `- On screen: steps` also `Steps: python3 "<plugin>/scripts/screen_steps.py" --task <task-id>` (it clicks through the plan's approved steps, for Delta only), and, for Theta, `Check: python3 "<plugin>/scripts/doc_check.py"`. Both open only the fake-data preview (localhost or `Allowed hosts`). `doc_capture.py` never clicks or types; it saves `.uno/evidence/<task-id>/raw/<name>-<viewport>.png` plus `manifest.json`. If the app is not running, the member adds `--start`: the script runs the profile's `Run` command and stops it after the capture. Nobody starts a server from the shell (`guard_danger` blocks it). Their reason codes go into the ledger unchanged: `no-preview`, `no-browser` (Playwright missing: the owner installs it, see the manual), `login-needed` (stop and ask the owner: capture cannot sign in, and nobody types a password). Hand Gamma's BEFORE/AFTER names to Delta and Theta; they judge; you do not.
 3. Theta's documents and Gamma's BEFORE/AFTER are in the ledger like every other deliverable.
 
 ## 7. Close — C4
 
-Run `route.py c4 --base <base sha> --task <task-id>`. Exit `1`: brief the members its `blocked` list names, then C4 again. Exit `0` or `2`: section 8.
+Run `route.py c4 --base <base sha> --task <task-id>`. Exit `1`: brief the members its `blocked` list names, then C4 again (`screen` or `scenario:<id>` failed ⇒ Mu fixes, Delta verifies again; `invariant:<id>` ⇒ Delta, `mutation`). C4 reads `screen.json`, which only the scripts write, and it must be from the last commit. Exit `0` or `2`: section 8.
 
 ## 8. Hand over
 
@@ -215,6 +224,6 @@ Run `route.py c4 --base <base sha> --task <task-id>`. Exit `1`: brief the member
 2. Mu (`mode: handover`) pushes the branch and opens the **draft** PR with Zeta's files, or returns the compare link when `gh` does not work. Never `gh pr ready`, `gh pr merge` or approve; settings deny them. When Mu returns, run the evidence check: `.uno/evidence/<task-id>/mu-handover.md` must exist (save Mu's returned report under that name if it does not, with the `saved by Uno:` line).
 3. Alpha (`mode: backlog`): status `in-review`, branch, PR link (or compare link).
    When the plan's Cross-project impact has a **list** (or an **other side first** task not yet created), you also run (Alpha has no shell; this writes only the other project's task table through the script) `python3 "<plugin>/scripts/link_task.py" add --to <other> --from <own project>:T<n> --title "..." [--breaking] --change "..." --hit file:line` once per affected project (one plain command each, from this project's folder), so the other project finds a `proposed` task with the file:line hits; a task already created in the impact check is not made twice (the script returns the existing id). Put the ids in the final report.
-4. Your final report: PR link, label and which conditions apply, what the owner should read first, the ledger summary (items done, and any not done with the reason).
+4. Your final report starts with Delta's CODE and SCREEN lines, then the scenarios that are not PASS and what the owner has to try by hand; then: PR link, label and which conditions apply, what the owner should read first, the ledger summary (items done, and any not done with the reason).
 
 Never merge, never push to the default branch, never close someone else's PR.

@@ -122,6 +122,18 @@ EOF
 <tr><td>09:30</td><td>Test Patient B</td><td>2</td></tr>
 <tr><td>10:00</td><td>Test Patient C</td><td>1</td></tr>
 </table>
+<p><label>Find patient <input id="q"></label> <button id="find">Find</button> <button id="clear">Clear</button></p>
+<p id="found"></p>
+<script>
+const rows = [...document.querySelectorAll('tr')].slice(1), $ = id => document.getElementById(id);
+const show = word => {
+  const hit = rows.filter(r => r.cells[1].textContent.includes(word));
+  rows.forEach(r => { r.hidden = !hit.includes(r) });
+  $('found').textContent = word ? hit.length + ' found' : '';
+};
+$('find').onclick = () => show($('q').value);
+$('clear').onclick = () => { $('q').value = ''; show('') };
+</script>
 </main>
 </body>
 </html>
@@ -194,6 +206,7 @@ if [ "$WEB" = yes ]; then
 - Allowed hosts: none
 - User docs: docs/user-guide/
 - Data: fake
+- Interact: allowed   <!-- a static page on this machine: nothing to write to -->
 - Confirmed by: JWT, sandbox (make_sandbox.sh invents every record)
 - Login: none
 EOF

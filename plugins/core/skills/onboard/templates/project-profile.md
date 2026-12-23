@@ -93,11 +93,12 @@
      localhost and "Allowed hosts", and only when Data is "fake". Members capture with doc_capture.py. -->
 - Run: <e.g. `npm run dev:uat` — local app against the UAT API; members start it only with doc_capture.py --start; `none` = no preview>
 - URL: <e.g. http://localhost:5173/log>
-- Main pages: <paths the smoke check opens (doc_capture.py --smoke), e.g. /log/opd, /log/ipd>
+- Main pages: <paths the smoke check opens (doc_capture.py --smoke), e.g. /log/opd, /chat?hn=TEST001 — real paths with fake test values, no <…> left>
 - Allowed hosts: <UAT host(s) the local app or tests may open, comma separated; never production>
 - Health: <optional: URL or host:port uno-report --serve checks every minute; default: the Allowed hosts>
 - User docs: <folder for user-facing guides Theta writes, e.g. docs/user-guide/ (the project's own folder if it has one)>
 - Data: none   <!-- none | fake. "fake" only after the owner confirms every record is test data -->
+- Interact: none   <!-- none | allowed. Clicking can write data: only the owner sets "allowed", after checking that the app, its proxy and its config talk to a test backend only -->
 - Confirmed by: <owner, date>
 - Login: capture never signs in: a page with a password field stops with login-needed; never type or store passwords
 

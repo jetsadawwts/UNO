@@ -38,8 +38,8 @@ H1 = [  # (label, changed file, roles beyond EVERY_PLAN)
     ("terraform", "infra/main.tf", {"iota-infra"}),
     ("README", "README.md", {"theta-docs"}),
 ]
-PLAN_NO_UI = "# Plan T1: x\n\n## UI design\nnone\n\n## Steps\n1. change\n"
-PLAN_UI = "# Plan T1: x\n\n## UI design\n- Intent: match; a board screen\n\n## Steps\n1. change\n"
+PLAN_NO_UI = "# Plan T1: x\n\n- Critical: no\n\n## Scenarios\nnone: fixture\n\n## Verification\n- On screen: none — fixture\n\n## UI design\nnone\n\n## Steps\n1. change\n"
+PLAN_UI = "# Plan T1: x\n\n- Critical: no\n\n## Scenarios\nnone: fixture\n\n## Verification\n- On screen: none — fixture\n\n## UI design\n- Intent: match; a board screen\n\n## Steps\n1. change\n"
 
 
 def repo_with_base(tmp):
@@ -136,7 +136,9 @@ def case_h10_no_new_authority():
     # approve_on_prompt and approve_plan write it; guard_plan and acceptance_report only read it
     readers = {"guard_plan.py": CORE / "hooks" / "guard_plan.py",
                "acceptance_report.py": ROOT / "scripts" / "acceptance_report.py"}
-    assert writers == {"approve_on_prompt.py", "approve_plan.py"} | set(readers), writers
+    # screen_plan (v0.5.59) skips the line when it reads a plan's last section, and never touches a plan file
+    assert writers == {"approve_on_prompt.py", "approve_plan.py", "screen_plan.py"} | set(readers), writers
+    assert not re.search(r"plans|\.md\b.*\"w\"", (CORE / "scripts" / "screen_plan.py").read_text(encoding="utf-8").split('"""', 2)[2])
     for name, path in readers.items():
         src = path.read_text()
         assert not re.search(r'open\([^\n]*,\s*"w"', src) and "write_text" not in src, f"{name} must not write files"

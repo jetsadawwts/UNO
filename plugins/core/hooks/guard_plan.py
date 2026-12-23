@@ -7,6 +7,8 @@ Active only in onboarded projects (`.uno/zones` exists). For Edit/Write/MultiEdi
   - any other edit needs the current branch to carry a task id (e.g. fix/T7-slug) and
     `.uno/plans/<task-id>.md` to end with an `Approved-by:` line whose sha256 matches the plan text.
     Changing the plan after approval voids the approval.
+  - `- Interact: allowed` in the project profile is the owner's to set, and only the capture scripts
+    write `screen.json` (v0.5.59); nobody else may, by an edit or from the shell
 Exit 2 blocks and tells Claude what to do. Never blocks on its own errors.
 """
 import hashlib
@@ -66,6 +68,37 @@ def new_text(tool_input):
     return "\n".join(p for p in parts if isinstance(p, str))
 
 
+ALLOWS = re.compile(r"^\s*-\s*Interact:\W*allowed", re.M | re.I)
+OWNER_ALLOWS = ("UNO: only the owner allows clicking and typing in the app. Tell the owner which line to change in "
+                ".uno/project-profile.md (`- Interact: allowed`) and why; they edit the file themselves.")
+SCRIPTS_WRITE = "UNO: screen.json is written by doc_capture.py and screen_steps.py only. Run the script again."
+
+
+def allows(text):
+    return bool(ALLOWS.search(re.sub(r"<!--.*?(-->|\Z)", "", text, flags=re.S)))
+
+
+def owner_only(target, tool_input):
+    """Why this edit inside .uno/ is not for Claude to make, or None."""
+    name = os.path.basename(os.path.realpath(target)).lower()
+    if name == "screen.json":
+        return SCRIPTS_WRITE
+    if name != "project-profile.md":
+        return None
+    try:
+        with open(target, encoding="utf-8") as fh:
+            old = fh.read()
+    except OSError:
+        old = ""
+    new = tool_input.get("content")
+    if not isinstance(new, str):
+        new = old
+        for e in tool_input.get("edits") or [tool_input]:
+            a, b = e.get("old_string") or "", e.get("new_string") or ""
+            new = new.replace(a, b) if a and e.get("replace_all") else new.replace(a, b, 1) if a else new + b
+    return OWNER_ALLOWS if allows(new) and not allows(old) else None
+
+
 def check(root, tool_input):
     target = tool_input.get("file_path") or tool_input.get("notebook_path") or ""
     if not target:
@@ -77,7 +110,7 @@ def check(root, tool_input):
         if inside(target, os.path.join(uno, "plans")) and APPROVAL in new_text(tool_input):
             return ("UNO: only the owner approves a plan. Show the plan and ask the owner to send "
                     "`approve <task-id>` as a chat message.")
-        return None
+        return owner_only(target, tool_input)
     if not inside(target, root):
         return None
     br = branch(root)
@@ -250,6 +283,17 @@ def read_only_lookup(cmd):
         not any(p.startswith("--output") for p in parts)
 
 
+MAY_WRITE = re.compile(r"\b(python3?|node|deno|perl|ruby|php|awk|dd|install|ln)\b|<<")
+
+
+def bash_owner_only(cmd):
+    if not (MAY_WRITE.search(cmd) or WRITE_CMDS.search(cmd) or REDIRECT.search(cmd)):
+        return None
+    if "allowed" in cmd.lower() and re.search(r"interact|project-profile", cmd, re.I):
+        return OWNER_ALLOWS
+    return SCRIPTS_WRITE if "screen.json" in cmd.lower() else None
+
+
 def bash_write_check(root, cmd):
     if not writes_files(cmd):
         return None
@@ -285,7 +329,7 @@ def main():
         return 0
     if tool == "Bash":
         cmd = (event.get("tool_input") or {}).get("command", "")
-        why = install_check(root, cmd) or bash_write_check(root, cmd)
+        why = bash_owner_only(cmd) or install_check(root, cmd) or bash_write_check(root, cmd)
         if why:
             print(why, file=sys.stderr)
             return 2

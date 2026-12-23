@@ -26,6 +26,9 @@ UNO_MUST_NOT = [
 ]
 
 
+CORE = Path(__file__).resolve().parent.parent / "plugins" / "core"
+
+
 def text(p):
     return Path(p).read_text(encoding="utf-8")
 
@@ -76,6 +79,44 @@ def case_work_members_capture_screens():
         assert code in t, code
     assert not re.search(r"(?i)you (open|take|capture)[^.]*(browser|screenshot|preview)", t), "Uno must not capture"
     assert not re.search(r"\b(built-in browser|Claude in Chrome)\b", t), "Uno must not be told to use a browser"
+
+
+def case_work_scenarios_before_tests():
+    t = (CORE / "skills" / "work" / "SKILL.md").read_text(encoding="utf-8")
+    for must in ("`mode: scenarios`", "`assumed`", "which ones really happen", "only the owner removes", "hand-checks.md"):
+        assert must in t, must
+
+
+def case_work_checks_the_machine_first():
+    t = (CORE / "skills" / "work" / "SKILL.md").read_text(encoding="utf-8")
+    pre = t.split("## 0. Preconditions", 1)[1].split("## 1.", 1)[0]
+    assert "doc_capture.py\" --check" in pre and "READY: no" in pre and "by-hand" in pre
+
+
+def case_work_critical_tasks():
+    t = (CORE / "skills" / "work" / "SKILL.md").read_text(encoding="utf-8")
+    for must in ("Critical", "Invariants", "without seeing", "`mode: mutation`", "delta-mutation.md", "Only the owner may"):
+        assert must in t, must
+
+
+def case_plan_template_is_read_by_the_parser():
+    sys.path.insert(0, str(CORE / "scripts"))
+    import screen_plan as sp
+    t = (CORE / "skills" / "work" / "templates" / "plan.md").read_text(encoding="utf-8")
+    order = [t.index(h) for h in ("- Critical:", "## Scenarios", "### User side", "### System side", "## Invariants", "## Screen steps", "## Verification")]
+    assert order == sorted(order), order
+    for fn in (sp.critical, sp.parse_scenarios, sp.screen_level):
+        try:
+            fn(t)
+        except sp.PlanError:
+            continue
+        raise AssertionError(f"{fn.__name__} accepts the empty template: C1 would let it through")
+
+
+def case_profile_template_clicking_is_off():
+    t = (CORE / "skills" / "onboard" / "templates" / "project-profile.md").read_text(encoding="utf-8")
+    line, = [l for l in t.splitlines() if l.startswith("- Interact:")]
+    assert line.startswith("- Interact: none") and "only the owner" in line and "backend" in line
 
 
 def case_work_plan_change_from_routing():

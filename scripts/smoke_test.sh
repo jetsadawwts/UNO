@@ -4,7 +4,7 @@
 #   local-ai = also test Local AI: UNO_LOCAL_AI_URL must be set; runs the launcher (as the uno shell function does),
 #   checks LiteLLM is up, one Ollama model answers through it, and a real session through LiteLLM loads UNO's hooks.
 #   Like a `uno` start, it rewrites the shared agent files (under any open `uno` session too).
-# Checks: hook logic, routing, acceptance, capture, doc_check, agent and skill instruction tests pass; the installed core@uno plugin
+# Checks: hook logic, routing, acceptance, capture, screen steps, doc_check, agent and skill instruction tests pass; the installed core@uno plugin
 #   has the repo's version (since v0.5.40 the one source for Terminal and the Claude app); a real Claude Code
 #   session with that plugin loads UNO's hooks.
 # Sends "uno-smoke <nonce>" per backend; the UNO hook blocks it before any model call and logs the nonce.
@@ -28,7 +28,9 @@ python3 "$UNO/tests/test_agents.py" >/tmp/uno-smoke-agents.txt 2>&1 && pass "age
 python3 "$UNO/tests/test_skills.py" >/tmp/uno-smoke-skills.txt 2>&1 && pass "skill instruction tests ($(tail -1 /tmp/uno-smoke-skills.txt))" || fail "skill instruction tests — see /tmp/uno-smoke-skills.txt"
 python3 "$UNO/tests/test_route.py" >/tmp/uno-smoke-route.txt 2>&1 && pass "routing tests ($(tail -1 /tmp/uno-smoke-route.txt))" || fail "routing tests — see /tmp/uno-smoke-route.txt (needs PyYAML: python3 -m pip install --user pyyaml)"
 python3 "$UNO/tests/test_acceptance.py" >/tmp/uno-smoke-acceptance.txt 2>&1 && pass "acceptance tests ($(tail -1 /tmp/uno-smoke-acceptance.txt))" || fail "acceptance tests — see /tmp/uno-smoke-acceptance.txt"
+export UNO_REQUIRE_BROWSER=1  # a missing browser is a failure here, never a silent skip (v0.5.59)
 python3 "$UNO/tests/test_capture.py" >/tmp/uno-smoke-capture.txt 2>&1 && pass "capture tests ($(tail -1 /tmp/uno-smoke-capture.txt))" || fail "capture tests — see /tmp/uno-smoke-capture.txt"
+python3 "$UNO/tests/test_screen_steps.py" >/tmp/uno-smoke-screens.txt 2>&1 && pass "screen step tests ($(tail -1 /tmp/uno-smoke-screens.txt))" || fail "screen step tests — see /tmp/uno-smoke-screens.txt"
 python3 "$UNO/tests/test_doc_check.py" >/tmp/uno-smoke-doccheck.txt 2>&1 && pass "doc_check tests ($(tail -1 /tmp/uno-smoke-doccheck.txt))" || fail "doc_check tests — see /tmp/uno-smoke-doccheck.txt"
 want=$(version_of "$UNO/plugins/core"); have=$( [ -n "$INSTALLED" ] && version_of "${INSTALLED%/}" )
 [ -n "$have" ] && [ "$have" = "$want" ] && pass "installed core@uno $have matches the repo" \
