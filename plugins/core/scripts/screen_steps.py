@@ -22,32 +22,23 @@ Exit codes: 0 every flow passed · 1 a flow failed, or refused (reason on the la
 """
 import argparse
 import hashlib
-import importlib.util
+import json
 import os
 import re
 import sys
 import time
 from datetime import datetime, timezone
-from urllib.parse import urljoin, urlparse
+from urllib.parse import unquote_plus, urljoin, urlparse
 
 import doc_capture as dc
 import screen_plan as sp
 
 QUIET_S = 1.0
-SETTLE_S = 5.0
+FIELD_VALUES = "els => els.filter(e => e.type !== 'password').map(e => e.tagName === 'SELECT' ? [...e.selectedOptions].map(o => o.text).join(' ') : e.value || '')"
 
 
 class StepFailed(Exception):
     """A step that did not hold; the text never quotes the page, the plan's typed text or a request."""
-
-
-def approval_problem(plan):
-    """None when the owner approved this exact plan (the same rule as the guard_plan hook)."""
-    path = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "hooks", "guard_plan.py")
-    spec = importlib.util.spec_from_file_location("guard_plan", path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod.approval_status(plan)
 
 
 class Session:
@@ -61,12 +52,13 @@ class Session:
                                        service_workers="block")
         self.ctx.route("**/*", self.on_route)
         self.ctx.route_web_socket(re.compile(".*"), self.on_socket)
+        # on the context, so requests of a new tab count too
+        self.ctx.on("dialog", lambda d: d.dismiss())
+        self.ctx.on("request", self.on_request)
+        self.ctx.on("requestfinished", self.on_done)
+        self.ctx.on("requestfailed", self.on_done)
+        self.ctx.on("response", self.on_response)
         self.page = self.ctx.new_page()
-        self.page.on("dialog", lambda d: d.dismiss())
-        self.page.on("request", self.on_request)
-        self.page.on("requestfinished", self.on_done)
-        self.page.on("requestfailed", self.on_done)
-        self.page.on("response", self.on_response)
 
     def on_route(self, r):
         if dc.host_ok(r.request.url, self.allowed) or r.request.url.startswith(("data:", "blob:", "about:")):
@@ -85,13 +77,15 @@ class Session:
         self.last = time.time()
         if not dc.host_ok(req.url, self.allowed):
             return
-        self.pending.add(req)
+        if req.resource_type != "eventsource":  # a stream that stays open is not an answer to wait for
+            self.pending.add(req)
         p = urlparse(req.url)
         try:
             body = (req.post_data_buffer or b"").decode("utf-8", "replace")
         except Exception:
             body = ""
-        self.sent.append((p.path + ("?" + p.query if p.query else ""), body + "\n" + p.query))
+        url = p.path + ("?" + p.query if p.query else "")
+        self.sent.append((readable(url), readable(body) + "\n" + readable(p.query)))
 
     def on_done(self, req):
         self.last = time.time()
@@ -102,9 +96,12 @@ class Session:
             self.bad += 1
 
     def settle(self):
-        """Until nothing was sent or answered for a second, at most SETTLE_S."""
-        end = time.time() + SETTLE_S
-        while time.time() < end and (self.pending or time.time() - self.last < QUIET_S):
+        """Until every request has its answer and nothing was sent for a second. "It is not there" can only
+        be said then, so a request that never ends is a failure."""
+        end = time.time() + self.timeout
+        while self.pending or time.time() - self.last < QUIET_S:
+            if time.time() >= end:
+                raise StepFailed("the page was still waiting for an answer, so this could not be checked")
             self.page.wait_for_timeout(100)
 
     def until(self, check, why):
@@ -117,22 +114,29 @@ class Session:
                 raise StepFailed(why)
             self.page.wait_for_timeout(100)
 
-    def visible(self, loc):
-        return [i for i in range(min(loc.count(), 50)) if loc.nth(i).is_visible()]
+    def frames(self):
+        return [f for p in self.ctx.pages for f in p.frames]
 
     def target(self, kind, name):
         p = self.page
         loc = {"button": lambda: p.get_by_role("button", name=name, exact=True), "link": lambda: p.get_by_role("link", name=name, exact=True),
                "label": lambda: p.get_by_label(name, exact=True), "placeholder": lambda: p.get_by_placeholder(name, exact=True),
                "text": lambda: p.get_by_text(name, exact=True), "testid": lambda: p.get_by_test_id(name)}[kind]()
-        self.until(lambda: self.visible(loc), f"no visible {kind} with that name")
-        found = self.visible(loc)
-        if len(found) > 1:
-            raise StepFailed(f"{len(found)} elements match")
-        return loc.nth(found[0])
+        loc = loc.filter(visible=True)
+        self.until(loc.count, f"no visible {kind} with that name")
+        if loc.count() > 1:
+            raise StepFailed(f"{loc.count()} elements match")
+        if (loc.get_attribute("type", timeout=int(self.timeout * 1000)) or "").lower() == "password":
+            raise dc.Refused("login-needed", "a step names a password field; the owner signs in by hand")
+        return loc
 
     def shows(self, text):
-        return bool(self.visible(self.page.get_by_text(text)))
+        """On any open page, in any frame."""
+        return any(f.get_by_text(text).filter(visible=True).count() for f in self.frames())
+
+    def in_a_field(self, text):
+        return any(text.lower() in v.lower() for f in self.frames()
+                   for v in f.locator("input, textarea, select").filter(visible=True).evaluate_all(FIELD_VALUES))
 
     def do(self, step):
         a, ms = step.args, int(self.timeout * 1000)
@@ -158,6 +162,8 @@ class Session:
             self.settle()
             if self.shows(a[0]):
                 raise StepFailed("the text is on the page")
+            if self.in_a_field(a[0]):
+                raise StepFailed("the text is in a field on the page")
         elif step.verb == "url-has":
             self.until(lambda: a[0] in self.address(), "the address does not have it")
         elif step.verb == "url-without":
@@ -183,11 +189,12 @@ class Session:
         return p.path + ("?" + p.query if p.query else "") + ("#" + p.fragment if p.fragment else "")
 
     def guard(self):
-        """After every step: still on an allowed host, and no login page."""
-        if self.page.url != "about:blank" and not dc.host_ok(self.page.url, self.allowed):
-            raise dc.Refused("no-preview", "the page moved to a host that is not allowed")
-        if self.page.locator("input[type=password]").count():
-            raise dc.Refused("login-needed", "a password field is shown; the owner signs in by hand")
+        """Before and after every step: still on allowed hosts, and no login page."""
+        for f in self.frames():
+            if not f.url.startswith(("about:", "blob:", "data:", "chrome-error:")) and f.url and not dc.host_ok(f.url, self.allowed):
+                raise dc.Refused("no-preview", "the page moved to a host that is not allowed")
+            if f.locator("input[type=password]").count():
+                raise dc.Refused("login-needed", "a password field is shown; the owner signs in by hand")
 
     def shot(self, raw, name, viewport, source):
         file = f"{name}-{viewport}.png"
@@ -199,6 +206,16 @@ class Session:
                 "time": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "preview": source}
 
 
+def readable(text):
+    """The text as sent, plus its decoded forms, so Thai in a URL, a form or \\u-escaped JSON is found."""
+    out = [text, unquote_plus(text)]
+    try:
+        out.append(json.dumps(json.loads(text), ensure_ascii=False))
+    except ValueError:
+        pass
+    return "\n".join(dict.fromkeys(out))
+
+
 def run_flow(browser, flow, base, allowed, viewport, timeout, raw, source):
     """(result dict, images, blocked count). A Refused passes through: it stops the whole run."""
     s, images = Session(browser, base, allowed, viewport, timeout), []
@@ -206,6 +223,7 @@ def run_flow(browser, flow, base, allowed, viewport, timeout, raw, source):
     try:
         for n, step in enumerate(flow.steps, 1):
             try:
+                s.guard()
                 if step.verb == "shot":
                     images.append(s.shot(raw, f"steps-{flow.name}-{step.args[0]}", viewport, source))
                 else:
@@ -241,8 +259,12 @@ def save_images(ev, images):
         f.write("\n")
 
 
+def not_run(flow):
+    return {"name": flow.name, "scenarios": flow.scenarios, "result": "not-run", "failed_step": None, "why": None}
+
+
 def run_all(root, task, flows, only, viewport, timeout, start):
-    """Runs the flows and writes the results; returns the flow results and the number of blocked requests."""
+    """Runs the flows and writes the results; returns the flow results, the number of blocked requests and what stopped the run."""
     try:
         from playwright.sync_api import sync_playwright
     except Exception:
@@ -251,7 +273,7 @@ def run_all(root, task, flows, only, viewport, timeout, start):
     ev = os.path.join(root, ".uno", "evidence", task)
     raw = os.path.join(ev, "raw")
     os.makedirs(raw, exist_ok=True)
-    results, images, blocked = [], [], 0
+    results, images, blocked, stopped = [], [], 0, None
     source, proc = dc.ensure_preview(root, base, start)
     try:
         try:
@@ -260,15 +282,18 @@ def run_all(root, task, flows, only, viewport, timeout, start):
             raise dc.Refused("no-browser", "Playwright could not start")
         try:
             try:
-                browser = pw.chromium.launch()
+                browser = dc.launch(pw, allowed)
             except Exception:
                 raise dc.Refused("no-browser", dc.INSTALL_HINT)
             try:
                 for flow in flows:
-                    if only and flow.name != only:
-                        results.append({"name": flow.name, "scenarios": flow.scenarios, "result": "not-run", "failed_step": None, "why": None})
+                    if stopped or only and flow.name != only:
+                        results.append(not_run(flow))
                         continue
-                    out, shots, n = run_flow(browser, flow, base, allowed, viewport, timeout, raw, source)
+                    try:
+                        out, shots, n = run_flow(browser, flow, base, allowed, viewport, timeout, raw, source)
+                    except dc.Refused as e:  # stops the run; what earlier flows showed is kept
+                        stopped, out, shots, n = e, {**not_run(flow), "why": str(e)}, [], 0
                     results.append(out)
                     images += shots
                     blocked += n
@@ -280,7 +305,7 @@ def run_all(root, task, flows, only, viewport, timeout, start):
         dc.stop_preview(proc)
         if images:
             save_images(ev, images)
-    return results, blocked
+    return results, blocked, stopped
 
 
 def main(argv=None):
@@ -319,31 +344,34 @@ def main(argv=None):
         print(f"SCREEN: bad input — {e}")
         return 3
     try:
-        problem = approval_problem(plan)
+        problem = sp.approval_problem(plan)
         if problem:
             raise dc.Refused("plan-not-approved", f"the plan is {problem}: only the owner's `approve {args.task}` lets its steps run")
         dc.settings(root)  # Data: fake and the hosts, before anything is started
         if dc.preview(root).get("interact", "").split()[:1] != ["allowed"]:
             raise dc.Refused("interact-not-allowed", "the owner has not allowed clicking here. After checking that the app talks to a test "
                                                      "backend only, the owner adds `- Interact: allowed` to ## Preview in .uno/project-profile.md")
-        results, blocked = run_all(root, args.task, flows, args.flow, viewports[0], args.timeout, args.start)
+        results, blocked, stopped = run_all(root, args.task, flows, args.flow, viewports[0], args.timeout, args.start)
     except (dc.Refused, dc.BadInput) as e:
         code = getattr(e, "code", "no-preview")
-        sp.write_result(root, args.task, "steps", {"result": "not-done", "reason": code, "flows": []})
+        sp.write_result(root, args.task, "steps", {"result": "not-done", "reason": code, "steps": sp.steps_hash(flows),
+                                                   "flows": [not_run(f) for f in flows]})
         print(f"SCREEN: not done — {e}")
         print(f"REASON: {code}")
         return 4 if code == "no-browser" else 1
-    failed = [r for r in results if r["result"] == "fail"]
-    partial = any(r["result"] == "not-run" for r in results)
-    sp.write_result(root, args.task, "steps", {"result": "fail" if failed else "not-done" if partial else "pass",
-                                               "reason": "other" if partial and not failed else None, "flows": results})
+    done = sp.write_result(root, args.task, "steps", {"result": "not-done", "reason": stopped.code if stopped else "other",
+                                                      "steps": sp.steps_hash(flows), "flows": results})
     for r in results:
-        tail = f" — step {r['failed_step']}: {r['why']}" if r["why"] else ""
+        tail = f" — step {r['failed_step']}: {r['why']}" if r["failed_step"] else f" — {r['why']}" if r["why"] else ""
         print(f"- {r['name']} ({', '.join(r['scenarios'])}): {r['result'].upper()}{tail}")
     if blocked:
         print(f"blocked requests to other hosts: {blocked}")
-    print(f"SCREEN: {'fail' if failed else 'pass' if not partial else 'only ' + args.flow + ' was run'} — .uno/evidence/{args.task}/screen.json")
-    return 1 if failed else 0
+    if done["failed_before"] and done["result"] == "pass":
+        print("note: these steps failed before on this same commit; the PR will say so")
+    print(f"SCREEN: {done['result'].replace('-', ' ')} — .uno/evidence/{args.task}/screen.json")
+    if stopped:
+        print(f"REASON: {stopped.code}")
+    return 1 if stopped or any(r["result"] == "fail" for r in results) else 0
 
 
 if __name__ == "__main__":

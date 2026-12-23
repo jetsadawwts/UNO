@@ -190,7 +190,7 @@ Review limit in both flows: 3 failed rounds on the same step or branch → `esca
 
 ## 6. Verify — evidence, not opinion
 
-Critical task: first Delta (`mode: mutation`); save its report as `.uno/evidence/<task-id>/delta-mutation.md`. A MISSED line goes back to Delta; C4 blocks without this proof.
+Critical task: first Delta (`mode: mutation`); save its report as `.uno/evidence/<task-id>/delta-mutation.md`. A MISSED line goes back to Delta; C4 blocks without this proof for the last commit, so run it after the final fix. C4 also blocks when the plan is not the approved one, and says `flaky` when a screen failed and then passed with no code change: the PR names it.
 
 1. Delta (`mode: verify`): the acceptance check plus, for every part of the profile's `## Stack` the branch touches, that part's build, test and lint, with the plan's baseline. Retry limit: 3 failed attempts at the same check → `escalated`.
 2. On screen — how far depends on the change (write the level into the plan's Verification):
@@ -205,9 +205,9 @@ Critical task: first Delta (`mode: mutation`); save its report as `.uno/evidence
 
    Only when `.uno/project-profile.md` has a `## Preview` section with `- Data: fake`. Otherwise skip it, the ledger item for it is `conditionally-complete — no-preview`, and the PR is `review: careful` (condition 10) — unless the profile says `URL: none` (no screens) and Delta's verify passed the acceptance check: then there is nothing to look at, and condition 10 does not apply.
 
-   Plain words for `- On screen:` are `none`, `smoke`, `steps` and `by-hand — <reason>` (no screens a browser can open, such as an iOS app; or clicking is not allowed). `steps` needs `- Interact: allowed` in the profile; only the owner adds it, after checking that the app talks to a test backend only.
+   Plain words for `- On screen:` are `none — <reason>`, `smoke`, `steps` and `by-hand — <reason>` (no screens a browser can open, such as an iOS app; or clicking is not allowed). `steps` needs `- Interact: allowed` in the profile; only the owner adds it, after checking that the app talks to a test backend only.
 
-   **`hand` scenarios:** list them to the owner with what to do and what to look for. Write only what the owner reports in chat to `.uno/evidence/<task-id>/hand-checks.md`, one line each: `U4: PASS — owner, <date>` or `U4: FAIL — <what they saw>`. Never fill it in yourself.
+   **`hand` scenarios:** list them to the owner with what to do and what to look for. Write only what the owner reports in chat to `.uno/evidence/<task-id>/hand-checks.md`: first `COMMIT: <the commit the owner tried>`, then one line each: `U4: PASS — owner, <date>` or `U4: FAIL — <what they saw>`. Never fill it in yourself.
 
    Shot names, given in each brief: Gamma `--shot <screen>-before=<path>` (in `design`) and `--shot <screen>-after=<path>` (in `build`), Delta `--shot <screen>-verify=<path>`, Theta `--shot <doc>-<step>=<path> --assets <doc>`.
 

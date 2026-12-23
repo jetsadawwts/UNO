@@ -72,7 +72,7 @@ commit message `<type>(<task-id>): <step>`, e.g. `test(T1): pin --version output
 
 ## Verification
 <commands Delta (verify) runs: lint, tsc, tests, build, plus the acceptance check; baseline counts on the base>
-- On screen: <none | smoke | steps | by-hand — reason>   <!-- one of the four; steps includes the smoke check -->
+- On screen: <none — reason | smoke | steps | by-hand — reason>   <!-- one of the four; steps includes the smoke check -->
 
 ## Rollback
 - Before merge: delete the branch, or `git revert <step commit>`.

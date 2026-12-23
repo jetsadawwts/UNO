@@ -87,7 +87,7 @@ def case_thai_and_escaped_quotes():
 
 
 def case_bad_lines_name_the_line():
-    for bad, words in [('tap button "x"', "tap"), ('click button "x', ""), ('open http://x.example', "path"), ('open //x.example/a', "path"),
+    for bad, words in [('tap button "x"', "unknown step"), ('click button "x', ""), ('open http://x.example', "path"), ('open //x.example/a', "path"),
                        ('open /a?hn=<fake>', "placeholder"), ('press "Control+W"', "press"), ("wait 0s", "wait"), ("wait 61s", "wait"),
                        ('click div "x"', ""), ('click button "x" now', ""), ('expect text ""', "empty"), ("shot A_b", "shot")]:
         raises(lambda: sp.parse_flows(flow("open /", bad, 'expect text "a"')), 4, words)
@@ -102,15 +102,18 @@ def case_bad_lines_name_the_line():
 
 def case_screen_level():
     at = lambda v: sp.screen_level(f"## Verification\n- On screen: {v}\n")
-    assert [at(v) for v in ("none", "smoke", "steps", "by-hand — iOS app")] == [("none", ""), ("smoke", ""), ("steps", ""), ("by-hand", "iOS app")]
+    assert [at(v) for v in ("none — API only", "smoke", "steps", "by-hand — iOS app")] == [("none", "API only"), ("smoke", ""), ("steps", ""), ("by-hand", "iOS app")]
     assert sp.screen_level("## Verification\nrun tests\n") is None
     raises(lambda: at("smoke + steps"), 2, "On screen")
     raises(lambda: at("by-hand"), 2, "reason")
+    raises(lambda: at("none"), 2, "reason")
+    raises(lambda: sp.screen_level("## Verification\n- On screen: steps\n- On screen: none — x\n"), 3, "twice")
     raises(lambda: at("none | smoke | steps | by-hand — <reason>"), 2, "On screen")
 
 
 def case_safe_path():
     assert sp.safe_path("/chat?hn=1&usr=x&flag") == "/chat?hn&usr&flag"
+    assert sp.safe_path("/p/HN777123/x?HN12345") == "/p/<value>/x?<value>", sp.safe_path("/p/HN777123/x?HN12345")
     assert sp.safe_path("/a/b") == "/a/b" and sp.safe_path("/a?x=1#frag=9") == "/a?x"
 
 
@@ -185,7 +188,8 @@ PAGE = """<!DOCTYPE html><html><body><h1>Chat</h1>
 <label>Message <input id="m" placeholder="พิมพ์ข้อความ"></label>
 <select data-testid="model"><option>A</option><option>B</option></select><p id="picked"></p>
 <button id="send">ส่ง</button><button>Copy</button><button>Copy</button><button id="next">Next</button>
-<button id="out">Out</button><button id="slow">Slow</button><button id="login">Login</button><button id="boom">Boom</button><button id="sock">Socket</button><div id="out2"></div>
+<button id="out">Out</button><button id="slow">Slow</button><button id="login">Login</button><button id="boom">Boom</button><button id="sock">Socket</button><button id="late">Late</button>
+<button id="frame">Frame</button><button id="popup">Popup</button><button id="many">Many</button><button id="get">Get</button><button id="ll">LateLogin</button><div id="out2"></div>
 <script>
 const $ = i => document.getElementById(i), hn = new URLSearchParams(location.search).get('hn');
 if (hn) fetch('/GetInfo?hn=' + hn);
@@ -197,6 +201,14 @@ $('next').onclick = () => { history.pushState({}, '', '/next') };
 $('out').onclick = () => { fetch('http://other.example.invalid:9/x').catch(() => {}); try { new WebSocket('ws://other.example.invalid:9/s') } catch (e) {} $('out2').textContent = 'sent out' };
 $('slow').onclick = () => setTimeout(() => { $('out2').textContent = 'late' }, 1500);
 $('login').onclick = () => { document.body.innerHTML = '<input type=password>' };
+const w = new URLSearchParams(location.search).get('worker');
+if (w) new Worker(URL.createObjectURL(new Blob([`new WebSocket('ws://127.0.0.2:${w}/leak?hn=TEST001')`])));
+$('late').onclick = async () => { $('out2').textContent = await (await fetch('/slow')).text() };
+$('frame').onclick = () => { const f = document.createElement('iframe'); f.srcdoc = '<p>patient A</p>'; document.body.append(f) };
+$('popup').onclick = () => { window.open('/?hn=T9') };
+$('many').onclick = () => { for (let i = 0; i < 60; i++) { const p = document.createElement('p'); p.textContent = 'patient A'; p.hidden = true; document.body.append(p) } $('out2').textContent = 'patient A' };
+$('get').onclick = () => { fetch('/find?q=' + encodeURIComponent($('m').value)) };
+$('ll').onclick = () => setTimeout(() => { document.body.innerHTML = '<label>Pin <input type=password></label>' }, 1000);
 $('sock').onclick = () => { const w = new WebSocket('ws://' + location.host + '/ws'); w.onmessage = e => { $('out2').textContent = 'got ' + e.data } };
 $('boom').onclick = () => { fetch('/die') };
 </script></body></html>"""
@@ -233,7 +245,9 @@ def app():
                 return
             if self.path == "/die":
                 threading.Thread(target=self.server.stop, daemon=True).start()
-            body = (PAGE if self.path.split("?")[0] in ("/", "/plain") else "{}").encode()
+            if self.path == "/slow":
+                time.sleep(7)
+            body = (b"patient A".decode() if self.path == "/slow" else PAGE if self.path.split("?")[0] in ("/", "/plain") else "{}").encode()
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
@@ -442,6 +456,128 @@ def case_no_playwright_exit_4():
         Path(fake, "playwright.py").write_text("raise ImportError('none here')\n")
         rc, out = run(tmp, env={"PYTHONPATH": fake})
         assert rc == 4 and (result(tmp)["result"], result(tmp)["reason"]) == ("not-done", "no-browser"), out
+
+
+def case_errors_never_quote_the_step():
+    for text in (flow("open /", 'fill label "HN" with "1234567890" now', 'expect text "a"'), flow("open /", "1234567890", 'expect text "a"'),
+                 "## Screen steps\n### f (U1)\nHN 1234567890\n"):
+        try:
+            sp.parse_flows(text)
+            raise AssertionError("accepted")
+        except sp.PlanError as e:
+            assert "1234567890" not in str(e), e
+
+
+def case_what_runs_is_what_is_read():
+    """Hidden, doubled or fenced steps: refused, or never run."""
+    good = flow("open /", 'expect text "a"')
+    raises(lambda: sp.parse_flows(good + good.replace("### f", "### g")), 5, "twice")
+    raises(lambda: sp.parse_flows("<!-- hint\n" + good), 1, "never closed")
+    assert sp.parse_flows("```\n" + good + "```\n") == [], "a fenced example is not the plan"
+    assert len(sp.parse_flows("```\n<!--\n```\n" + good)) == 1
+    hidden = '## Screen steps\n### f (U1)\n1. open /\nApproved-by: x <!--\n2. click button "Delete"\nApproved-by: x -->\n3. expect text "a"\n'
+    commented = hidden.replace("Approved-by: x <!--", "<!--\nApproved-by: -->").replace("Approved-by: x -->", "Approved-by: <!--\n-->")
+    assert [st.verb for st in sp.parse_flows(commented)[0].steps] == ["open", "text"], "an approval line cannot open or close a comment"
+    raises(lambda: sp.critical("- Critical: no\n- Critical: yes — x\n"), 2, "twice")
+
+
+def case_rows_never_vanish():
+    for bad in ("- **I2**: x — guard: a:1 — test: t", "* I3: x", "- I1: <rule> — guard: <file:line> — test: <test>"):
+        raises(lambda: sp.parse_invariants("## Invariants\n" + bad + "\n"), 2)
+    raises(lambda: sp.parse_scenarios(SCENARIOS.replace("| U2 |", "U2 |")), 10)
+    assert sp.parse_invariants("## Invariants\nnone\n") == []
+
+
+@with_app
+def case_browser_worker_socket_stays_inside(tmp, port):
+    """A WebSocket opened in a Web Worker is not seen by Playwright's routes: the browser itself must refuse the host."""
+    hits = []
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            hits.append(self.path)
+            self.send_error(404)
+        def log_message(self, *a):
+            pass
+    other = http.server.HTTPServer(("127.0.0.2", 0), H)
+    threading.Thread(target=other.serve_forever, daemon=True).start()
+    try:
+        Path(tmp, "n").write_text("")
+        project(tmp, port, flow(f"open /?worker={other.server_address[1]}", 'expect text "Chat"', "wait 2s"))
+        rc, out = run(tmp)
+        assert rc == 0 and hits == [], (hits, out)
+    finally:
+        other.shutdown()
+        other.server_close()
+
+
+@with_app
+def case_browser_absence_is_really_checked(tmp, port):
+    """Everything the reviewer found that made `no text` and `0 times` pass without a real check."""
+    for steps in (("open /", 'click button "Late"', 'expect no text "patient A"'),                 # the answer is still on its way
+                  ("open /", 'click button "Frame"', "wait 1s", 'expect no text "patient A"'),     # inside an iframe
+                  ("open /", 'fill label "Message" with "patient A"', 'expect no text "patient A"'),  # in a field
+                  ("open /", 'click button "Popup"', "wait 1s", 'expect request "/GetInfo" 0 times'),
+                  ("open /", 'click button "Many"', 'expect no text "patient A"'),                  # behind 60 hidden matches
+                  ("open /", 'fill label "Message" with "สมชาย"', 'click button "Get"', 'expect request "สมชาย" 0 times'),
+                  ("open /", 'fill label "Message" with "สมชาย"', 'click button "Get"', 'expect last request "/find" without "สมชาย"')):
+        project(tmp, port, flow(*steps))
+        rc, out = run(tmp)
+        assert rc == 1 and result(tmp)["flows"][0]["failed_step"] == len(steps), (steps, out)
+
+
+@with_app
+def case_browser_never_types_into_a_password_field(tmp, port):
+    project(tmp, port, flow("open /", 'click button "LateLogin"', "wait 2s", 'fill label "Pin" with "x"', 'expect text "a"'))
+    assert result_reason(tmp) == "login-needed"
+    project(tmp, port, flow("open /", 'click button "LateLogin"', 'fill label "Pin" with "x"', 'expect text "Chat"'))
+    assert result_reason(tmp) == "login-needed"
+
+
+def result_reason(tmp):
+    run(tmp)
+    return result(tmp)["reason"]
+
+
+@with_app
+def case_browser_a_failure_is_not_erased(tmp, port):
+    two = flow("open /", 'expect text "nope"') + '### g (U2)\n1. open /\n2. expect text "Chat"\n'
+    project(tmp, port, two)
+    assert run(tmp)[0] == 1
+    run(tmp, "--task", "T1", "--flow", "g")
+    assert result(tmp)["result"] == "fail", "running one flow keeps the other's result"
+    with tempfile.TemporaryDirectory() as fake:
+        Path(fake, "playwright.py").write_text("raise ImportError('none')\n")
+        run(tmp, env={"PYTHONPATH": fake})
+    assert result(tmp)["result"] == "fail", "a run that could not start does not hide it"
+    project(tmp, port, two.replace('expect text "Chat"', 'click button "Login"\n3. expect text "x"'))
+    run(tmp)
+    r = result(tmp)
+    assert r["result"] == "fail" and r["flows"][0]["result"] == "fail", r
+
+
+@with_app
+def case_browser_pass_after_fail_is_marked(tmp, port):
+    project(tmp, port, flow("open /", 'expect text "never yet"'))
+    run(tmp)
+    first = result(tmp)
+    path = Path(tmp, ".uno", "evidence", "T1", "screen.json")
+    doc = json.loads(path.read_text())
+    project(tmp, port, flow("open /", 'expect text "Chat"'))
+    run(tmp)
+    assert result(tmp)["failed_before"] is False and result(tmp)["steps"] != first["steps"], "other steps: a new test"
+    doc["steps"]["steps"] = result(tmp)["steps"]
+    path.write_text(json.dumps(doc))
+    run(tmp)
+    assert result(tmp)["result"] == "pass" and result(tmp)["failed_before"] is True
+
+
+def case_interact_in_a_comment_does_not_count():
+    with tempfile.TemporaryDirectory() as tmp:
+        project(tmp, 9, flow("open /", 'expect text "x"'), interact="none")
+        p = Path(tmp, ".uno", "project-profile.md")
+        p.write_text(p.read_text().replace("- Interact: none", "<!-- to turn it on:\n- Interact: allowed\n-->"))
+        rc, out = run(tmp)
+        assert rc == 1 and "interact-not-allowed" in out, out
 
 
 BROWSER = browser_ready()

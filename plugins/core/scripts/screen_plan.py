@@ -4,6 +4,8 @@
 Used by screen_steps.py (runs the steps), route.py (C1 checks the plan, C4 the results) and
 doc_capture.py (result file). The format is in skills/work/templates/plan.md. Standard library only.
 """
+import hashlib
+import importlib.util
 import json
 import os
 import re
@@ -52,21 +54,58 @@ class PlanError(Exception):
         self.line = line
 
 
-def section(text, title):
-    """[(line number, line)] of `## <title>`, or None when the plan has no such section. Text inside
-    HTML comments is blanked, so a template's hints are never read as content."""
-    text = re.sub(r"<!--.*?-->", lambda m: re.sub(r"[^\n]", "", m.group(0)), text, flags=re.S)
-    out = None
+def visible_lines(text):
+    """[(line number, line)] as the owner reads them: comments and code fences are blanked, and so are
+    approval lines, before anything else, because the plan's hash does not cover them."""
+    out, fence, comment = [], "", 0
     for n, line in enumerate(text.splitlines(), 1):
+        if line.startswith("Approved-by:"):
+            line = ""
+        mark = re.match(r"\s*(`{3,}|~{3,})", line)
+        if not comment and mark and (not fence or mark.group(1).startswith(fence)):
+            fence = "" if fence else mark.group(1)
+            line = ""
+        elif fence:
+            line = ""
+        else:
+            kept, rest = "", line
+            while rest:
+                cut = rest.find("-->" if comment else "<!--")
+                if cut < 0:
+                    kept += "" if comment else rest
+                    break
+                kept += "" if comment else rest[:cut]
+                rest = rest[cut + (3 if comment else 4):]
+                comment = 0 if comment else n
+            line = kept
+        out.append((n, line))
+    if comment:
+        raise PlanError(comment, "a comment `<!--` is never closed")
+    return out
+
+
+def section(text, title):
+    """[(line number, line)] of `## <title>`, or None when the plan has no such section."""
+    out, inside = None, False
+    for n, line in visible_lines(text):
         head = re.match(r"##\s+(.+?)\s*$", line)
         if head:
-            if out is not None:
-                return out
-            if head.group(1).lower().startswith(title.lower()):
+            inside = head.group(1).lower().startswith(title.lower())
+            if inside and out is not None:
+                raise PlanError(n, f"`## {title}` is in the plan twice")
+            if inside:
                 out = []
-        elif out is not None and not line.startswith("Approved-by:"):  # the owner's approval ends the plan
+        elif inside:
             out.append((n, line))
     return out
+
+
+def one_line(lines, name):
+    """(line number, value) of the only `- <name>: …` line, or None."""
+    found = [(n, m.group(1)) for n, line in lines for m in (re.match(rf"\s*-\s*{name}:\s*(.*?)\s*$", line, re.I),) if m]
+    if len(found) > 1:
+        raise PlanError(found[1][0], f"`- {name}:` is in the plan twice")
+    return found[0] if found else None
 
 
 def unquote(s):
@@ -74,9 +113,12 @@ def unquote(s):
 
 
 def safe_path(path):
-    """A path that can be stored: query names stay, their values and any #fragment do not."""
+    """A path that can be stored: query names stay; their values, any #fragment, and parts of the path
+    that look like an id (four digits or more) do not."""
     base, _, query = path.split("#", 1)[0].partition("?")
+    base = "/".join("<value>" if re.search(r"\d{4}", p) else p for p in base.split("/"))
     names = [p.split("=", 1)[0] for p in query.split("&") if p]
+    names = [n if re.fullmatch(r"[A-Za-z_.-]{1,40}\d{0,2}", n) else "<value>" for n in names]
     return base + ("?" + "&".join(names) if names else "")
 
 
@@ -110,7 +152,9 @@ def parse_step(n, text):
         if verb != "fill" and "" in args or verb == "fill" and not args[1]:
             raise PlanError(n, "empty text in quotes")
         return Step(n, verb, args)
-    raise PlanError(n, f"not a screen step: {text[:60]}")
+    word = text.split(" ", 1)[0]
+    known = word in {"open", "expect"} | {v for v, _ in STEPS}
+    raise PlanError(n, f"this `{word}` step is not written as in the template" if known else "unknown step")
 
 
 def parse_flows(text):
@@ -153,45 +197,60 @@ def parse_flows(text):
         if step:
             steps.append(parse_step(n, step.group(1)))
         elif line and not re.match(r"(?i)none\b", line):
-            raise PlanError(n, f"not a numbered step: {line[:60]}")
+            raise PlanError(n, "not a numbered step")
     close()
     return flows
 
 
 def screen_level(text):
     """(level, reason) from `- On screen:` in `## Verification`; None when the plan has no such line."""
-    for n, line in section(text, "Verification") or []:
-        m = re.match(r"\s*-\s*On screen:\s*(.*?)\s*$", line, re.I)
-        if m:
-            level, _, reason = (p.strip() for p in m.group(1).partition("—"))
-            if level not in LEVELS:
-                raise PlanError(n, "`- On screen:` is one of none, smoke, steps, by-hand — <reason>")
-            if level == "by-hand" and (not reason or reason.startswith("<")):
-                raise PlanError(n, "by-hand needs a reason: `- On screen: by-hand — <reason>`")
-            return level, reason
-    return None
+    found = one_line(section(text, "Verification") or [], "On screen")
+    if not found:
+        return None
+    level, _, reason = (p.strip() for p in found[1].partition("—"))
+    if level not in LEVELS:
+        raise PlanError(found[0], "`- On screen:` is one of none — <reason>, smoke, steps, by-hand — <reason>")
+    if level in ("none", "by-hand") and (not reason or reason.startswith("<")):
+        raise PlanError(found[0], f"{level} needs a reason: `- On screen: {level} — <reason>`")
+    return level, reason
 
 
 def critical(text):
     """(yes?, reason) from the plan's `- Critical:` line; None when there is none."""
-    for n, line in enumerate(text.splitlines(), 1):
-        m = re.match(r"-\s*Critical:\s*(.*?)\s*$", re.sub(r"<!--.*?(-->|$)", "", line), re.I)
-        if m:
-            value, _, reason = (p.strip() for p in m.group(1).partition("—"))
-            if value.lower() not in ("yes", "no"):
-                raise PlanError(n, "`- Critical:` is `yes — <reason>` or `no`")
-            if value.lower() == "yes" and (not reason or reason.startswith("<")):
-                raise PlanError(n, "Critical: yes needs a reason")
-            return value.lower() == "yes", reason
-    return None
+    found = one_line(visible_lines(text), "Critical")
+    if not found:
+        return None
+    value, _, reason = (p.strip() for p in found[1].partition("—"))
+    if value.lower() not in ("yes", "no"):
+        raise PlanError(found[0], "`- Critical:` is `yes — <reason>` or `no`")
+    if value.lower() == "yes" and (not reason or reason.startswith("<")):
+        raise PlanError(found[0], "Critical: yes needs a reason")
+    return value.lower() == "yes", reason
+
+
+def steps_hash(flows):
+    """Names one exact set of steps, so a result cannot count for other steps."""
+    plain = [[f.name, f.scenarios, [[s.verb, *s.args] for s in f.steps]] for f in flows]
+    return hashlib.sha256(json.dumps(plain, ensure_ascii=False).encode("utf-8")).hexdigest()[:16]
+
+
+def approval_problem(plan):
+    """None when the owner approved this exact plan (the guard_plan hook's own rule)."""
+    path = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "hooks", "guard_plan.py")
+    spec = importlib.util.spec_from_file_location("guard_plan", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod.approval_status(plan)
 
 
 def parse_invariants(text):
     out = []
     for n, line in section(text, "Invariants") or []:
-        m = re.match(r"\s*-\s*(I\d{1,2}):\s*(.+)$", line)
-        if not m:
+        if not line.strip() or re.match(r"(?i)\s*none\b", line):
             continue
+        m = re.match(r"\s*-\s*(I\d{1,2}):\s*(.+)$", line)
+        if not m or re.search(r"<(rule|file:line|test)", line):
+            raise PlanError(n, "an invariant is `- I1: <rule> — guard: <file:line> — test: <test file or name>`, filled in")
         g = re.search(r"—\s*guard:\s*(\S+?:\d+|\S+)\s*—\s*test:\s*(\S.*?)\s*$", m.group(2))
         if not g:
             raise PlanError(n, f"{m.group(1)} needs `— guard: <file:line> — test: <test file or name>`")
@@ -221,14 +280,16 @@ def parse_scenarios(text):
                 return None
             said[side] = True
             continue
-        if not line.startswith("|") or re.match(r"\|\s*(#|:?-+:?)\s*\|", line):
+        if not line or re.match(r"\|\s*(#|:?-+:?)\s*\|", line):
             continue
+        if not line.startswith("|"):
+            raise PlanError(n, "only `### User side`, `### System side`, table rows and `none: <reason>` belong in ## Scenarios")
         cells = [c.strip().replace("\\|", "|") for c in re.split(r"(?<!\\)\|", line)[1:-1]]
         if side is None or len(cells) != 6:
             raise PlanError(n, "a scenario row has 6 cells, under `### User side` or `### System side`")
         rid, who, event, expected, fifth, by = cells
         if not re.match(("U" if side == "user" else "S") + r"\d{1,3}\Z", rid):
-            raise PlanError(n, f"ids are U1, U2 … on the user side and S1, S2 … on the system side, not {rid[:20]!r}")
+            raise PlanError(n, f"ids are U1, U2 … on the user side and S1, S2 … on the system side")
         if any(r.id == rid for r in rows):
             raise PlanError(n, f"{rid} is used twice")
         if any(not c or c.startswith("<") for c in (who, event, expected, fifth, by)):
@@ -281,7 +342,10 @@ def head_commit(root):
 
 
 def write_result(root, task, part, data):
-    """Merge one part (`smoke` or `steps`) into .uno/evidence/<task>/screen.json."""
+    """Merge one part (`smoke` or `steps`) into .uno/evidence/<task>/screen.json; returns what was written.
+
+    On the same commit and the same steps, what is known stays known: a flow that was not run keeps its
+    result, a failure is not replaced by "not done", and a pass after a failure says `failed_before`."""
     folder = os.path.join(root, ".uno", "evidence", task)
     os.makedirs(folder, exist_ok=True)
     path = os.path.join(folder, "screen.json")
@@ -294,9 +358,24 @@ def write_result(root, task, part, data):
         doc = {}
     doc["version"] = 1
     commit, changes = head_commit(root)
-    doc[part] = {"commit": commit, "uncommitted_changes": changes, "time": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), **data}
+    old, new = doc.get(part), dict(data)
+    same = isinstance(old, dict) and commit and old.get("commit") == commit and old.get("steps") == new.get("steps")
+    old = old if same else {}
+    if part == "steps":
+        was = {f["name"]: f for f in old.get("flows") or [] if isinstance(f, dict) and isinstance(f.get("name"), str)}
+        new["flows"] = [was.get(f["name"], f) if f["result"] == "not-run" else f for f in new["flows"]]
+        results = [f["result"] for f in new["flows"]]
+        if "fail" in results:
+            new.update(result="fail", reason=None)
+        elif results and set(results) == {"pass"} and new["reason"] in (None, "other"):
+            new.update(result="pass", reason=None)
+    if old.get("result") == "fail" and new["result"] == "not-done":
+        new = {k: v for k, v in old.items() if k not in ("commit", "uncommitted_changes", "time")}
+    new["failed_before"] = bool(old.get("failed_before") or old.get("result") == "fail")
+    doc[part] = {"commit": commit, "uncommitted_changes": changes, "time": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), **new}
     fd, tmp = tempfile.mkstemp(dir=folder, prefix=".screen-", suffix=".json")
     with os.fdopen(fd, "w", encoding="utf-8") as f:
         json.dump(doc, f, indent=2, ensure_ascii=False)
         f.write("\n")
     os.replace(tmp, path)
+    return doc[part]

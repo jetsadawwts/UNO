@@ -174,6 +174,7 @@ def case_verify_says_code_and_screen_apart():
     t = text("test-writer")
     block = t.split("## Verify mode", 1)[1].split("```", 2)[1]
     lines = block.strip().splitlines()
+    assert lines.pop(0).startswith("COMMIT: "), "C4 counts a report only for the last commit"
     assert lines[0].startswith("CODE: PASS | FAIL"), lines[0]
     assert lines[1].startswith("SCREEN: PASS | FAIL | NOT DONE — <reason> | NOT NEEDED"), lines[1]
     assert lines[2].startswith("VERIFY: PASS | FAIL | CODE ONLY"), lines[2]

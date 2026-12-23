@@ -63,6 +63,15 @@ INSTALL_HINT = ("Playwright or its Chromium is missing. The owner runs: python3 
                 "(with --break-system-packages if pip says externally-managed), then python3 -m playwright install chromium")
 
 
+def launch(pw, allowed):
+    """Headless Chromium that cannot look up any host but localhost and the allowed ones. The page's own
+    requests are also checked one by one; this covers what those checks cannot see, such as a WebSocket
+    in a Web Worker or a redirect."""
+    hosts = {h.rsplit(":", 1)[0] if re.search(r":\d+$", h) else h for h in allowed} | {"localhost", "127.0.0.1", "0.0.0.0"}
+    rules = ", ".join(["MAP * ~NOTFOUND"] + [f"EXCLUDE {h}" for h in sorted(hosts) if re.fullmatch(r"[a-z0-9.-]+", h)])
+    return pw.chromium.launch(args=[f"--host-resolver-rules={rules}", "--force-webrtc-ip-handling-policy=disable_non_proxied_udp"])
+
+
 class Refused(Exception):
     def __init__(self, code, why):
         super().__init__(why)
@@ -83,6 +92,7 @@ def preview(root):
         text = open(os.path.join(root, ".uno", "project-profile.md"), encoding="utf-8").read()
     except OSError:
         raise BadInput("no .uno/project-profile.md here (run from the repo root of an onboarded project)")
+    text = re.sub(r"<!--.*?(-->|\Z)", "", text, flags=re.S)  # a commented-out line sets nothing
     m = re.search(r"^## Preview\s*$(.*?)(?=^## |\Z)", text, re.M | re.S)
     out = {}
     for line in (m.group(1) if m else "").splitlines():
@@ -271,7 +281,7 @@ def capture(root, task, shots, viewports, assets=None, start=False):
             raise Refused("no-browser", "Playwright could not start")
         try:
             try:
-                browser = pw.chromium.launch()
+                browser = launch(pw, allowed)
             except Exception:
                 raise Refused("no-browser", INSTALL_HINT)
             try:

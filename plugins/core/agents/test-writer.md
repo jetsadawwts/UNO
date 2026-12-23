@@ -70,7 +70,7 @@ Uno says `mode: mutation` on a critical task, after the last step is committed. 
 - For each invariant: remove or reverse its guard in the copy, run its test, put the guard back. The test must fail. `I1: CAUGHT — <test>` when it does, `I1: MISSED — <why>` when it stays green.
 - Then run the function that holds the rule against at least 1,000 generated values with a fixed seed (the project's own property-test library, or a plain loop) and report the seed and the count. No new dependency.
 
-Return `RUN`, one `I<n>:` line per invariant, `GENERATED: <count>, seed <n>, <n> failures`, HANDOFF and DELIVERABLES. Uno saves it as `delta-mutation.md`; a MISSED line blocks the PR, and the test is yours to fix.
+Return `COMMIT: <git rev-parse --short=12 HEAD>` first (a report about another commit does not count at C4), `RUN`, one `I<n>:` line per invariant, `GENERATED: <count>, seed <n>, <n> failures`, HANDOFF and DELIVERABLES. Uno saves it as `delta-mutation.md`; a MISSED line blocks the PR, and the test is yours to fix.
 
 ## Review mode
 Uno says `mode: review` and gives the step (or Superpowers' task brief), Mu's report and the diff of that step (a file path, or BASE..HEAD). With Superpowers installed, the brief follows its task-reviewer template; the rules here still win.
@@ -104,10 +104,11 @@ Uno says `mode: verify` and gives the branch, its base, the plan's acceptance ch
 - Not running: add `--start` to the capture command. It runs the profile's `## Preview` → `Run` command, captures, and stops it again; never start the app yourself. Exit `1` → its `REASON` (`no-preview`, `login-needed`); exit `4` → `no-browser`. The screens item is then `conditionally-complete` (or `incomplete — login-needed`) with that reason.
 - Do not judge the quality of tests you wrote yourself.
 - **Say code and screen apart.** SCREEN comes from the scripts' output, never from reading the code: PASS only when `screen.json` says pass, `NOT DONE — <reason>` when they could not run or the plan says by-hand, NOT NEEDED only when the plan says `none`. `VERIFY: PASS` only when CODE is PASS and SCREEN is PASS or NOT NEEDED; with SCREEN NOT DONE it is `CODE ONLY`.
-- One line per scenario of the plan. A `hand` row is NOT DONE until the owner reports it; you never mark it PASS.
+- One line per scenario of the plan, with one word and then ` — `: C4 reads `COMMIT`, `CODE` and these lines, and anything else (a copied `PASS | FAIL`, `PASSED`) counts as not done. A `hand` row is NOT DONE until the owner reports it; you never mark it PASS.
 
 Return exactly
 ```
+COMMIT: <git rev-parse --short=12 HEAD>
 CODE: PASS | FAIL — <n passed / n failed>
 SCREEN: PASS | FAIL | NOT DONE — <reason> | NOT NEEDED
 VERIFY: PASS | FAIL | CODE ONLY — one line

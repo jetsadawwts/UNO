@@ -765,6 +765,34 @@ def run_all(tmp):
           lead(f'python3 "{os.path.join(ROOT, "plugins", "core", "scripts", "doc_check.py")}" a.html'), 2)
     check("lead read-only: UNO_LEAD_BASH=allow", lead("npm test", env={"UNO_LEAD_BASH": "allow"}), 0)
 
+    # --- v0.5.59: only the owner allows clicking; only the scripts write screen.json ---
+    prof = os.path.join(repo, ".uno", "project-profile.md")
+    had = open(prof, encoding="utf-8").read() if os.path.exists(prof) else None
+    open(prof, "w", encoding="utf-8").write("## Preview\n- Data: fake\n- Interact: none\n")
+    def ed(old, new, **extra):
+        return hook("guard_plan.py", {"tool_name": "Edit", "tool_input": {"file_path": prof, "old_string": old, "new_string": new}, **extra}, repo)[0]
+    member = {"agent_id": "m1", "agent_type": "core:developer"}
+    check("interact: Uno may not allow clicking", ed("- Interact: none", "- Interact: allowed"), 2)
+    check("interact: a member may not either", ed("- Interact: none", "- Interact: allowed", **member), 2)
+    check("interact: not by a partial edit", ed("none", "allowed"), 2)
+    check("interact: other profile edits are fine", ed("## Preview", "## Preview "), 0)
+    check("interact: not by Write", hook("guard_plan.py", {"tool_name": "Write", "tool_input": {"file_path": prof, "content": "## Preview\n- Interact: `allowed`\n"}}, repo)[0], 2)
+    check("interact: not by MultiEdit", hook("guard_plan.py", {"tool_name": "MultiEdit", "tool_input": {"file_path": prof, "edits": [
+        {"old_string": "none", "new_string": "allo"}, {"old_string": "allo", "new_string": "allowed"}]}}, repo)[0], 2)
+    check("interact: not from the shell", hook("guard_plan.py", bash("sed -i 's/Interact: none/Interact: allowed/' .uno/project-profile.md"), repo)[0], 2)
+    check("interact: reading is fine", hook("guard_plan.py", bash("grep Interact .uno/project-profile.md"), repo)[0], 0)
+    open(prof, "w", encoding="utf-8").write("## Preview\n- Data: fake\n- Interact: allowed\n")
+    check("interact: editing a profile where the owner allowed it", ed("## Preview", "## Preview "), 0)
+    check("interact: turning it off is fine", ed("allowed", "none"), 0)
+    sj = os.path.join(repo, ".uno", "evidence", "T7", "screen.json")
+    check("screen.json: not by Write", hook("guard_plan.py", {"tool_name": "Write", "tool_input": {"file_path": sj, "content": "{}"}}, repo)[0], 2)
+    check("screen.json: not from the shell", hook("guard_plan.py", bash("echo '{}' > .uno/evidence/T7/screen.json"), repo)[0], 2)
+    check("screen.json: reading is fine", hook("guard_plan.py", bash("cat .uno/evidence/T7/screen.json"), repo)[0], 0)
+    if had is None:
+        os.remove(prof)
+    else:
+        open(prof, "w", encoding="utf-8").write(had)
+
     # --- v0.5.31 no browser for Uno (guard_browser) ---
     check("browser: Uno blocked in onboarded project",
           hook("guard_browser.py", {"tool_name": "mcp__Claude_Browser__navigate", "tool_input": {"url": "http://localhost:5173"}}, repo)[0], 2)

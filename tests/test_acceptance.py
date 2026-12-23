@@ -38,8 +38,8 @@ H1 = [  # (label, changed file, roles beyond EVERY_PLAN)
     ("terraform", "infra/main.tf", {"iota-infra"}),
     ("README", "README.md", {"theta-docs"}),
 ]
-PLAN_NO_UI = "# Plan T1: x\n\n- Critical: no\n\n## Scenarios\nnone: fixture\n\n## Verification\n- On screen: none\n\n## UI design\nnone\n\n## Steps\n1. change\n"
-PLAN_UI = "# Plan T1: x\n\n- Critical: no\n\n## Scenarios\nnone: fixture\n\n## Verification\n- On screen: none\n\n## UI design\n- Intent: match; a board screen\n\n## Steps\n1. change\n"
+PLAN_NO_UI = "# Plan T1: x\n\n- Critical: no\n\n## Scenarios\nnone: fixture\n\n## Verification\n- On screen: none — fixture\n\n## UI design\nnone\n\n## Steps\n1. change\n"
+PLAN_UI = "# Plan T1: x\n\n- Critical: no\n\n## Scenarios\nnone: fixture\n\n## Verification\n- On screen: none — fixture\n\n## UI design\n- Intent: match; a board screen\n\n## Steps\n1. change\n"
 
 
 def repo_with_base(tmp):

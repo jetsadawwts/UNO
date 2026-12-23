@@ -231,7 +231,7 @@ def check_plan(path):
     if got.get("critical") and got["critical"][0] and "invariants" in got and not got["invariants"]:
         problems.append("Critical: yes needs `## Invariants`: what must never break, each with its guard and test")
     if "level" in got and got["level"] is None:
-        problems.append("`## Verification` needs `- On screen: none | smoke | steps | by-hand — <reason>`")
+        problems.append("`## Verification` needs `- On screen: none — <reason> | smoke | steps | by-hand — <reason>`")
     level = (got.get("level") or ("",))[0]
     if "flows" in got:
         if level == "steps" and not got["flows"]:
@@ -340,21 +340,27 @@ def c3(a, rules):
     return out
 
 
-REPORTED = re.compile(r"^[\s*`-]*([USI]\d{1,3})[`*]*:\s*[`*]*(PASS|FAIL|NOT DONE|CAUGHT|MISSED)\b", re.M)
+REPORTED = re.compile(r"^[ \t*`-]*([USI]\d{1,3}|CODE|COMMIT)[`*]*:[ \t]*(.*)$", re.M)
+WORD = re.compile(r"[`*]*(PASS|FAIL|NOT DONE|CAUGHT|MISSED)[`*]*\s*(?:$|[—–(-])")
 
 
-def reported(folder, name):
-    """{id: word} from the `U1: PASS` lines of a member's report; the last line for an id counts."""
-    return dict(REPORTED.findall(plan_text(folder / name) or ""))
+def reported(folder, name, head):
+    """{id: word} from the `U1: PASS` lines of a member's report; the last line for an id counts.
+    A line that is not one plain word is "?", and a report about another commit says nothing."""
+    said = dict(REPORTED.findall(plan_text(folder / name) or ""))
+    commit = re.match(r"[`*]*([0-9a-f]{7,40})\b", said.pop("COMMIT", ""))
+    if not commit or not head.startswith(commit.group(1)):
+        return {}
+    return {k: m.group(1) if (m := WORD.match(v)) else "?" for k, v in said.items()}
 
 
 def screen_close(repo, task, text, head):
     """What the plan asked to see on screen, against screen.json, which only the scripts write."""
     try:
         level = sp.screen_level(text) if text else None
-        flows = {f.name for f in sp.parse_flows(text)} if text else set()
+        flows = sp.parse_flows(text) if text else []
     except sp.PlanError:
-        level, flows = None, set()
+        level, flows = None, []
     if level is None:
         return {"level": None, "result": "undeclared", "why": "the plan does not say what is tested on screen"}
     level, reason = level
@@ -364,44 +370,71 @@ def screen_close(repo, task, text, head):
         doc = json.loads((repo / ".uno" / "evidence" / task / "screen.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         doc = {}
-    fails, gaps = [], []
+    fails, gaps, flaky = [], [], []
     for part in ("smoke",) if level == "smoke" else ("smoke", "steps"):
         got = doc.get(part) if isinstance(doc, dict) else None
         if not isinstance(got, dict):
             gaps.append(f"{part}: never run")
-        elif got.get("commit") != head:
+            continue
+        ran = got.get("flows") if isinstance(got.get("flows"), list) else []
+        ran = [(f.get("name"), f.get("result")) for f in ran if isinstance(f, dict)]
+        if got.get("commit") != head:
             gaps.append(f"{part}: tested on another commit")
-        elif got.get("result") == "fail":
+        elif part == "steps" and got.get("steps") != sp.steps_hash(flows):
+            gaps.append("steps: the plan's steps changed after the test")
+        elif got.get("result") == "fail" or part == "steps" and any(r == "fail" for _, r in ran):
             fails.append(f"{part}: failed")
         elif got.get("result") != "pass":
             gaps.append(f"{part}: {got.get('reason') or 'not done'}")
-        elif part == "steps" and {f.get("name") for f in got.get("flows") or [] if isinstance(f, dict)} != flows:
+        elif part == "steps" and any((f.name, "pass") not in ran for f in flows):
             gaps.append("steps: not every flow of the plan was run")
-    return {"level": level, "result": "fail" if fails else "not-done" if gaps else "pass", "why": "; ".join(fails or gaps)}
+        elif got.get("failed_before"):
+            flaky.append(f"{part}: failed, then passed with no code change")
+    result = "fail" if fails else "not-done" if gaps else "flaky" if flaky else "pass"
+    return {"level": level, "result": result, "why": "; ".join(fails or gaps or flaky)}
 
 
-def scenario_close(folder, text, screen):
-    """[(rule, result, why)] for every scenario, and for every invariant of a critical task."""
+def plan_close(path, text):
+    """C4 reads the plan, so it must be the one the owner approved and one the checks can read."""
+    if text is None:
+        return []
+    problem = sp.approval_problem(str(path))
+    if problem:
+        return [("plan", "fail", f"the plan is {problem}")]
+    if re.search(r"^##\s+Scenarios", text, re.M | re.I):  # a plan from before v0.5.59 has none: `undeclared` says so
+        for read in (sp.critical, sp.parse_scenarios, sp.parse_flows, sp.screen_level, sp.parse_invariants):
+            try:
+                read(text)
+            except sp.PlanError as e:
+                return [("plan", "fail", f"the plan cannot be read: {e}")]
+    return []
+
+
+def scenario_close(folder, text, screen, head):
+    """[(rule, result, why)] for the code, every scenario, and every invariant of a critical task."""
     try:
         rows, crit, invariants = sp.parse_scenarios(text) or [], sp.critical(text), sp.parse_invariants(text)
     except sp.PlanError:
-        return []  # a plan from before v0.5.59: `undeclared` above says so
-    said, hand = reported(folder, "delta-verify.md"), reported(folder, "hand-checks.md")
+        return []  # plan_close blocks on it
+    said, hand = reported(folder, "delta-verify.md", head), reported(folder, "hand-checks.md", head)
     out = []
+    if rows and said.get("CODE") != "PASS":
+        out.append(("code", "fail", "the code tests failed") if said.get("CODE") == "FAIL" else
+                   ("code", "not-done", "no `CODE: PASS` for this commit in delta-verify.md"))
     for r in rows:
         word = (hand if r.by == "hand" else said).get(r.id)
         if word == "FAIL":
             out.append((f"scenario:{r.id}", "fail", "failed"))
         elif word != "PASS":
-            out.append((f"scenario:{r.id}", "not-done", "hand check not reported" if r.by == "hand" else "not reported"))
-        elif "screen" in r.by and screen["result"] != "pass":
+            out.append((f"scenario:{r.id}", "not-done", "hand check not reported for this commit" if r.by == "hand" else "not reported for this commit"))
+        elif "screen" in r.by and screen["result"] not in ("pass", "flaky"):
             out.append((f"scenario:{r.id}", "not-done", "not passed on screen"))
         else:
             out.append((f"scenario:{r.id}", "pass", ""))
     if crit and crit[0]:
-        proof = reported(folder, "delta-mutation.md")
+        proof = reported(folder, "delta-mutation.md", head)
         out += [(f"invariant:{i.id}", "pass" if proof.get(i.id) == "CAUGHT" else "fail",
-                 "" if proof.get(i.id) == "CAUGHT" else "no proof that its test fails without the guard") for i in invariants]
+                 "" if proof.get(i.id) == "CAUGHT" else "no proof for this commit that its test fails without the guard") for i in invariants]
     return out
 
 
@@ -431,10 +464,12 @@ def c4(a, rules):
         if rules[rid]["required_at_close"] and rid not in have:
             close["blocked"].append({"item": None, "rule": rid, "reason": "required but not in the ledger"})
     repo = Path(a.repo)
-    text = plan_text(repo / ".uno" / "plans" / f"{a.task}.md")
-    screen = screen_close(repo, a.task, text, "".join(git(a.repo, "rev-parse", "HEAD")))
+    plan = repo / ".uno" / "plans" / f"{a.task}.md"
+    text, head = plan_text(plan), "".join(git(a.repo, "rev-parse", "HEAD"))
+    screen = screen_close(repo, a.task, text, head)
     close["screen"], close["scenarios"] = screen, {}
-    checks = [("screen", screen["result"], screen["why"])] + scenario_close(repo / ".uno" / "evidence" / a.task, text or "", screen)
+    checks = [("screen", screen["result"], screen["why"])] + plan_close(plan, text) + \
+        scenario_close(repo / ".uno" / "evidence" / a.task, text or "", screen, head)
     for rule, result, why in checks:
         if rule.startswith("scenario:"):
             close["scenarios"][rule[9:]] = result

@@ -327,6 +327,9 @@ def case_ledger_show_sorted():
 
 # ---------------------------------------------------------------- route cases (step 3: C1, C2)
 
+sys.path.insert(0, str(ROOT / "plugins" / "core" / "scripts"))
+import screen_plan as sp  # noqa: E402
+
 ROUTE = ROOT / "plugins" / "core" / "scripts" / "route.py"
 ALWAYS = {"delta-tests", "epsilon-security", "lambda-review"}  # every plan has steps and ends in a branch
 BASE_FILES = ["src/main.rs", "src/app.py", "src/server/mod.rs", "src/cli/mod.rs", "src/auth/mod.py",
@@ -379,14 +382,21 @@ class _Repo(_Proj):
         self.git("commit", "-q", "-m", msg)
         return self.git("rev-parse", "HEAD")
 
-    def plan(self, files, ui="none", head="- Critical: no", scenarios="none: internal", steps="", screen="none"):
+    def plan(self, files, ui="none", head="- Critical: no", scenarios="none: internal", steps="", screen="none — internal"):
         rows = "\n".join(f"| `{f}` | free | change |" for f in files)
         p = self.dir / ".uno" / "plans" / "T7.md"
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(f"# Plan T7\n\n{head}\n\n## Goal and acceptance check\nx\n\n## Scenarios\n{scenarios}\n\n## Screen steps\n{steps}\n\n"
                      f"## UI design (Gamma)\n{ui}\n\n## Files to change\n| File | Zone | What changes |\n|---|---|---|\n{rows}\n\n"
                      f"## Steps\n1. x\n\n## Verification\n- On screen: {screen}\n", encoding="utf-8")
+        self.approve(p)
         return str(p)
+
+    def approve(self, p):
+        sys.path.insert(0, str(ROOT / "plugins" / "core" / "hooks"))
+        import guard_plan
+        t = p.read_text(encoding="utf-8")
+        p.write_text(t + f"\nApproved-by: owner 2026-01-02 sha256:{guard_plan.plan_hash(t)}\n", encoding="utf-8")
 
     def route(self, *args, code=0, env=None):
         r = _sp.run([sys.executable, str(ROUTE), *args, "--repo", str(self.dir)], capture_output=True, text=True,
@@ -723,10 +733,12 @@ def _screen(r, commit=None, **parts):
         doc[part] = {"result": res, "reason": None if res in ("pass", "fail") else "no-browser", "commit": commit}
         if part == "steps":
             doc[part]["flows"] = [{"name": "switch", "scenarios": ["U1"], "result": res if res == "fail" else "pass"}]
+            doc[part]["steps"] = sp.steps_hash(sp.parse_flows((r.dir / ".uno" / "plans" / "T7.md").read_text(encoding="utf-8")))
     p.write_text(_json.dumps(doc))
 
 
-def _verify(r, text, name="delta-verify.md"):
+def _verify(r, text, name="delta-verify.md", commit=None):
+    text = f"COMMIT: {(commit or r.git('rev-parse', 'HEAD'))[:9]}\n" + ("" if "CODE:" in text or name != "delta-verify.md" else "CODE: PASS — 9 passed\n") + text
     p = r.dir / ".uno" / "evidence" / "T7" / name
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(text)
@@ -754,15 +766,17 @@ def case_c4_reads_the_smoke_result():
 
 def case_c4_none_by_hand_and_undeclared():
     with _Repo() as r:
-        _done(r, screen="none")
+        _done(r)
         assert _c4(r, 0)["screen"]["result"] == "not-needed"
         r.plan(["src/server/handler.rs"], screen="by-hand — iOS app")
         close = _c4(r, 2)
         assert close["screen"] == {"level": "by-hand", "result": "by-hand", "why": "iOS app"}, close
         p = r.dir / ".uno" / "plans" / "T7.md"
         p.write_text("# Plan T7\n\n## Verification\nnpm test\n")                       # approved before v0.5.59
+        r.approve(p)
         assert _c4(r, 2)["screen"]["result"] == "undeclared"
         p.write_text("# Plan T7\n\n## Verification\n- On screen: whatever\n")
+        r.approve(p)
         assert _c4(r, 2)["screen"]["result"] == "undeclared"
         p.unlink()
         assert _c4(r, 2)["screen"]["result"] == "undeclared"
@@ -779,7 +793,7 @@ def case_c4_steps_need_both_parts_and_every_flow():
         close = _c4(r, 0)
         assert close["screen"]["result"] == "pass" and close["scenarios"] == {"U1": "pass", "U2": "pass", "S1": "pass"}, close
         r.plan(["src/server/handler.rs"], **{**good, "steps": FLOW + FLOW.replace("switch", "again")})
-        assert _c4(r, 2)["screen"]["why"] == "steps: not every flow of the plan was run"
+        assert _c4(r, 2)["screen"]["why"] == "steps: the plan's steps changed after the test"
 
 
 def case_c4_scenarios_one_by_one():
@@ -792,7 +806,7 @@ def case_c4_scenarios_one_by_one():
         _verify(r, "U1: PASS\nU2: PASS\nS1: PASS\n")
         close = _c4(r, 2)
         assert close["scenarios"]["U2"] == "not-done", "a hand check counts only from the owner"
-        assert {"item": None, "rule": "scenario:U2", "status": "not-done", "reason": "hand check not reported"} in close["partial"], close
+        assert {"item": None, "rule": "scenario:U2", "status": "not-done", "reason": "hand check not reported for this commit"} in close["partial"], close
         _verify(r, "- U2: PASS — owner, 2026-12-24\n", "hand-checks.md")
         assert _c4(r, 0)["scenarios"]["U2"] == "pass"
         _verify(r, "U1: PASS\nS1: FAIL — still sent\n")
@@ -814,6 +828,79 @@ def case_c4_critical_needs_the_mutation_report():
         assert "invariant:I1" in [b["rule"] for b in _c4(r, 1)["blocked"]]
         _verify(r, "- I1: CAUGHT — src/a.test.ts fails without the guard\n", "delta-mutation.md")
         assert _c4(r, 0)["result"] == "pass"
+
+
+def _critical(r):
+    good = {"scenarios": ROWS.format(u2="code"), "steps": FLOW, "screen": "steps", "head": "- Critical: yes — patient choice" + GUARD}
+    _done(r, **good)
+    _screen(r, smoke="pass", steps="pass")
+    _verify(r, "U1: PASS\nU2: PASS\nS1: PASS\n")
+    _verify(r, "- I1: CAUGHT\n", "delta-mutation.md")
+    assert _c4(r, 0)["result"] == "pass"
+    return r.dir / ".uno" / "plans" / "T7.md"
+
+
+def case_c4_reads_only_the_approved_plan():
+    with _Repo() as r:
+        p = _critical(r)
+        p.write_text(p.read_text(encoding="utf-8").replace("- On screen: steps", "- On screen: none — not needed"), encoding="utf-8")
+        assert "plan" in [b["rule"] for b in _c4(r, 1)["blocked"]]
+
+
+def case_c4_an_unreadable_plan_blocks():
+    with _Repo() as r:
+        p = _critical(r)
+        p.write_text(p.read_text(encoding="utf-8").replace("bug T3", "bug report"), encoding="utf-8")
+        r.approve(p)
+        assert "plan" in [b["rule"] for b in _c4(r, 1)["blocked"]], "one bad row must not switch every check off"
+
+
+def case_c4_only_a_plain_pass_counts():
+    with _Repo() as r:
+        _critical(r)
+        for text in ("U1: PASS | FAIL | NOT DONE — <reason>\nU2: PASS\nS1: PASS\n", "U1: PASS\nU2: PASS\nS1: PASS\nU1: FAILED again\n",
+                     "U1: PASSED?\nU2: PASS\nS1: PASS\n"):
+            _verify(r, text)
+            assert _c4(r, 2)["scenarios"]["U1"] == "not-done", text
+        _verify(r, "CODE: FAIL — 1 failed\nU1: PASS\nU2: PASS\nS1: PASS\n")
+        assert "code" in [b["rule"] for b in _c4(r, 1)["blocked"]]
+        _verify(r, "CODE: PASS — 9 passed\n- **U1**: PASS — src/a.test.ts\n- `U2`: PASS (flow)\nS1: PASS\n")
+        assert _c4(r, 0)["result"] == "pass"
+        _verify(r, "- I1: CAUGHT | MISSED\n", "delta-mutation.md")
+        assert "invariant:I1" in [b["rule"] for b in _c4(r, 1)["blocked"]]
+
+
+def case_c4_reports_belong_to_a_commit():
+    with _Repo() as r:
+        _critical(r)
+        _verify(r, "U1: PASS\nU2: PASS\nS1: PASS\n", commit="0123456789")
+        assert set(_c4(r, 2)["scenarios"].values()) == {"not-done"}
+        _verify(r, "U1: PASS\nU2: PASS\nS1: PASS\n")
+        _verify(r, "- I1: CAUGHT\n", "delta-mutation.md", commit="0123456789")
+        assert "invariant:I1" in [b["rule"] for b in _c4(r, 1)["blocked"]]
+
+
+def case_c4_same_name_other_steps_and_bad_files():
+    with _Repo() as r:
+        p = _critical(r)
+        p.write_text(p.read_text(encoding="utf-8").replace('expect text "B"', 'expect text "C"'), encoding="utf-8")
+        r.approve(p)
+        assert _c4(r, 2)["screen"]["why"] == "steps: the plan's steps changed after the test"
+    with _Repo() as r:
+        _critical(r)
+        f = r.dir / ".uno" / "evidence" / "T7" / "screen.json"
+        doc = _json.loads(f.read_text())
+        doc["steps"]["flows"][0]["result"] = "fail"
+        f.write_text(_json.dumps(doc))
+        assert _c4(r, 1)["screen"]["result"] == "fail", "a failed flow inside a pass"
+        for flows in (5, [5], [{"name": []}], None):
+            doc["steps"]["flows"] = flows
+            f.write_text(_json.dumps(doc))
+            assert _c4(r, 2)["screen"]["result"] == "not-done", flows
+        doc["steps"].update(flows=[{"name": "switch", "result": "pass"}], failed_before=True)
+        f.write_text(_json.dumps(doc))
+        close = _c4(r, 2)
+        assert close["screen"]["result"] == "flaky" and close["scenarios"]["U1"] == "pass", close
 
 
 def case_ledger_hand_check_reason():
