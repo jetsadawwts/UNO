@@ -2,6 +2,16 @@
 
 Newest first. Each entry: what changed, why, and what to do after updating.
 
+## v0.5.61 — 2026-12-24
+**A member's model is set once, in Settings: `uno` loads it at the start, and Uno no longer has to repeat it on every call.**
+- **Why:** the setting was enforced by a hook but applied by nobody. Uno had to read it and pass `model:` itself, and only `/core:work` told it to, so `/core:intake` and other skills showed an error ("The owner pinned Beta … call again with model: opus") before every first call.
+- **What changed:** the `uno` launcher (`local_ai.py launch`) writes `model: <opus|sonnet|haiku>` from `team-models.json` into the installed plugin's agent files at every start, with or without Local AI, and names those members in `UNO_TEAM_PINS`. Claude Code then runs a call without `model` on that model. Your shell function does not change.
+- **`guard_model.py`:** a call without `model` passes when both `UNO_TEAM_PINS` and the agent file say what Settings says now. A wrong model is still denied. `/core:work` tells Uno to leave `model` out.
+- **When you can still see the message once:** in a session not started with `uno` (plain `claude`, the Code tab), or when you change a model while a session is open. Uno then calls again with the right model; a new `uno` start loads the change.
+- **Why not let the hook fill it in:** it works (tried on the owner's Mac), but in auto mode Claude Code can refuse a call that a hook changed.
+- **Back to Auto:** the next `uno` start restores the member's own file. Only the `model:` line ever changes.
+- **After updating:** update `core@uno`, run `cargo install --path ~/UNO/uno/tools/uno-report --force --locked` (the versions must match), and open a new `uno`.
+
 ## v0.5.60 — 2026-12-24
 **The dashboard shows what was tested, what failed and what waits for you, and screen steps can compare a value and pick between two buttons with the same name.** Spec: `docs/superpowers/specs/2026-12-24-test-results-design.md`, plan: `docs/superpowers/plans/2026-12-24-test-results.md`.
 - **Why:** results of v0.5.59 were only in files, so nobody saw them. Real use (rbt-chatbot-app T61, T64) also showed that a script could not prove "same chat", that two buttons named alike made a case `hand`, and that two hooks refused harmless commands.
