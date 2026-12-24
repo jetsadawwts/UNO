@@ -75,6 +75,8 @@ pub struct Project {
     pub checks: Vec<HostCheck>,
     /// Ledger items of every task that has a ledger (v0.5.39).
     pub deliverables: Vec<Deliverable>,
+    /// Test results of the tasks that have any, newest first (v0.5.60).
+    pub tests: Vec<crate::TestResult>,
     /// `tokens.log` (v0.5.44): all tokens, by member and by day. Changes no count.
     pub tokens: TokenUse,
     pub tokens_by_member: BTreeMap<String, TokenUse>,

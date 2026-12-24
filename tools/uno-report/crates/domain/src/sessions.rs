@@ -7,6 +7,20 @@ use crate::AuditRecord;
 /// running its SessionEnd hook, e.g. when the terminal is closed).
 pub const SESSION_IDLE_SECS: i64 = 30 * 60;
 
+/// Seconds since 1970 as `YYYY-MM-DDTHH:MM:SSZ` (the reverse of [`parse_time`]).
+pub fn format_time(secs: i64) -> String {
+    let (days, rest) = (secs.div_euclid(86400), secs.rem_euclid(86400));
+    let z = days + 719468; // civil from days (Howard Hinnant)
+    let era = z.div_euclid(146097);
+    let doe = z.rem_euclid(146097);
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let (d, m) = (doy - (153 * mp + 2) / 5 + 1, if mp < 10 { mp + 3 } else { mp - 9 });
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    format!("{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z", rest / 3600, rest / 60 % 60, rest % 60)
+}
+
 /// Seconds since 1970 for `YYYY-MM-DDTHH:MM:SS[.frac](Z|±HH:MM)`; None for anything else.
 pub fn parse_time(s: &str) -> Option<i64> {
     let b = s.as_bytes();
@@ -64,6 +78,14 @@ mod tests {
     }
     const NOW: &str = "2026-11-27T03:00:00+00:00";
     fn now() -> i64 { parse_time(NOW).unwrap() }
+
+    #[test]
+    fn format_time_is_the_reverse() {
+        for t in [0, 951782400, 1798083857, 4102444799] {
+            assert_eq!(parse_time(&format_time(t)), Some(t));
+        }
+        assert_eq!(format_time(1798083857), "2026-12-24T03:44:17Z");
+    }
 
     #[test]
     fn parse_time_handles_offsets_and_z() {

@@ -51,7 +51,7 @@ impl ProjectStore for FsStore {
             let deliverables = crate::ledger_files(&dir).into_iter()
                 .flat_map(|(task, f)| crate::parse_ledger(&read(&f), &task))
                 .collect();
-            out.push(ProjectFiles { name, audit: records, tasks: parse_tasks(&read(&tasks)), deliverables, cross: Default::default(), linked: Vec::new() });
+            out.push(ProjectFiles { name, audit: records, tasks: parse_tasks(&read(&tasks)), deliverables, cross: Default::default(), linked: Vec::new(), tests: crate::test_results(&dir) });
         }
         resolve_cross(&mut out);
         resolve_links(&mut out, self.registry.as_deref());
@@ -74,8 +74,15 @@ impl ProjectStore for FsStore {
             for (_, ledger) in crate::ledger_files(&d) {
                 sig += &file_stamp(&ledger);
             }
+            for f in crate::test_files(&d) {
+                sig += &file_stamp(&f);
+            }
         }
         sig
+    }
+
+    fn shot(&self, project: &str, task: &str, name: &str) -> Option<Vec<u8>> {
+        crate::read_shot(&self.root, project, task, name)
     }
 }
 
@@ -175,6 +182,22 @@ mod tests {
         let files = store.projects().unwrap();
         assert_eq!(files[0].deliverables.len(), 1);
         assert_eq!((files[0].deliverables[0].task.as_str(), files[0].deliverables[0].reason.as_str()), ("T4", "login-needed"));
+        let _ = fs::remove_dir_all(&r);
+    }
+
+    #[test]
+    fn stamp_changes_with_each_test_file() {
+        let r = root("tests");
+        let store = FsStore { root: r.clone(), registry: None };
+        fs::create_dir_all(r.join("p/evidence/T4")).unwrap();
+        fs::create_dir_all(r.join("p/plans")).unwrap();
+        let mut last = store.stamp();
+        for f in ["evidence/T4/screen.json", "evidence/T4/delta-verify.md", "evidence/T4/hand-checks.md", "plans/T4.md"] {
+            fs::write(r.join("p").join(f), "x").unwrap();
+            assert_ne!(store.stamp(), last, "{f}");
+            last = store.stamp();
+        }
+        assert_eq!(store.projects().unwrap()[0].tests[0].task, "T4");
         let _ = fs::remove_dir_all(&r);
     }
 

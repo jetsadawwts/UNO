@@ -10,6 +10,7 @@ mod queue;
 mod sessions;
 mod settings;
 mod task;
+mod testing;
 pub mod totp;
 
 pub use agent::agent_name;
@@ -20,8 +21,9 @@ pub use model_version::{behind, claude_version, last_used, Behind, Version};
 pub use handoff::{handoffs, member, Call, Handoff, Step};
 pub use project::{Project, TokenUse};
 pub use queue::{queue, Cross, Group, QueueItem, Why};
-pub use sessions::{open_sessions, parse_time, SESSION_IDLE_SECS};
+pub use sessions::{open_sessions, format_time, parse_time, SESSION_IDLE_SECS};
 pub use task::{clip, is_open, valid_project_name, Task, DONE, DROPPED, RECENT_KEEP};
+pub use testing::{test_result, Case, Flow, Part, Screen, Sources, TestResult, Word};
 pub use settings::{
     edit_preview, edit_registry, edit_team, edit_team_context_tokens, edit_team_fallback, edit_zones, host_allowed, host_entries, read_local_ai, read_preview, read_registry, read_team, read_team_context_tokens, read_zones, team_is_newer,
     validate, MEMBER_IDS,
