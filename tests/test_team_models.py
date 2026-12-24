@@ -70,7 +70,7 @@ def run_hook(pins_file, event, raw=None, proj=None):
 
 
 LOCAL_SESSION = {"ANTHROPIC_BASE_URL": "http://127.0.0.1:4000", "UNO_LOCAL_AI_URL": "http://127.0.0.1:4000"}
-SESSION_KEYS = ("ANTHROPIC_BASE_URL", "UNO_LOCAL_AI_URL")
+SESSION_KEYS = ("ANTHROPIC_BASE_URL", "UNO_LOCAL_AI_URL", "UNO_TEAM_PINS")
 
 
 def session_env(env):
@@ -128,6 +128,34 @@ def main():
               "Lambda" in out and "'opus'" in out and "call again with model: opus" in out, True)
         check("deny_reason_names_member_value_and_fix_in_both_languages: Thai",
               "เรียกอีกครั้งโดยใส่ model: opus" in out and "Lambda" in out.split("\n")[1], True)
+
+        # v0.5.61: a call without `model` is right when `uno` loaded the setting into this session's agent files
+        agents = os.path.join(tmp, "agents-v61")
+        os.makedirs(agents)
+
+        def agent_file(ident, model):
+            with open(os.path.join(agents, ident + ".md"), "w", encoding="utf-8") as fh:
+                fh.write("---\nname: %s\n%s---\nmodel: opus is only text here\n" % (ident, "model: %s\n" % model if model else ""))
+
+        def loaded(env, ident="test-writer", model=None):
+            old, gm.AGENTS_DIR = gm.AGENTS_DIR, agents
+            session_env({} if env is None else {"UNO_TEAM_PINS": env})
+            try:
+                return run_hook(pf, call("core:" + ident, model))[0]
+            finally:
+                gm.AGENTS_DIR = old
+                session_env({})
+
+        agent_file("test-writer", "sonnet")
+        agent_file("architect", None)
+        good = json.dumps({"test-writer": "sonnet", "architect": "opus"})
+        for label, args, want in (("loaded setting: no model is allowed", (good,), 0), ("loaded setting: the same model is allowed", (good, "test-writer", "sonnet"), 0),
+                                  ("loaded setting: another model is still denied", (good, "test-writer", "opus"), 2), ("empty model is not `no model`", (good, "test-writer", ""), 2),
+                                  ("plain session (no UNO_TEAM_PINS): denied as before", (None,), 2), ("setting changed since the start: denied", (json.dumps({"test-writer": "opus"}),), 2),
+                                  ("the file does not carry it: denied", (good, "architect"), 2), ("bad value 1", ("not json",), 2), ("bad value 2", ("[1]",), 2), ("bad value 3", ('{"test-writer": 5}',), 2)):
+            check("v61 " + label, loaded(*args), want)
+        agent_file("test-writer", "opus")
+        check("v61 the file was changed by a later start: denied", loaded(good), 2)
 
         # Local AI pin in a Local AI session (ANTHROPIC_BASE_URL = UNO_LOCAL_AI_URL): the agent file carries the model,
         # so any `model` parameter is refused

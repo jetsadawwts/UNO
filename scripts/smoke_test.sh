@@ -58,8 +58,8 @@ if [ "${2:-}" = "local-ai" ]; then
   : "${UNO_LOCAL_AI_URL:?set UNO_LOCAL_AI_URL to your LiteLLM address}"
   # The same launcher call as the uno shell function. It prints the exports only when LiteLLM is up (and the key file is private).
   e=$(python3 "${INSTALLED%/}/scripts/local_ai.py" launch)
-  if [ -z "$e" ]; then
-    fail "Local AI is down (launcher printed no exports): LiteLLM not reachable at $UNO_LOCAL_AI_URL, or ~/UNO/litellm/master.key is missing or not mode 0600"
+  if ! printf '%s' "$e" | grep -q "^export ANTHROPIC_BASE_URL="; then  # UNO_TEAM_PINS alone does not mean Local AI is up
+    fail "Local AI is down (launcher printed no Local AI exports): LiteLLM not reachable at $UNO_LOCAL_AI_URL, or ~/UNO/litellm/master.key is missing or not mode 0600"
   else
     pass "LiteLLM up; launcher printed its exports"
     eval "$e"   # ANTHROPIC_BASE_URL, ANTHROPIC_CUSTOM_HEADERS (holds the key: never echoed here), CLAUDE_CODE_MAX_CONTEXT_TOKENS

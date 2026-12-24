@@ -2,7 +2,8 @@
 """PreToolUse hook (Task|Agent): enforce the owner's pinned model for a UNO member (v0.5.53).
 
 Reads ~/UNO/data/team-models.json through scripts/team_models.py. For `subagent_type` core:<id> with
-a pinned value v: inherit -> `model` must be absent or empty (Claude Code's Agent tool takes only an
+a pinned value v: a call without `model` passes when the `uno` launcher loaded v into this session's agent files
+(v0.5.61: UNO_TEAM_PINS from the start of the session and the file's own `model:` line both say v). Otherwise inherit -> `model` must be absent or empty (Claude Code's Agent tool takes only an
 alias, so "Uno's model" means leaving `model` out; the literal `inherit` is accepted too); opus|sonnet|haiku
 -> `model` must equal v; local:<Name> (v0.5.55) in a session through Local AI (ANTHROPIC_BASE_URL equals
 UNO_LOCAL_AI_URL) -> no `model` key at all, not even an empty one (the launcher wrote the Local AI model, or the
@@ -29,10 +30,24 @@ GREEK = {"intake-triager": "Alpha", "codebase-explorer": "Beta", "ui-designer": 
 
 
 ALIASES = ("sonnet", "opus", "haiku")
+AGENTS_DIR = os.path.join(os.path.dirname(_HERE), "agents")
 
 
-def decide(event, pins, fallback="sonnet", local_session=False):
-    """-> (allow, reason). fallback: the owner's Local AI fallback; local_session: this session runs through Local AI."""
+def loaded_alias(ident):
+    """The alias this session's `uno` start wrote into the member's agent file, when the file still carries it; else None."""
+    try:
+        alias = json.loads(os.environ.get("UNO_TEAM_PINS") or "{}").get(ident)
+        if alias not in ALIASES:
+            return None
+        with open(os.path.join(AGENTS_DIR, ident + ".md"), encoding="utf-8") as fh:
+            head = fh.read(20000).split("\n---", 1)[0]
+        return alias if "model: %s" % alias in head.splitlines() else None
+    except Exception:
+        return None
+
+
+def decide(event, pins, fallback="sonnet", local_session=False, loaded=lambda ident: None):
+    """-> (allow, reason). loaded(ident) -> the alias a call without `model` runs on, if known. fallback: the owner's Local AI fallback; local_session: this session runs through Local AI."""
     params = event.get("tool_input") or {}
     kind = params.get("subagent_type") or params.get("agent")
     if not isinstance(kind, str) or not kind.startswith("core:"):
@@ -50,7 +65,7 @@ def decide(event, pins, fallback="sonnet", local_session=False):
         fix_en, fix_th = "call again without model", "เรียกอีกครั้งโดยไม่ใส่ model"
     elif pin.startswith("local:"):  # not through Local AI: the call must name a Claude alias, the fallback
         allowed = ALIASES if fallback == "inherit" else (fallback,)
-        if model in allowed:
+        if model in allowed or model is None and loaded(ident) in allowed:
             return True, ""
         want = "sonnet, opus or haiku" if fallback == "inherit" else fallback
         fix_en = "this session is not through Local AI; call again with model: %s" % want
@@ -60,7 +75,7 @@ def decide(event, pins, fallback="sonnet", local_session=False):
             return True, ""
         fix_en, fix_th = "call again without model", "เรียกอีกครั้งโดยไม่ใส่ model"
     else:
-        if model == pin:
+        if model == pin or model is None and loaded(ident) == pin:
             return True, ""
         fix_en, fix_th = "call again with model: %s" % pin, "เรียกอีกครั้งโดยใส่ model: %s" % pin
     name = "%s (%s)" % (GREEK.get(ident, ident), ident)
@@ -94,7 +109,7 @@ def main(path=None):
         if event.get("tool_name") not in ("Task", "Agent"):
             return 0
         cfg = team_models.load(path or team_models.default_path())
-        allow, reason = decide(event, cfg.members, cfg.fallback, team_models.local_ai_session())
+        allow, reason = decide(event, cfg.members, cfg.fallback, team_models.local_ai_session(), loaded_alias)
         if allow:
             return 0
         audit(event, (event.get("tool_input") or {}).get("subagent_type"), reason)

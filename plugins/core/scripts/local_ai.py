@@ -1,12 +1,16 @@
 #!/usr/bin/env python3
-"""Local AI launcher (v0.5.55): runs from the owner's `uno` shell function before `claude` starts.
+"""Local AI and model launcher (v0.5.55, v0.5.61): runs from the owner's `uno` shell function before `claude` starts.
 
   local_ai.py launch     probe LiteLLM, write ~/UNO/data/local-ai-state.json, set each member's model, print exports
 
-With `UNO_LOCAL_AI_URL` unset or blank it prints nothing and probes nothing. If an earlier launch left
+Models set in Settings > Team (v0.5.61): a member set to opus, sonnet or haiku gets that `model:` line at every start,
+with or without Local AI, so a call that names no model runs on it. The members whose file now carries such an alias are
+printed as `export UNO_TEAM_PINS='{"<id>": "<alias>"}'`; `guard_model.py` lets this session call them without `model`.
+
+With `UNO_LOCAL_AI_URL` unset or blank it probes nothing, and with no such member it prints nothing. If an earlier launch left
 `<home>/UNO/data/local-ai-originals.json`, it puts every agent file back to its original `model:` line (under the lock,
 silently, best effort), so turning Local AI off really turns it off for every session that shares the plugin copy.
-Without that file it writes nothing (uno as before v0.5.55). Otherwise:
+Without that file and without such a member it writes nothing. With the URL set:
 - It reads the LiteLLM master key from `<home>/UNO/litellm/master.key` (a regular file owned by the user, mode 0600,
   not a symlink, one printable line of at most 200 characters). A missing or loose key file means Local AI is down.
 - It probes `GET <url>/health/liveliness` (2 s, HTTP 200 = up; redirects are not followed, so the key header is never
@@ -19,8 +23,8 @@ Without that file it writes nothing (uno as before v0.5.55). Otherwise:
   one warning that names those members and models (never the key). Originals are kept in
   `<home>/UNO/data/local-ai-originals.json` keyed by `<plugin version>/<agent id>`; a new plugin version takes its
   files as found as the originals. Only the frontmatter `model:` line ever changes.
-- When up, stdout holds three lines for the shell to eval: ANTHROPIC_BASE_URL, ANTHROPIC_CUSTOM_HEADERS (the key
-  header) and CLAUDE_CODE_MAX_CONTEXT_TOKENS. When down, stdout is empty and a warning goes to stderr. On any error it
+- When up, stdout also holds three lines for the shell to eval: ANTHROPIC_BASE_URL, ANTHROPIC_CUSTOM_HEADERS (the key
+  header) and CLAUDE_CODE_MAX_CONTEXT_TOKENS. When down, they are missing and a warning goes to stderr. On any error it
   rewrites the state file with `up: false` and restores the originals if it can, warns with its own fixed message (members use their original model; never the
   exception text) and exits 0: uno always starts. It never sets ANTHROPIC_MODEL or ANTHROPIC_DEFAULT_*_MODEL.
 Home is the passwd home, never $HOME (tests inject it).
@@ -52,6 +56,7 @@ MAX_KEY = 200
 MAX_BODY = 4 * 1024 * 1024
 KEY_WARNING = ("⚠ Local AI: ~/UNO/litellm/master.key missing or not private (chmod 600) / "
                "~/UNO/litellm/master.key ไม่มีหรือไม่เป็นส่วนตัว (chmod 600)")
+ALIASES = ("opus", "sonnet", "haiku")
 MODEL_LINE = re.compile(r"model:")
 
 
@@ -267,9 +272,10 @@ def set_model(fm, value):
     return out
 
 
-def apply(plugin_dir, pins, fallback, up, originals_path):
-    """Set each agent file's model: line. `pins` = {agent id: Local AI name, or None for "use the fallback"}.
-    Caller holds the lock.
+def apply(plugin_dir, pins, fallback, up, originals_path, aliases=None):
+    """Set each agent file's model: line. `pins` = {agent id: Local AI name, or None for "use the fallback"};
+    `aliases` = {agent id: opus|sonnet|haiku} from Settings. Caller holds the lock.
+    -> {agent id: alias} of the files that now carry an alias the owner chose (directly or as the fallback).
 
     Two passes: first every missing original is read and `local-ai-originals.json` is saved, and only then are agent
     files rewritten. So a failed save or an interrupted run never lets a rewritten `model:` be taken as an original."""
@@ -298,13 +304,17 @@ def apply(plugin_dir, pins, fallback, up, originals_path):
         found.append((aid, path, stat.S_IMODE(st.st_mode), fm, rest, current))
     if originals != stored:
         write_private_json(originals_path, originals)  # before any agent file changes
+    aliases, loaded = aliases or {}, {}
     for aid, path, mode, fm, rest, current in found:
         if aid in pins:
             want = pins[aid] if up and pins[aid] else (None if fallback == "inherit" else fallback)
         else:
-            want = originals[prefix + aid]
+            want = aliases.get(aid, originals[prefix + aid])
         if want != current:
             atomic_write(path, ("---\n" + "".join(set_model(fm, want)) + rest).encode("utf-8"), mode)
+        if (aid in pins or aid in aliases) and want in ALIASES:
+            loaded[aid] = want
+    return loaded
 
 
 def restore(plugin_dir, data):
@@ -340,15 +350,28 @@ def unusable_warning(bad, fallback):
             "Local AI: %s not in the LiteLLM list or cannot use tools; uses %s" % (who, fallback, who, fallback))
 
 
-def restore_if_used(home):
-    """UNO_LOCAL_AI_URL unset: put the agent files back when an earlier launch kept originals. Silent, never raises."""
-    data = os.path.join(home, "UNO", "data")
-    with contextlib.suppress(Exception):
-        if not os.path.isfile(os.path.join(data, "local-ai-originals.json")):
-            return
+def pins_line(loaded):
+    """What this session's agent files carry, for guard_model.py; no line when there is nothing to say."""
+    return ["export UNO_TEAM_PINS=" + shlex.quote(json.dumps(loaded, sort_keys=True))] if loaded else []
+
+
+def launch_without_local_ai(home, aliases):
+    """UNO_LOCAL_AI_URL unset: write the models set in Settings, and put the other files back when an earlier launch
+    changed them. Silent, never raises; on an error the originals come back and nothing is claimed."""
+    data, plugin_dir = os.path.join(home, "UNO", "data"), None
+    originals = os.path.join(data, "local-ai-originals.json")
+    try:
+        if not aliases and not os.path.isfile(originals):
+            return ""
         plugin_dir = installed_plugin_dir(home)
+        if not plugin_dir:
+            return ""
+        with locked(os.path.join(data, "local-ai.lock")):
+            return "\n".join(pins_line(apply(plugin_dir, {}, team_models.DEFAULT_FALLBACK, False, originals, aliases)))
+    except Exception:
         if plugin_dir:
             restore(plugin_dir, data)
+        return ""
 
 
 def mark_down(data, models, context_tokens):
@@ -365,14 +388,14 @@ def mark_down(data, models, context_tokens):
 
 
 def launch(env, home):
-    """-> the text for the shell to eval ("" when Local AI is off, down or broken). Never raises."""
+    """-> the text for the shell to eval ("" when there is nothing to export). Never raises."""
     url = (env.get("UNO_LOCAL_AI_URL") or "").strip()
-    if not url:
-        restore_if_used(home)
-        return ""
     data = os.path.join(home, "UNO", "data")
     cfg = team_models.load(os.path.join(data, "team-models.json"))
-    plugin_dir, models = None, []
+    aliases = {aid: v for aid, v in cfg.members.items() if v in ALIASES}
+    if not url:
+        return launch_without_local_ai(home, aliases)
+    plugin_dir, models, loaded = None, [], {}
     try:
         key = read_key(os.path.join(home, "UNO", "litellm", "master.key"))
         up = False
@@ -392,13 +415,13 @@ def launch(env, home):
                 "checked": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")})
             plugin_dir = installed_plugin_dir(home)
             if plugin_dir:
-                apply(plugin_dir, pins, cfg.fallback, up, os.path.join(data, "local-ai-originals.json"))
+                loaded = apply(plugin_dir, pins, cfg.fallback, up, os.path.join(data, "local-ai-originals.json"), aliases)
         if not up:
             _warn(down_warning(cfg.fallback))
-            return ""
+            return "\n".join(pins_line(loaded))
         if bad:
             _warn(unusable_warning(bad, cfg.fallback))
-        return export_lines(url, key, cfg.context_tokens)
+        return "\n".join([export_lines(url, key, cfg.context_tokens)] + pins_line(loaded))
     except Exception:  # never print the exception: it could carry anything, including the key
         with contextlib.suppress(Exception):
             if os.path.isdir(data):

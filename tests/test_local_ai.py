@@ -13,6 +13,7 @@ import io
 import json
 import os
 import re
+import shlex
 import shutil
 import socket
 import stat
@@ -195,7 +196,13 @@ def without_model(data):
 
 
 def launch(env, home):
-    """local_ai.launch in-process -> (stdout line, stderr text)."""
+    """launch_all without the UNO_TEAM_PINS line: what Local AI itself exports ("" = down or off)."""
+    out, err = launch_all(env, home)
+    return "\n".join(l for l in out.splitlines() if not l.startswith("export UNO_TEAM_PINS=")), err
+
+
+def launch_all(env, home):
+    """local_ai.launch in-process -> (stdout, stderr text)."""
     err = io.StringIO()
     with contextlib.redirect_stderr(err):
         out = la.launch(env, home)
@@ -219,13 +226,51 @@ def exports(url, ctx=65536):
             "export CLAUDE_CODE_MAX_CONTEXT_TOKENS=%d" % (url, KEY, ctx))
 
 
+def pins_line(**pins):
+    return "export UNO_TEAM_PINS=" + shlex.quote(json.dumps({k.replace("_", "-"): v for k, v in pins.items()}, sort_keys=True))
+
+
+def test_settings_models_are_applied_at_start(tmp):
+    """v0.5.61: the owner sets a model once, in Settings; `uno` writes it into the agent files and says so to the hook."""
+    pins = {"codebase-explorer": "opus", "doc-writer": "haiku", "developer": "inherit"}
+    home, plugin = make_home(tmp, pins=pins)
+    before = snapshot(plugin)
+    want = pins_line(codebase_explorer="opus", doc_writer="haiku")
+    for env in ({}, {"UNO_LOCAL_AI_URL": "  "}):
+        out, err = launch_all(env, home)
+        check("settings %r: only the pins are exported" % env, (out, err), (want, ""))
+        check("settings %r: files" % env, [fm_model(plugin, a) for a in ("codebase-explorer", "doc-writer", "developer", "architect")], ["opus", "haiku", None, None])
+    check("settings: nothing but the model line changes", without_model(snapshot(plugin)["doc-writer"]), before["doc-writer"])
+    check("settings: no Local AI state is written", state_text(home), "")
+    write_pins(home, {"codebase-explorer": "sonnet"})
+    check("settings: a change is applied at the next start", (launch_all({}, home)[0], fm_model(plugin, "codebase-explorer"), fm_model(plugin, "doc-writer")),
+          (pins_line(codebase_explorer="sonnet"), "sonnet", None))
+    write_pins(home, {})
+    check("settings: back to Auto restores the file", (launch_all({}, home)[0], snapshot(plugin) == before), ("", True))
+    # Local AI down: the fallback is what the files carry, so it is named too
+    write_pins(home, {"developer": "local:Elysium", "architect": "opus"}, fallback="haiku")
+    out, err = launch_all({"UNO_LOCAL_AI_URL": dead_url()}, home)
+    check("settings, Local AI down", (out, fm_model(plugin, "developer"), fm_model(plugin, "architect")), (pins_line(architect="opus", developer="haiku"), "haiku", "opus"))
+    # a member whose file cannot be used is not named as loaded
+    write_pins(home, {"architect": "opus", "developer": "opus"})
+    os.remove(os.path.join(plugin, "agents", "architect.md"))
+    check("settings: a missing file is not claimed", launch_all({}, home)[0], pins_line(developer="opus"))
+    os.chmod(os.path.join(plugin, "agents"), 0o500)
+    try:
+        write_pins(home, {"developer": "sonnet"})
+        if os.geteuid() != 0:
+            check("settings: files cannot be written -> nothing claimed", launch_all({}, home)[0], "")
+    finally:
+        os.chmod(os.path.join(plugin, "agents"), 0o700)
+
+
 def test_up_writes_state_models_and_frontmatter(tmp):
     stub = Stub()
     try:
         home, plugin = make_home(tmp, pins={"developer": "local:Elysium", "architect": "opus"}, context_tokens=32768)
         before = snapshot(plugin)
-        out, err = launch({"UNO_LOCAL_AI_URL": stub.url}, home)
-        check("up: stdout exports url, header and context", out, exports(stub.url, 32768))
+        out, err = launch_all({"UNO_LOCAL_AI_URL": stub.url}, home)
+        check("up: stdout exports url, header, context and the loaded pins", out, exports(stub.url, 32768) + "\n" + pins_line(architect="opus"))
         check("up: no warning", err, "")
         st = state(home)
         check("up: state version/up", (st.get("version"), st.get("up")), (1, True))
@@ -236,9 +281,9 @@ def test_up_writes_state_models_and_frontmatter(tmp):
         check("up: state file mode 0600", oct(mode), oct(0o600))
         check("up: state holds no key", KEY in state_text(home), False)
         check("up: developer gets model: Elysium", fm_model(plugin, "developer"), "Elysium")
-        check("up: architect (alias pin) keeps original (none)", fm_model(plugin, "architect"), None)
+        check("up: architect gets the model set in Settings (v0.5.61)", fm_model(plugin, "architect"), "opus")
         after = snapshot(plugin)
-        check("up: only developer changed", [a for a in AGENT_IDS if before[a] != after[a]], ["developer"])
+        check("up: only the pinned members changed", [a for a in AGENT_IDS if before[a] != after[a]], ["architect", "developer"])
         check("up: header sent on both endpoints",
               sorted(set(stub.seen)), [("/health/liveliness", "Bearer " + KEY), ("/model/info", "Bearer " + KEY)])
         # URL with shell-special characters is quoted for eval
@@ -543,7 +588,7 @@ def test_missing_or_toolless_pin_gets_the_fallback(tmp):
         check("missing_or_toolless_pin: missing name gets the fallback", fm_model(plugin, "developer"), "haiku")
         check("missing_or_toolless_pin: tools:false gets the fallback", fm_model(plugin, "test-writer"), "haiku")
         check("missing_or_toolless_pin: a good pin keeps its name", fm_model(plugin, "doc-writer"), "Elysium")
-        check("missing_or_toolless_pin: alias pin untouched", fm_model(plugin, "architect"), None)
+        check("missing_or_toolless_pin: an alias pin keeps the Settings model", fm_model(plugin, "architect"), "opus")
         lines = [l for l in err.splitlines() if l.strip()]
         check("missing_or_toolless_pin: one warning line", len(lines), 1)
         line = lines[0] if lines else ""
