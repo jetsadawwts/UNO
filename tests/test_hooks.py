@@ -788,6 +788,17 @@ def run_all(tmp):
     check("screen.json: not by Write", hook("guard_plan.py", {"tool_name": "Write", "tool_input": {"file_path": sj, "content": "{}"}}, repo)[0], 2)
     check("screen.json: not from the shell", hook("guard_plan.py", bash("echo '{}' > .uno/evidence/T7/screen.json"), repo)[0], 2)
     check("screen.json: reading is fine", hook("guard_plan.py", bash("cat .uno/evidence/T7/screen.json"), repo)[0], 0)
+    sf = ".uno/evidence/T7/screen.json"
+    for cmd in (f"python3 -c \"import json;print(json.load(open('{sf}'))['steps'])\"", f"python3 -m json.tool {sf}", f"python3 -m json.tool {sf} > /tmp/o.txt",
+                f"cat {sf} | python3 -c \"import sys;print(len(sys.stdin.read()))\"", f"node -e \"console.log(require('./{sf}'))\"",
+                f"python3 - <<'P'\nimport json\nprint(json.load(open('{sf}')))\nP"):
+        check(f"screen.json: read allowed: {cmd[:60]}", hook("guard_plan.py", bash(cmd), repo)[0], 0)
+    for cmd in (f"echo x | tee {sf}", f"cp /tmp/x {sf}", f"mv /tmp/x {sf}", f"rm {sf}", f"sed -i s/fail/pass/ {sf}", f"python3 -c \"open('{sf}','w')\"",
+                f"python3 -c \"open('{sf}', mode='a')\"", f"python3 -c \"open('{sf}','r+')\"", f"python3 -c \"import pathlib;pathlib.Path('{sf}').write_text('x')\"",
+                f"python3 - <<'P'\nimport json\njson.dump({{}}, open('{sf}', 'w'))\nP", f"python3 -c \"import os;os.remove('{sf}')\"",
+                f"python3 -c \"import os;os.replace('/tmp/x','{sf}')\"", f"python3 -c \"import shutil;shutil.copy('/tmp/x','{sf}')\"",
+                f"node -e \"require('fs').writeFileSync('{sf}','x')\"", f"dd if=/tmp/x of={sf}", f"ln -sf /tmp/x {sf}", f"python3 x.py >{sf}"):
+        check(f"screen.json: write blocked: {cmd[:60]}", hook("guard_plan.py", bash(cmd), repo)[0], 2)
     if had is None:
         os.remove(prof)
     else:

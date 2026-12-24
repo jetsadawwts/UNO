@@ -462,6 +462,15 @@ def main():
             for label, event in case_cases:
                 check(f"D deny (case-fold): {label}", denied(event, sens if "sensitive" in label else None), True)
             check("D allow (case-fold): Read README in another case", d(read("Read", os.path.join(upper, "README.md"))), None)
+            # v0.5.60: a division sign or a printed text is not the root folder (macOS compares by parts, so "/" holds every link)
+            for cmd in ("python3 -c 'print(4 / 2)'", "python3 -c 'print(9 // 2, a / b)'", "node -e 'x = a / b'", "echo a / b", "printf '%s' 'a .. b'",
+                        "tr '/' ' ' < README.md", "echo done; echo /"):
+                check(f"v60 allow: {cmd}", d(bash(cmd)), None)
+            for cmd in ("rm -rf /", "cp -r / /tmp/x", "find / -delete", "bash -c 'rm -rf / x'", "python3 -c \"import os; os.system('rm -rf / x')\"",
+                        "python3 -c \"import shutil; shutil.rmtree('/')\"", "python3 -c \"import os; os.listdir('/')\"", "echo $(rm -rf /)", "echo / | xargs rm -rf", "echo rm -rf / | sh", "printf '%s' 'rm -rf /' | bash", "echo x; rm -rf /",
+                        "echo x > ../web-portal/f", "echo ../web-portal/docs > /tmp/o", "ls -R /", "python3 -c 'print(4 / 2)' /",
+                        "cd .uno; python3 -c \"import shutil; shutil.rmtree('..')\"", "cd .uno; git -C .. status"):
+                check(f"v60 deny: {cmd}", denied(bash(cmd)), True)
             check("N1 case-fold: ls ../Web-Portal allowed", d(bash("ls ../Web-Portal")), None)
             check("N1 case-fold: ls ../WEB-PORTAL/.GIT denied", denied(bash("ls ../WEB-PORTAL/.GIT")), True)
             check("D allow (case-fold): review zone case variant (sensitive)",

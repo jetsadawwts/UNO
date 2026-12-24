@@ -286,12 +286,20 @@ def read_only_lookup(cmd):
 MAY_WRITE = re.compile(r"\b(python3?|node|deno|perl|ruby|php|awk|dd|install|ln)\b|<<")
 
 
+# What a shell command does when it changes a file it names; reading screen.json with Python or Node is fine (v0.5.60).
+CHANGES = re.compile(r"""\b(dd|install|ln)\b|['"](?:[wax]b?\+?|r\+b?|rb\+)['"]|write|dump\(|remove|unlink|rename|replace|rmtree|truncate"""
+                     r"""|copy|move|appendFile|system|subprocess|exec|spawn""", re.I)
+
+
 def bash_owner_only(cmd):
+    if "screen.json" in cmd.lower() and (WRITE_CMDS.search(cmd) or CHANGES.search(cmd) or
+                                         any("screen.json" in t.lower() for t in REDIRECT.findall(cmd))):
+        return SCRIPTS_WRITE
     if not (MAY_WRITE.search(cmd) or WRITE_CMDS.search(cmd) or REDIRECT.search(cmd)):
         return None
     if "allowed" in cmd.lower() and re.search(r"interact|project-profile", cmd, re.I):
         return OWNER_ALLOWS
-    return SCRIPTS_WRITE if "screen.json" in cmd.lower() else None
+    return None
 
 
 def bash_write_check(root, cmd):
