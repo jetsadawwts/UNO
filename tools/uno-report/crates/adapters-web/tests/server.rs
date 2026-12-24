@@ -4,6 +4,7 @@ use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
+use adapters_fs::FsStore;
 use adapters_web::Server;
 use app::ports::*;
 use domain::totp::{code_at, sha256_hex};
@@ -27,6 +28,7 @@ impl ProjectStore for Store {
         }).collect())
     }
     fn stamp(&self) -> String { format!("{:?}", self.0.lock().unwrap()) }
+    fn shot(&self, project: &str, task: &str, name: &str) -> Option<Vec<u8>> { FsStore { root: fixtures(), registry: None }.shot(project, task, name) }
 }
 struct Man;
 impl ManualSource for Man { fn manual(&self) -> ManualText { ManualText { en: Some("# M".into()), th: None, location: "/m".into() } } }
@@ -118,10 +120,18 @@ async fn start_full(unix_now: fn() -> u64, set_up: bool, writable: bool) -> Live
     Live { port, store, tx, mem }
 }
 
+fn fixtures() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/data")
+}
+
 /// Raw HTTP/1.1 request; returns (status code, head, body).
 async fn http(port: u16, method: &str, path: &str, host: &str) -> (u16, String, String) {
+    http_with(port, method, path, host, "").await
+}
+
+async fn http_with(port: u16, method: &str, path: &str, host: &str, more: &str) -> (u16, String, String) {
     let mut c = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
-    c.write_all(format!("{method} {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n").as_bytes()).await.unwrap();
+    c.write_all(format!("{method} {path} HTTP/1.1\r\nHost: {host}\r\n{more}Connection: close\r\nContent-Length: 0\r\n\r\n").as_bytes()).await.unwrap();
     let mut buf = Vec::new();
     c.read_to_end(&mut buf).await.unwrap();
     let text = String::from_utf8_lossy(&buf).to_string();
@@ -181,6 +191,25 @@ async fn foreign_host_403() {
         assert!(head.to_lowercase().contains("x-content-type-options: nosniff"));
     }
     assert_eq!(http(l.port, "GET", "/", "localhost:1").await.0, 403);
+}
+
+#[tokio::test]
+async fn a_picture_is_served_to_this_page_only() {
+    let l = start().await;
+    let host = format!("localhost:{}", l.port);
+    let ok = "/shot/alpha/T2/smoke-home-1280.png";
+    let (code, head, body) = http(l.port, "GET", ok, &host).await;
+    let head = head.to_lowercase();
+    assert!(code == 200 && head.contains("content-type: image/png") && head.contains("cross-origin-resource-policy: same-origin") && head.contains("no-store") && body.contains("PNG"), "{code} {head}");
+    for bad in ["/shot/alpha/T2/none-1280.png", "/shot/alpha/T2/../screen.json", "/shot/alpha/T2/..%2fscreen.json", "/shot/alpha/%2e%2e/tasks.md", "/shot/%2e%2e/T2/smoke-home-1280.png",
+                "/shot/alpha/T2x/smoke-home-1280.png", "/shot/nope/T2/smoke-home-1280.png", "/shot/alpha/T2/screen.json", "/shot/alpha/T2", "/shot/alpha/T2/a/b.png", "/shot//T2/x.png"] {
+        assert_eq!(http(l.port, "GET", bad, &host).await.0, 404, "{bad}");
+    }
+    assert_eq!(http(l.port, "GET", ok, "evil.example").await.0, 403);
+    assert_eq!(http(l.port, "POST", ok, &host).await.0, 405);
+    for (site, want) in [("cross-site", 403), ("same-site", 403), ("same-origin", 200), ("none", 200)] {
+        assert_eq!(http_with(l.port, "GET", ok, &host, &format!("Sec-Fetch-Site: {site}\r\n")).await.0, want, "{site}");
+    }
 }
 
 #[tokio::test]

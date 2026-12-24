@@ -164,7 +164,7 @@ fn plan_cases(plan: &str) -> Vec<Case> {
     section(plan, "scenarios").into_iter().filter(|l| l.trim_start().starts_with('|')).map(cells)
         .filter(|c| c.len() >= 6 && is_id(&c[0]))
         .map(|c| {
-            let text = if c[0].starts_with('U') { format!("{} — {}", c[1], c[2]) } else { c[2].clone() };
+            let text = if c[0].starts_with('U') { format!("{} — {}", c[1], c[2]) } else { c[3].clone() }; // what must hold: "passed" then reads right
             Case { id: c[0].clone(), text: clip(&text, CASE_TEXT), by_hand: c[5].to_lowercase().starts_with("hand"), result: Word::NoResult }
         })
         .collect()
@@ -265,7 +265,7 @@ mod tests {
         assert_eq!((r.screen.clone(), r.code.clone(), r.commit.as_str(), r.time.as_str()),
                    (Screen::Pass, Some((Word::Pass, "9 passed".into())), "0123456789abcdef", "2026-01-02T03:04:05Z"));
         assert_eq!(r.cases.iter().map(|c| (c.id.as_str(), c.text.as_str(), c.by_hand, c.result)).collect::<Vec<_>>(),
-                   [("U1", "staff — opens B at once", false, Word::Pass), ("U2", "staff — prints | saves", true, Word::NoResult), ("S1", "hn is empty", false, Word::Fail)]);
+                   [("U1", "staff — opens B at once", false, Word::Pass), ("U2", "staff — prints | saves", true, Word::NoResult), ("S1", "no call", false, Word::Fail)]);
         assert!(r.failed(), "a failed case fails the task");
         assert_eq!(r.waiting(), ["U2"]);
     }

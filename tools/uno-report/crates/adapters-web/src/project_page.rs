@@ -69,7 +69,8 @@ pub(crate) fn project_page(p: &Project, i: usize, sessions_known: bool) -> Strin
         t(&format!("Done {done} of {total}"), &format!("เสร็จ {done} จาก {total}")));
     out += &activity_panel(&[p], sessions_known);
     out += &format!("<div class=\"ptabs\" role=\"tablist\"><button class=\"ptab on\" role=\"tab\" data-t=\"work\" aria-selected=\"true\">{}</button>\
-                     <button class=\"ptab\" role=\"tab\" data-t=\"stats\" aria-selected=\"false\" tabindex=\"-1\">{}</button></div>", t("Tasks", "งาน"), t("Stats", "สถิติ"));
+                     <button class=\"ptab\" role=\"tab\" data-t=\"tests\" aria-selected=\"false\" tabindex=\"-1\">{}</button>\
+                     <button class=\"ptab\" role=\"tab\" data-t=\"stats\" aria-selected=\"false\" tabindex=\"-1\">{}</button></div>", t("Tasks", "งาน"), t("Tests", "ผลเทส"), t("Stats", "สถิติ"));
 
     out += "<div class=\"tp on\" role=\"tabpanel\" data-tp=\"work\"><div class=\"hcols\"><div class=\"hmain\">";
     let mine = attention_at(i, p);
@@ -89,6 +90,7 @@ pub(crate) fn project_page(p: &Project, i: usize, sessions_known: bool) -> Strin
     out += &tasks_section(p);
     out += &open_deliverables(p);
     out += "</div>";
+    out += &format!("<div class=\"tp\" role=\"tabpanel\" data-tp=\"tests\">{}</div>", crate::tests_tab::tests_tab(p, i));
     // The charts live once, in the Stats view's block for this project; the page copies them in when shown.
     out + &format!("<div class=\"tp\" role=\"tabpanel\" data-tp=\"stats\"><div class=\"stats-src\" data-src=\"p{i}\"></div></div>")
 }

@@ -1,0 +1,41 @@
+{
+ "version": 1,
+ "steps": {
+  "commit": "0123456789abcdef0123456789abcdef01234567",
+  "uncommitted_changes": false,
+  "time": "2026-01-12T03:04:05Z",
+  "result": "fail",
+  "reason": null,
+  "flows": [
+   {
+    "name": "filter-day",
+    "scenarios": [
+     "U1"
+    ],
+    "result": "fail",
+    "failed_step": 6,
+    "why": "the text is not on the page"
+   },
+   {
+    "name": "filter-clear",
+    "scenarios": [
+     "U2"
+    ],
+    "result": "pass",
+    "failed_step": null,
+    "why": null
+   }
+  ],
+  "failed_before": false
+ },
+ "smoke": {
+  "commit": "0123456789abcdef0123456789abcdef01234567",
+  "uncommitted_changes": false,
+  "time": "2026-01-12T03:05:05Z",
+  "result": "pass",
+  "reason": null,
+  "flows": [],
+  "failed_before": false,
+  "pages": []
+ }
+}

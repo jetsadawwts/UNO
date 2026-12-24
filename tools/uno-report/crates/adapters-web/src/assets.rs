@@ -59,6 +59,13 @@ table.heat td,table.heat th{text-align:center}table.heat td:first-child,table.he
 .qrow{display:flex;align-items:center;gap:12px;padding:10px 0;border-top:1px solid var(--line);font-size:14px}.qn{width:24px;font-weight:600;color:var(--muted)}.qt{flex:1 1 auto;min-width:0;overflow-wrap:anywhere}.qt small{display:block;color:var(--muted);font-size:12px}.qs{font-size:12px;padding:2px 10px;border-radius:99px;background:color-mix(in srgb,var(--muted) 14%,var(--card));white-space:nowrap}
 .kpis{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}.kpi-more{grid-column:1/-1;margin:0;font-size:12px;color:var(--muted);border-top:1px solid var(--line);padding-top:10px}.kpi{display:flex;flex-direction:column;font-size:13px;color:var(--muted)}.kpi b{font-size:24px;font-weight:600;color:var(--fg);line-height:1.2}
 .recent{list-style:none;margin:0;padding:0}.recent li{padding:8px 0;border-top:1px solid var(--line);display:flex;flex-direction:column;font-size:14px;overflow-wrap:anywhere}.recent small{color:var(--muted);font-size:12px}
+details.trow{margin:0;border-top:1px solid var(--line)}details.trow summary{display:grid;grid-template-columns:48px minmax(0,1fr) auto auto;gap:4px 16px;align-items:center;padding:12px 0;margin:0;font-weight:400;font-size:14px;list-style:none}details.trow summary::-webkit-details-marker{display:none}details.trow summary>b::before{content:'▸ ';color:var(--muted);font-weight:400}details.trow[open] summary>b::before{content:'▾ '}.trow summary>b{white-space:nowrap}.tr-t{min-width:0;overflow-wrap:anywhere}.tr-t small{display:block;color:var(--muted);font-size:12px}.tr-t small.wait{color:var(--fg)}.tr-r{display:flex;flex-direction:column;align-items:flex-start;gap:3px;min-width:92px}.tr-r small{color:var(--muted);font-size:12px}
+.tr-b{padding:0 0 14px 18px}.tr-b h3{font-size:13px;margin:10px 0 2px;font-weight:600}.tr-b p{margin:4px 0;font-size:13px;overflow-wrap:anywhere}.cases{list-style:none;margin:0;padding:0}.cases li{display:grid;grid-template-columns:104px minmax(0,1fr);gap:12px;align-items:start;padding:6px 0;font-size:14px}.cases li>span:last-child{overflow-wrap:anywhere}.cases .tag{justify-self:start}.cases small{display:block;color:var(--muted);font-size:12px}
+.r-ok{background:color-mix(in srgb,var(--c2) 20%,var(--card))}.r-bad{background:color-mix(in srgb,var(--c3) 26%,var(--card))}.r-warn{background:color-mix(in srgb,var(--c5) 20%,var(--card))}.r-none{background:color-mix(in srgb,var(--muted) 14%,var(--card))}
+.tnums{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.tnums .kpi{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 16px}.n-ok b{color:var(--c2)}.n-bad b{color:var(--c3)}.n-warn b{color:var(--c5)}.tskip{margin:-8px 0 0;font-size:13px}
+.shot-live{display:none;font:inherit;font-size:14px;min-height:40px;padding:6px 14px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--fg);cursor:pointer}.live .shot-live{display:inline-block}.live .shot-file{display:none}.shot-file{color:var(--muted)}
+#shotbox{width:min(1320px,94vw);max-width:none;max-height:92vh;padding:0;border:1px solid var(--line);border-radius:14px;background:var(--card);color:var(--fg)}#shotbox::backdrop{background:rgba(0,0,0,.55)}#shotbox header{position:sticky;top:0;display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 14px;background:var(--card);border-bottom:1px solid var(--line)}#shotbox header span{flex:1 1 200px;min-width:0;font-size:13px;overflow-wrap:anywhere}#shotbox button{font:inherit;font-size:14px;min-height:40px;padding:6px 14px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--fg);cursor:pointer}#shotbox img{display:block;max-width:100%;height:auto;margin:0 auto}#shotbox p{padding:14px}
+@media (max-width:600px){details.trow summary{grid-template-columns:48px minmax(0,1fr)}.tr-r{flex-direction:row;align-items:center;grid-column:2;min-width:0}.cases li{grid-template-columns:1fr;gap:4px}}
 details.more{margin-top:0}details.more summary{cursor:pointer;font-size:13px;color:var(--c1);padding-top:8px}
 .pcards{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:16px}.pcard{display:flex;flex-direction:column;gap:10px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px;color:var(--fg);text-decoration:none}.pcard:hover{border-color:var(--muted)}.pcard small{color:var(--muted)}.pc-top{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}.pc-top b{font-size:16px;overflow-wrap:anywhere}.pc-last{font-size:13px}
 .prog{display:block;height:8px;background:color-mix(in srgb,var(--muted) 16%,var(--card));border-radius:99px;overflow:hidden}.progfill{display:block;height:8px;background:var(--c2)}
@@ -219,7 +226,9 @@ function tfilter(pv,f){if(!pv)return;UI.tf[pv.id]=f;
 function bindDyn(){
  document.getElementById('psel').onchange=e=>showP(e.target.value);
  document.querySelectorAll('.back').forEach(b=>b.onclick=()=>showP('all'));
- document.querySelectorAll('[data-go]').forEach(r=>r.onclick=e=>{e.preventDefault();showP(r.dataset.go)});
+ document.querySelectorAll('[data-go]').forEach(r=>r.onclick=e=>{e.preventDefault();showP(r.dataset.go);if(!r.dataset.tab)return;
+  ptab(document.getElementById(r.dataset.go),r.dataset.tab);var d=document.querySelector('details[data-k="'+r.dataset.open+'"]');
+  if(d){var m=d.parentNode.closest('details');if(m)m.open=true;d.open=true;d.scrollIntoView({block:'center'});d.querySelector('summary').focus()}});
  document.querySelectorAll('.chip[data-f]').forEach(c=>c.onclick=()=>filter(c.dataset.f,true));
  document.querySelectorAll('.ptab').forEach(b=>{b.onclick=()=>ptab(b.closest('.pview'),b.dataset.t);
   b.onkeydown=e=>{if(e.key!=='ArrowRight'&&e.key!=='ArrowLeft')return;var tabs=[...b.parentNode.querySelectorAll('.ptab')],
@@ -664,7 +673,21 @@ show(S('manual',''),false)})();
 /// Live page only (`uno-report --serve`): pane updates over `/ws`; polling `/version` while the
 /// socket is down, reconnecting after 1, 2, 4 … 30 s. Runs after `JS` and uses its functions.
 pub(crate) const LIVE_JS: &str = r#"
-(function(){var lf=document.getElementById('liveflag');lf.hidden=false;
+(function(){var lf=document.getElementById('liveflag');lf.hidden=false;D.classList.add('live');
+// test pictures: one dialog outside the panes, so a live update does not close it
+var box=document.createElement('dialog');box.id='shotbox';box.setAttribute('aria-labelledby','shotname');
+box.innerHTML='<header><span id="shotname"></span><button data-d="-1"><span class="l-en">Previous</span><span class="l-th">ก่อนหน้า</span></button><button data-d="1"><span class="l-en">Next</span><span class="l-th">ถัดไป</span></button><button data-d="0"><span class="l-en">Close</span><span class="l-th">ปิด</span></button></header><img alt=""><p hidden><span class="l-en">This picture cannot be opened. It may have been replaced by a newer test run.</span><span class="l-th">เปิดภาพนี้ไม่ได้ อาจถูกแทนที่ด้วยผลเทสรอบใหม่</span></p>';
+document.body.appendChild(box);var shots={at:'',n:[],i:0,key:''},pic=box.querySelector('img'),lost=box.querySelector('p');
+pic.onerror=()=>{pic.hidden=true;lost.hidden=false};pic.onload=()=>{pic.hidden=false;lost.hidden=true};
+function showShot(d){shots.i=(shots.i+d+shots.n.length)%shots.n.length;var n=shots.n[shots.i];pic.alt=n;box.scrollTop=0;
+ document.getElementById('shotname').textContent=(shots.i+1)+'/'+shots.n.length+' · '+shots.at+' · '+n;
+ pic.src='/shot/'+shots.at.split('/').map(encodeURIComponent).join('/')+'/'+encodeURIComponent(n)}
+document.addEventListener('click',e=>{var b=e.target.closest('.shot-live');if(!b)return;
+ shots={at:b.dataset.shots,n:b.dataset.names.split(','),i:0};box.querySelectorAll('[data-d="-1"],[data-d="1"]').forEach(x=>x.hidden=shots.n.length<2);showShot(0);box.showModal()});
+box.addEventListener('click',e=>{if(e.target===box){box.close();return}var b=e.target.closest('button');if(b)+b.dataset.d?showShot(+b.dataset.d):box.close()});
+box.addEventListener('keydown',e=>{if(e.key==='ArrowRight')showShot(1);if(e.key==='ArrowLeft')showShot(-1)});
+// the button may be a new node after an update: find it again by its task
+box.addEventListener('close',()=>{pic.removeAttribute('src');var b=document.querySelector('.shot-live[data-shots="'+CSS.escape(shots.at)+'"]');if(b)b.focus()});
 var st=document.createElement('style');st.textContent='#liveflag .l-poll{display:none}#liveflag.poll .l-on{display:none}#liveflag.poll .l-poll{display:inline}#liveflag.poll .ld{background:var(--c4);box-shadow:none}';document.head.appendChild(st);
 var lp=document.createElement('span');lp.className='l-poll';lp.innerHTML='<span class="l-en">Polling</span><span class="l-th">ตรวจเป็นระยะ</span>';lf.appendChild(lp);
 function setState(s){lf.classList.toggle('poll',s==='poll');lf.classList.toggle('off',s==='off');lf.dataset.state=s}

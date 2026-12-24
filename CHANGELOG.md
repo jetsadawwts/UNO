@@ -2,6 +2,18 @@
 
 Newest first. Each entry: what changed, why, and what to do after updating.
 
+## v0.5.60 — 2026-12-24
+**The dashboard shows what was tested, what failed and what waits for you, and screen steps can compare a value and pick between two buttons with the same name.** Spec: `docs/superpowers/specs/2026-12-24-test-results-design.md`, plan: `docs/superpowers/plans/2026-12-24-test-results.md`.
+- **Why:** results of v0.5.59 were only in files, so nobody saw them. Real use (rbt-chatbot-app T61, T64) also showed that a script could not prove "same chat", that two buttons named alike made a case `hand`, and that two hooks refused harmless commands.
+- **Tests tab** on each project page, between Tasks and Stats: how many tasks passed, failed or have no screen result, then every task newest first. Open one for its scenarios (words from the plan), its screen flows with the failed step, and its pictures. The screen result comes from `screen.json` only, never from a report; the tab does not judge C4 again. Results of another commit are not mixed in.
+- **Home page:** a failed test and an unanswered `hand` check of a task that is not closed are in "Needs attention"; a click opens that task in the Tests tab.
+- **Pictures** open in the page only while `uno-report --serve` runs. The saved HTML file says how many there are and holds none, and no link to them. The new address `/shot/…` answers this page only, reads nothing outside `evidence/<task>/raw/`, and follows no links.
+- **Screen steps, compare:** `note last request "…" field "thread_id" as room`, then `expect last request "…" field "thread_id" same as room` (or `not same as`). The value stays in memory for that flow; it is never printed or stored.
+- **Screen steps, same name:** `click button "New chat" 1 of 2` (also `fill` and `select`). It fails when the page does not show exactly that many.
+- **Hooks:** `guard_plan` lets Python and Node read `screen.json` (writing it stays blocked). `guard_links` no longer takes a division sign in `python3 -c` / `node -e` code, or text for `echo`, `printf` and `tr`, for the root folder (macOS only).
+- **Limits:** tasks tested before v0.5.59 show "No screen result". Scenario texts are in the plan's language. A division sign in a heredoc is still refused while projects are linked. The screens tab shows results; it cannot start a test.
+- **After updating:** `cargo install --path ~/UNO/uno/tools/uno-report --force --locked`, update `core@uno`, restart `uno-report --serve` and sessions, and copy both manuals from `Claude outputs/test-results/` to `~/UNO/data/`. Plans and results of v0.5.59 keep working.
+
 ## v0.5.59 — 2026-12-23
 **UNO tests screens by clicking again, plans start from real situations, and no report says "pass" for a screen nobody tested.** Spec: `docs/superpowers/specs/2026-12-23-screen-tests-design.md`, plan: `docs/superpowers/plans/2026-12-23-screen-tests.md`.
 - **Why:** until 28 Nov 2026 screens were tested by hand-driving the built-in browser. v0.5.31 took the browser from Uno and v0.5.32 gave members a capture script that never clicks, so flows that need clicking stopped being tested. On top of that an old profile's `Main pages` could not be opened, a Mac without Playwright was noticed by nobody, and `VERIFY: PASS` was allowed with the screens not done.

@@ -96,6 +96,24 @@ def main():
             swaps = pg.evaluate("window.unoSwaps||0") - before
             check("50 quick writes → at most 3 swaps", 1 <= swaps <= 3, f"swaps={swaps}")
 
+            # v0.5.60: from the home item to the failed task, its picture, and a new result while both are open
+            pg.evaluate("showP('all')")
+            pg.click("#all a.att[data-open='t-alpha-T2']")
+            row = "details[data-k='t-alpha-T2']"
+            opened = pg.evaluate(f'document.querySelector("{row}").open') and pg.is_visible(row + " .cases")
+            pg.click(row + " .shot-live")
+            size = until(lambda: pg.evaluate("document.querySelector('#shotbox img').naturalWidth") == 40, 5)
+            check("home item → Tests tab, task open, picture shows", opened and size is not None and "1/2" in pg.inner_text("#shotname"), f"opened={opened}, size={size}")
+            pg.keyboard.press("ArrowRight")
+            f = data / "alpha" / "evidence" / "T2" / "screen.json"
+            f.write_text(f.read_text(encoding="utf-8").replace('"fail"', '"pass"'), encoding="utf-8")
+            new = until(lambda: "Pass 2/2" in pg.evaluate(f'document.querySelector("{row}").textContent'), 5)
+            stay = pg.evaluate(f'document.getElementById("shotbox").open && document.querySelector("{row}").open')
+            check("new result arrives, row and picture stay open", new is not None and stay and "2/2 · " in pg.inner_text("#shotname"), f"t={new}, stay={stay}")
+            pg.keyboard.press("Escape")
+            back = until(lambda: pg.evaluate("!document.getElementById('shotbox').open && document.activeElement.dataset.shots") == "alpha/T2", 2)
+            check("Escape closes the picture and gives focus back", back is not None and not errors, f"{back}, errors={errors}")
+
             proc.terminate()
             proc.wait()
             off = until(lambda: pg.get_attribute("#liveflag", "data-state") == "off", 10)

@@ -1,0 +1,22 @@
+{
+ "version": 1,
+ "steps": {
+  "commit": "0123456789abcdef0123456789abcdef01234567",
+  "uncommitted_changes": false,
+  "time": "2026-01-11T03:04:05Z",
+  "result": "pass",
+  "reason": null,
+  "flows": [
+   {
+    "name": "log-in",
+    "scenarios": [
+     "U1"
+    ],
+    "result": "pass",
+    "failed_step": null,
+    "why": null
+   }
+  ],
+  "failed_before": false
+ }
+}

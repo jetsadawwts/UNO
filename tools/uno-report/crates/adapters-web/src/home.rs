@@ -13,6 +13,8 @@ const ATTN_SHOWN: usize = 8;
 fn kind_tag(k: AttnKind) -> String {
     let (en, th, class) = match k {
         AttnKind::Escalated => ("Escalated", "ตัดสินใจ", "k-esc"),
+        AttnKind::Test => ("Tests", "ผลเทส", "k-esc"),
+        AttnKind::Hand => ("Your check", "กดเอง", "k-sub"),
         AttnKind::Hooks => ("Hooks", "hook", "k-esc"),
         AttnKind::Model => ("Model", "โมเดล", "k-model"),
         AttnKind::Deliverables => ("Subtasks", "งานย่อย", "k-sub"),
@@ -33,7 +35,12 @@ pub(crate) fn origin_badge(origin: &Option<(String, String)>) -> String {
 fn att_row(a: &Attn, link: bool) -> String {
     let inner = format!("{}<span class=\"att-t\">{}{}</span><span class=\"att-p\">{}</span>", kind_tag(a.kind), t(&a.en, &a.th), origin_badge(&a.origin), esc(&a.project));
     if link && !a.pid.is_empty() {
-        format!("<a class=\"att\" href=\"#\" data-go=\"{}\">{inner}</a>", esc(&a.pid))
+        // a test item opens the project's Tests tab at its task
+        let tab = match (a.kind, &a.task) {
+            (AttnKind::Test | AttnKind::Hand, Some(task)) => format!(" data-tab=\"tests\" data-open=\"t-{}-{}\"", esc(&a.project), esc(task)),
+            _ => String::new(),
+        };
+        format!("<a class=\"att\" href=\"#\" data-go=\"{}\"{tab}>{inner}</a>", esc(&a.pid))
     } else {
         format!("<div class=\"att\">{inner}</div>")
     }
@@ -241,10 +248,14 @@ pub(crate) fn home_view_with(projects: &[Project], sessions_known: bool, team_er
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum AttnKind {
     Escalated,
+    /// A test of an open task failed (v0.5.60).
+    Test,
     /// A live session reports hooks from another plugin version than this dashboard's.
     Hooks,
     Model,
     Deliverables,
+    /// A scenario only the owner can check (v0.5.60).
+    Hand,
     Approval,
 }
 
@@ -295,6 +306,7 @@ pub(crate) fn attention_at(i: usize, p: &Project) -> Vec<Attn> {
             out.push(item(AttnKind::Escalated, Some(&t.id), format!("{} is escalated: {}", t.id, t.title),
                           format!("{} ต้องให้คุณตัดสินใจ: {}", t.id, t.title)));
         }
+        out.extend(crate::tests_tab::test_items(p, &item));
         let mut versions: Vec<&str> = p.live.iter().map(|l| l.version.as_str())
             .filter(|v| !v.is_empty() && *v != crate::views::VERSION).collect();
         versions.sort();

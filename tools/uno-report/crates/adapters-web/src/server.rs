@@ -5,9 +5,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
-use axum::extract::{Request, State};
+use axum::extract::{Path, Request, State};
 use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE, HOST, ORIGIN, REFERRER_POLICY, X_CONTENT_TYPE_OPTIONS};
-use axum::http::{HeaderMap, HeaderValue, StatusCode};
+use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
@@ -99,6 +99,7 @@ where
             .layer(middleware::from_fn(api::declared_size))
             .route("/", get(page::<S, M, P, C, F, T, V>))
             .route("/version", get(version::<S, M, P, C, F, T, V>))
+            .route("/shot/{project}/{task}/{name}", get(shot::<S, M, P, C, F, T, V>))
             .route("/ws", get(socket::<S, M, P, C, F, T, V>))
             .fallback(|| async { plain(StatusCode::NOT_FOUND, "not found") })
             .method_not_allowed_fallback(|| async { plain(StatusCode::METHOD_NOT_ALLOWED, "method not allowed") })
@@ -186,6 +187,27 @@ where
     .await
     .unwrap_or_default();
     ([(CONTENT_TYPE, "text/plain")], sig).into_response()
+}
+
+/// One test picture (v0.5.60). Only for this page: another site open in the same browser is refused, also when it only
+/// embeds the picture. The store checks the names and reads nothing outside `evidence/<task>/raw/`.
+async fn shot<S, M, P, C, F, T, V>(State(sh): St<S, M, P, C, F, T, V>, headers: HeaderMap, Path((project, task, name)): Path<(String, String, String)>) -> Response
+where
+    S: ProjectStore + Send + Sync + 'static,
+    M: ManualSource + Send + Sync + 'static,
+    P: SessionProbe + Send + Sync + 'static,
+    C: Clock + Send + Sync + 'static,
+    F: Fn() -> String + Send + Sync + 'static,
+    T: SettingsStore + Send + Sync + 'static,
+    V: AuthVault + Send + Sync + 'static,
+{
+    if headers.get("sec-fetch-site").is_some_and(|v| v != "same-origin" && v != "none") {
+        return plain(StatusCode::FORBIDDEN, "forbidden");
+    }
+    match tokio::task::spawn_blocking(move || sh.server.store.shot(&project, &task, &name)).await {
+        Ok(Some(png)) => ([(CONTENT_TYPE, "image/png"), (HeaderName::from_static("cross-origin-resource-policy"), "same-origin")], png).into_response(),
+        _ => plain(StatusCode::NOT_FOUND, "not found"),
+    }
 }
 
 async fn socket<S, M, P, C, F, T, V>(State(sh): St<S, M, P, C, F, T, V>, headers: HeaderMap, up: WebSocketUpgrade) -> Response
