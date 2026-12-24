@@ -464,10 +464,10 @@ def main():
             check("D allow (case-fold): Read README in another case", d(read("Read", os.path.join(upper, "README.md"))), None)
             # v0.5.60: a division sign or a printed text is not the root folder (macOS compares by parts, so "/" holds every link)
             for cmd in ("python3 -c 'print(4 / 2)'", "python3 -c 'print(9 // 2, a / b)'", "node -e 'x = a / b'", "echo a / b", "printf '%s' 'a .. b'",
-                        "tr '/' ' ' < README.md", "echo done; echo /"):
+                        "tr '/' ' ' < README.md", "echo done; echo /", "echo a / b; cat README.md"):
                 check(f"v60 allow: {cmd}", d(bash(cmd)), None)
             for cmd in ("rm -rf /", "cp -r / /tmp/x", "find / -delete", "bash -c 'rm -rf / x'", "python3 -c \"import os; os.system('rm -rf / x')\"",
-                        "python3 -c \"import shutil; shutil.rmtree('/')\"", "python3 -c \"import os; os.listdir('/')\"", "echo $(rm -rf /)", "echo / | xargs rm -rf", "echo rm -rf / | sh", "printf '%s' 'rm -rf /' | bash", "echo x; rm -rf /",
+                        "python3 -c \"import shutil; shutil.rmtree('/')\"", "python3 -c \"import os; os.listdir('/')\"", "echo $(rm -rf /)", "echo / | xargs rm -rf", "rm -rf $(echo /)", "rm -rf $(echo ..)", "D=$(echo ..); rm -rf $D/web*", "for d in $(echo ..); do rm -rf $d/*; done", "echo .. > /tmp/l; rm -rf $(cat /tmp/l)", "echo .. | python3 clean.py", "D=`echo ..`; rm -rf $D", "echo ..; rm -rf x", "echo rm -rf / | sh", "printf '%s' 'rm -rf /' | bash", "echo x; rm -rf /",
                         "echo x > ../web-portal/f", "echo ../web-portal/docs > /tmp/o", "ls -R /", "python3 -c 'print(4 / 2)' /",
                         "cd .uno; python3 -c \"import shutil; shutil.rmtree('..')\"", "cd .uno; git -C .. status"):
                 check(f"v60 deny: {cmd}", denied(bash(cmd)), True)

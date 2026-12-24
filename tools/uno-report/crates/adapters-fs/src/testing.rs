@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use domain::{test_result, Flow, Part, Sources, TestResult, Word};
 
-/// A larger text file is treated as missing.
+/// A larger `screen.json` is unreadable; of a longer report or plan only this much is read.
 const MAX_TEXT: u64 = 256 * 1024;
 /// A larger picture is not served.
 const MAX_SHOT: u64 = 10 * 1024 * 1024;
@@ -20,12 +20,15 @@ pub fn shot_ok(name: &str) -> bool {
     name.len() <= 120 && name.strip_suffix(".png").is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'))
 }
 
-fn text(p: &Path) -> Option<String> {
+/// The first `MAX_TEXT` bytes; a broken character does not lose the file. None when it is not a file or, with `whole`, when it is longer.
+fn text(p: &Path, whole: bool) -> Option<String> {
     let m = fs::metadata(p).ok()?;
-    if !m.is_file() || m.len() > MAX_TEXT {
+    if !m.is_file() || whole && m.len() > MAX_TEXT {
         return None;
     }
-    String::from_utf8(fs::read(p).ok()?).ok()
+    let mut data = Vec::new();
+    fs::File::open(p).ok()?.take(MAX_TEXT).read_to_end(&mut data).ok()?;
+    Some(String::from_utf8_lossy(&data).into_owned())
 }
 
 fn part(doc: &serde_json::Value, name: &str) -> Option<Part> {
@@ -69,12 +72,13 @@ fn task_dirs(project: &Path) -> Vec<(String, PathBuf)> {
 /// Newest first; tasks of the same time by the higher number.
 pub fn test_results(project: &Path) -> Vec<TestResult> {
     let mut out: Vec<TestResult> = task_dirs(project).into_iter().rev().filter_map(|(task, dir)| {
-        let doc = text(&dir.join("screen.json")).and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok()).unwrap_or_default();
-        let written = fs::metadata(dir.join("delta-verify.md")).ok().and_then(|m| m.modified().ok())
+        let json = dir.join("screen.json");
+        let doc = text(&json, true).and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok()).unwrap_or_default();
+        let written = fs::metadata(dir.join("delta-verify.md")).or_else(|_| fs::metadata(&json)).ok().and_then(|m| m.modified().ok())
             .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| domain::format_time(d.as_secs() as i64)).unwrap_or_default();
         test_result(Sources {
-            plan: text(&project.join("plans").join(format!("{task}.md"))),
-            verify: text(&dir.join("delta-verify.md")), hand: text(&dir.join("hand-checks.md")),
+            plan: text(&project.join("plans").join(format!("{task}.md")), false),
+            verify: text(&dir.join("delta-verify.md"), false), hand: text(&dir.join("hand-checks.md"), false), screen_file: json.is_file(),
             steps: part(&doc, "steps"), smoke: part(&doc, "smoke"), written, shots: shots(&dir.join("raw")), task,
         })
     }).collect();
@@ -142,6 +146,13 @@ mod tests {
         assert_eq!(test_results(&r.join("p"))[0].flows.len(), 0);
         fs::write(&f, [0xff, 0xfe]).unwrap();
         assert_eq!(test_results(&r.join("p")).len(), 1);
+        fs::remove_file(r.join("p/evidence/T1/delta-verify.md")).unwrap();
+        assert_eq!(test_results(&r.join("p"))[0].screen, Screen::NoResult, "a broken file alone is still a row");
+        assert!(!test_results(&r.join("p"))[0].time.is_empty());
+        for tail in [vec![0xffu8], vec![b'x'; 300 * 1024]] {
+            fs::write(r.join("p/evidence/T1/delta-verify.md"), [b"CODE: FAIL \xe2\x80\x94 3 failed\n".to_vec(), tail].concat()).unwrap();
+            assert!(test_results(&r.join("p"))[0].failed(), "a bad byte or a long report does not hide a failure");
+        }
         let _ = fs::remove_dir_all(&r);
     }
 

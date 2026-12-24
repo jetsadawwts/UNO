@@ -32,6 +32,8 @@ fn screen_note(s: &Screen) -> Option<(String, String)> {
         Screen::NotDone(code) => Some(match code.as_str() {
             "by-hand" => ("you test the screens by hand".into(), "หน้าจองานนี้คุณเทสเอง".into()),
             "steps-not-run" => ("the plan's steps were never run".into(), "ยังไม่ได้รันขั้นตอนในแผน".into()),
+            "smoke-not-run" => ("the main pages were never checked (smoke)".into(), "ยังไม่ได้เช็กหน้าหลัก (smoke)".into()),
+            "two-commits" => ("the steps and the smoke check ran on different commits".into(), "ขั้นตอนกับ smoke รันคนละ commit".into()),
             "not-every-flow" => ("not every flow was run".into(), "ยังรันไม่ครบทุก flow".into()),
             "interact-not-allowed" => ("clicking is not allowed in the profile".into(), "profile ยังไม่เปิดให้คลิก".into()),
             "plan-not-approved" => ("the plan is not approved".into(), "แผนยังไม่อนุมัติ".into()),
@@ -48,6 +50,7 @@ fn word_tag(w: Word) -> String {
         Word::Fail => ("Failed", "ตก", BAD),
         Word::NotDone => ("Not done", "ยังไม่ได้เทส", WARN),
         Word::NotRun => ("Not run", "ไม่ได้รัน", NONE),
+        Word::FlowFailed => ("Screen flow failed", "flow หน้าจอไม่ผ่าน", WARN),
         Word::NoResult => ("No result", "ไม่มีผล", NONE),
     };
     format!("<span class=\"tag {c}\">{}</span>", t(en, th))
@@ -85,6 +88,17 @@ fn shots(p: &Project, r: &TestResult) -> String {
             t(&format!("{n} {noun} (open with --serve)"), &format!("{n} ภาพ (เปิดดูได้ตอนรัน --serve)")))
 }
 
+/// The saved file leaves this machine: the picture buttons and their names are taken out of it.
+pub(crate) fn without_shot_names(mut page: String) -> String {
+    const HEAD: &str = "<button class=\"shot-live\"";
+    const END: &str = "</button>";
+    while let Some(i) = page.find(HEAD) {
+        let Some(n) = page[i..].find(END) else { break };
+        page.replace_range(i..i + n + END.len(), "");
+    }
+    page
+}
+
 fn task_row(p: &Project, r: &TestResult) -> String {
     let title = p.tasks.iter().find(|x| x.id == r.task).map(|x| short(&x.title, 120)).unwrap_or_default();
     let (en, th, class) = screen_words(r);
@@ -107,6 +121,10 @@ fn task_row(p: &Project, r: &TestResult) -> String {
     if let Some((en, th)) = screen_note(&r.screen) {
         out += &format!("<p class=\"muted\">{}: {}</p>", t("Screen", "หน้าจอ"), t(&en, &th));
     }
+    if !r.code_commit.is_empty() && r.code.is_some() {
+        let c = esc(r.code_commit.get(..7).unwrap_or(""));
+        out += &format!("<p class=\"muted\">{} <code>{c}</code></p>", t("The code failed on another commit:", "เทสโค้ดตกที่อีก commit:"));
+    }
     if let Some((_, detail)) = r.code.as_ref().filter(|(_, d)| !d.is_empty()) {
         out += &format!("<p class=\"muted\">{}: {}</p>", t("Code", "โค้ด"), esc(detail));
     }
@@ -121,13 +139,14 @@ fn task_row(p: &Project, r: &TestResult) -> String {
     out + &shots(p, r) + "</div></details>"
 }
 
-/// The three numbers: every task with results counts once, or not at all when its screens need no test.
+/// The three numbers: every task with results counts once, or not at all when its screens need no test. "Passed" needs
+/// both the code and the screens; whatever did not fail and is not a full pass is incomplete.
 fn counts(rs: &[TestResult]) -> [usize; 4] {
     let mut n = [0; 4];
     for r in rs {
         n[match r.screen {
             _ if r.failed() => 1,
-            Screen::Pass | Screen::Flaky => 0,
+            _ if r.passed() => 0,
             Screen::NotNeeded(_) => 3,
             _ => 2,
         }] += 1;
@@ -142,7 +161,7 @@ pub(crate) fn tests_tab(p: &Project, i: usize) -> String {
     }
     let [ok, bad, none, skip] = counts(&p.tests);
     let mut out = String::from("<div class=\"tnums\">");
-    for (n, en, th, c) in [(ok, "Passed", "ผ่าน", "n-ok"), (bad, "Failed", "ตก", "n-bad"), (none, "No screen result", "ยังไม่มีผลหน้าจอ", "n-warn")] {
+    for (n, en, th, c) in [(ok, "Passed", "ผ่าน", "n-ok"), (bad, "Failed", "ตก", "n-bad"), (none, "Incomplete", "ผลยังไม่ครบ", "n-warn")] {
         out += &format!("<div class=\"kpi {c}\"><b>{n}</b>{}</div>", t(en, th));
     }
     out += "</div>";
@@ -225,9 +244,10 @@ mod tests {
         let mut p = sample();
         p.tests.push(res("T1", Screen::NotNeeded("API only".into()), vec![]));
         p.tests.push(res("T2", Screen::Flaky, vec![]));
-        assert_eq!(counts(&p.tests), [2, 1, 2, 1]);
+        p.tests.push(TestResult { code: None, ..res("T4", Screen::Pass, vec![]) });
+        assert_eq!(counts(&p.tests), [2, 1, 3, 1], "a passed screen without a code result is incomplete");
         let h = tests_tab(&p, 0);
-        assert!(h.contains("n-ok\"><b>2</b>") && h.contains("n-bad\"><b>1</b>") && h.contains("n-warn\"><b>2</b>") && h.contains("1 more need no screen test"));
+        assert!(h.contains("n-ok\"><b>2</b>") && h.contains("n-bad\"><b>1</b>") && h.contains("n-warn\"><b>3</b>") && h.contains("1 more need no screen test"));
         p.tests = vec![TestResult { code: Some((Word::Fail, String::new())), ..res("T3", Screen::Pass, vec![]) }];
         assert_eq!(counts(&p.tests), [0, 1, 0, 0], "a passed screen does not hide failed code");
     }
@@ -276,6 +296,8 @@ mod tests {
         let h = tests_tab(&sample(), 0);
         assert!(h.contains("data-shots=\"x/T64\" data-names=\"a-1280.png,b-1280.png\"") && h.contains("2 images (open with --serve)"));
         assert!(!h.contains("/shot/") && !h.contains("<img") && !h.contains("href"));
+        let file = without_shot_names(h);
+        assert!(!file.contains("a-1280") && !file.contains("shot-live") && file.contains("2 images (open with --serve)"), "names stay on this machine");
     }
 
     #[test]

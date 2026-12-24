@@ -12,6 +12,8 @@ pub enum Word {
     NotDone,
     /// `CODE: NOT RUN`: the plan asked for no code tests.
     NotRun,
+    /// The report says pass, but a screen flow that names this scenario did not.
+    FlowFailed,
     #[default]
     NoResult,
 }
@@ -46,6 +48,7 @@ pub struct Case {
     pub id: String,
     pub text: String,
     pub by_hand: bool,
+    pub on_screen: bool,
     pub result: Word,
 }
 
@@ -56,6 +59,8 @@ pub struct TestResult {
     pub commit: String,
     /// `CODE:` of the verify report with what follows the word; None when there is no such line.
     pub code: Option<(Word, String)>,
+    /// The report's own commit when it is not `commit` (only a failure is shown then), else empty.
+    pub code_commit: String,
     pub screen: Screen,
     pub flows: Vec<Flow>,
     pub cases: Vec<Case>,
@@ -66,6 +71,11 @@ pub struct TestResult {
 impl TestResult {
     pub fn failed(&self) -> bool {
         self.screen == Screen::Fail || self.code.as_ref().is_some_and(|(w, _)| *w == Word::Fail) || self.cases.iter().any(|c| c.result == Word::Fail)
+    }
+
+    /// Code and screens passed for the same commit. Everything else that did not fail is incomplete.
+    pub fn passed(&self) -> bool {
+        !self.failed() && matches!(self.screen, Screen::Pass | Screen::Flaky) && matches!(self.code, Some((Word::Pass | Word::NotRun, _)))
     }
 
     /// Ids of the scenarios only the owner can check and has not answered for this commit.
@@ -98,7 +108,9 @@ pub struct Sources {
     pub hand: Option<String>,
     pub steps: Option<Part>,
     pub smoke: Option<Part>,
-    /// When the report was written, for a task without `screen.json`.
+    /// `screen.json` exists, readable or not.
+    pub screen_file: bool,
+    /// When the report (or an unreadable `screen.json`) was written.
     pub written: String,
     pub shots: Vec<String>,
 }
@@ -135,6 +147,32 @@ fn same_commit(a: &str, b: &str) -> bool {
     !a.is_empty() && !b.is_empty() && (a.starts_with(b) || b.starts_with(a))
 }
 
+/// The plan as its reader sees it: HTML comments, code fences and approval lines are gone (as in `screen_plan.py`).
+fn visible(plan: &str) -> String {
+    let (mut out, mut fence, mut comment) = (String::new(), String::new(), false);
+    for line in plan.lines().filter(|l| !l.starts_with("Approved-by:")) {
+        let bare = line.trim_start();
+        let mark: String = bare.chars().next().filter(|c| "`~".contains(*c)).map(|c| bare.chars().take_while(|x| *x == c).collect()).unwrap_or_default();
+        if !comment && mark.len() >= 3 && (fence.is_empty() || mark.starts_with(&fence)) {
+            fence = if fence.is_empty() { mark } else { String::new() };
+        } else if fence.is_empty() {
+            let mut rest = line;
+            while !rest.is_empty() {
+                let (kept, after) = rest.split_once(if comment { "-->" } else { "<!--" }).map_or((rest, None), |(a, b)| (a, Some(b)));
+                if !comment { out += kept; }
+                match after { Some(a) => { comment = !comment; rest = a } None => break }
+            }
+        }
+        out.push('\n');
+    }
+    out
+}
+
+/// Names of the flows in `## Screen steps`.
+fn plan_flows(plan: &str) -> Vec<&str> {
+    section(plan, "screen steps").into_iter().filter_map(|l| l.trim().strip_prefix("### ")).filter_map(|h| h.split(['(', ' ']).next()).filter(|n| !n.is_empty()).collect()
+}
+
 /// Lines of `## <title>`.
 fn section<'a>(plan: &'a str, title: &str) -> Vec<&'a str> {
     let mut inside = false;
@@ -165,7 +203,7 @@ fn plan_cases(plan: &str) -> Vec<Case> {
         .filter(|c| c.len() >= 6 && is_id(&c[0]))
         .map(|c| {
             let text = if c[0].starts_with('U') { format!("{} — {}", c[1], c[2]) } else { c[3].clone() }; // what must hold: "passed" then reads right
-            Case { id: c[0].clone(), text: clip(&text, CASE_TEXT), by_hand: c[5].to_lowercase().starts_with("hand"), result: Word::NoResult }
+            Case { id: c[0].clone(), text: clip(&text, CASE_TEXT), by_hand: c[5].to_lowercase().starts_with("hand"), on_screen: c[5].contains("screen"), result: Word::NoResult }
         })
         .collect()
 }
@@ -173,22 +211,23 @@ fn plan_cases(plan: &str) -> Vec<Case> {
 /// `- On screen: <level> — <reason>` of the plan.
 fn plan_level(plan: &str) -> Option<(String, String)> {
     let v = section(plan, "verification").into_iter().find_map(|l| l.trim_start().strip_prefix("- On screen:"))?;
-    let v = v.split("<!--").next().unwrap_or("");
     let (level, reason) = v.split_once('—').unwrap_or((v, ""));
-    Some((level.trim().to_lowercase(), clip(reason.trim(), 120)))
+    let (level, reason) = (level.trim().to_lowercase(), clip(reason.trim(), 120));
+    // `none` and `by-hand` count only with a reason
+    (!(matches!(level.as_str(), "none" | "by-hand") && (reason.is_empty() || reason.starts_with('<')))).then_some((level, reason))
 }
 
-fn judge(level: Option<&(String, String)>, steps: Option<&Part>, smoke: Option<&Part>, flows: &[Flow]) -> Screen {
+fn judge(level: Option<&(String, String)>, steps: Option<&Part>, smoke: Option<&Part>, flows: &[Flow], planned: &[&str]) -> Screen {
     let name = level.map(|(l, _)| l.as_str()).unwrap_or("");
-    if name == "none" {
-        return Screen::NotNeeded(level.map(|(_, r)| r.clone()).unwrap_or_default());
-    }
     let steps = steps.filter(|_| name != "smoke");
     let parts: Vec<&Part> = steps.into_iter().chain(smoke).collect();
     if flows.iter().any(|f| f.result == Word::Fail) || parts.iter().any(|p| p.result == "fail") {
-        return Screen::Fail;
+        return Screen::Fail; // before anything else: a recorded failure is never hidden by the plan's level
     }
-    if name == "by-hand" && parts.is_empty() {
+    if name == "none" {
+        return Screen::NotNeeded(level.map(|(_, r)| r.clone()).unwrap_or_default());
+    }
+    if name == "by-hand" {
         return Screen::NotDone("by-hand".into());
     }
     if parts.is_empty() {
@@ -197,10 +236,17 @@ fn judge(level: Option<&(String, String)>, steps: Option<&Part>, smoke: Option<&
     if name == "steps" && steps.is_none() {
         return Screen::NotDone("steps-not-run".into());
     }
+    if name == "steps" && smoke.is_none() {
+        return Screen::NotDone("smoke-not-run".into());
+    }
+    if parts.iter().any(|p| !same_commit(&p.commit, &parts[0].commit)) {
+        return Screen::NotDone("two-commits".into());
+    }
     if let Some(p) = parts.iter().find(|p| p.result != "pass") {
         return Screen::NotDone(if p.reason.is_empty() { "other".into() } else { p.reason.clone() });
     }
-    if flows.iter().any(|f| f.result != Word::Pass) {
+    let passed = |n: &str| flows.iter().any(|f| f.name == n && f.result == Word::Pass);
+    if flows.iter().any(|f| f.result != Word::Pass) || steps.is_some() && planned.iter().any(|n| !passed(n)) {
         return Screen::NotDone("not-every-flow".into());
     }
     if parts.iter().any(|p| p.failed_before) { Screen::Flaky } else { Screen::Pass }
@@ -208,33 +254,39 @@ fn judge(level: Option<&(String, String)>, steps: Option<&Part>, smoke: Option<&
 
 /// None when the task has no test files at all.
 pub fn test_result(s: Sources) -> Option<TestResult> {
-    if s.verify.is_none() && s.hand.is_none() && s.steps.is_none() && s.smoke.is_none() {
+    if s.verify.is_none() && s.hand.is_none() && s.steps.is_none() && s.smoke.is_none() && !s.screen_file {
         return None;
     }
-    let plan = s.plan.unwrap_or_default();
+    let plan = visible(&s.plan.unwrap_or_default());
     let level = plan_level(&plan);
     let ran = s.steps.as_ref().or(s.smoke.as_ref());
     let verify = s.verify.unwrap_or_default();
     let report = commit_of(&verify).to_string();
-    let commit = ran.map(|p| p.commit.clone()).filter(|c| !c.is_empty()).unwrap_or_else(|| report.clone());
+    let hand = s.hand.unwrap_or_default();
+    let commit = [ran.map(|p| p.commit.as_str()).unwrap_or(""), &report, commit_of(&hand)].into_iter().find(|c| !c.is_empty()).unwrap_or("").to_string();
     let time = ran.map(|p| p.time.clone()).filter(|t| !t.is_empty()).unwrap_or(s.written);
-    // a report about another commit than the screen run says nothing about this one
+    // a pass counts only for the commit of the screen run; a failure is kept whatever commit it is from
     let current = report.is_empty() && ran.is_none() || commit.is_empty() || same_commit(&report, &commit);
+    let keep = |w: Word, now: bool| if now || w == Word::Fail { w } else { Word::NoResult };
     let mut flows: Vec<Flow> = s.steps.as_ref().map(|p| p.flows.clone()).unwrap_or_default();
     if let Some(p) = s.smoke.as_ref().filter(|p| flows.is_empty() || p.result == "fail") {
         let result = match p.result.as_str() { "pass" => Word::Pass, "fail" => Word::Fail, _ => Word::NotDone };
         flows.push(Flow { name: "smoke".into(), result, ..Default::default() });
     }
-    let hand = s.hand.unwrap_or_default();
     let answered = same_commit(commit_of(&hand), &commit);
     let mut cases = plan_cases(&plan);
     for c in &mut cases {
-        let text = if c.by_hand { answered.then_some(hand.as_str()) } else { current.then_some(verify.as_str()) };
-        c.result = text.and_then(|t| said(t, &c.id)).map(|v| word(v).0).unwrap_or_default();
+        let (text, now) = if c.by_hand { (&hand, answered) } else { (&verify, current) };
+        c.result = keep(said(text, &c.id).map(|v| word(v).0).unwrap_or_default(), now);
+        if c.on_screen && c.result == Word::Pass {
+            let mine: Vec<Word> = flows.iter().filter(|f| f.scenarios.contains(&c.id)).map(|f| f.result).collect();
+            c.result = if mine.is_empty() { Word::NoResult } else if mine.iter().all(|w| *w == Word::Pass) { Word::Pass } else { Word::FlowFailed };
+        }
     }
     Some(TestResult {
-        screen: judge(level.as_ref(), s.steps.as_ref(), s.smoke.as_ref(), &flows),
-        code: if current { said(&verify, "CODE").map(word) } else { None },
+        screen: judge(level.as_ref(), s.steps.as_ref(), s.smoke.as_ref(), &flows, &plan_flows(&plan)),
+        code: said(&verify, "CODE").map(word).filter(|(w, _)| current || *w == Word::Fail),
+        code_commit: if current { String::new() } else { report.clone() },
         task: s.task, time, commit, flows, cases, shots: s.shots,
     })
 }
@@ -313,9 +365,59 @@ mod tests {
     }
 
     #[test]
-    fn a_report_about_another_commit_says_nothing() {
-        let r = test_result(Sources { verify: Some("COMMIT: fffffff\nCODE: PASS — 9 passed\nU1: PASS\n".into()), ..src() }).unwrap();
-        assert_eq!((r.code, r.cases[0].result), (None, Word::NoResult));
+    fn a_pass_from_another_commit_does_not_count_but_a_failure_is_never_dropped() {
+        let with = |v: &str| test_result(Sources { verify: Some(v.into()), ..src() }).unwrap();
+        let r = with("COMMIT: fffffff\nCODE: PASS — 9 passed\nU1: PASS\nS1: PASS\n");
+        assert_eq!((r.code.clone(), r.cases[0].result, r.passed()), (None, Word::NoResult, false));
+        for head in ["COMMIT: fffffff\n", ""] {
+            let r = with(&format!("{head}CODE: FAIL — 3 failed\nS1: FAIL\n"));
+            assert_eq!((r.code.clone().unwrap().0, r.cases[2].result, r.failed(), r.passed()), (Word::Fail, Word::Fail, true, false), "{head}");
+            assert_eq!(r.code_commit, head.trim_start_matches("COMMIT: ").trim());
+        }
+        assert!(with("COMMIT: 0123456\nCODE: PASS\nU1: PASS\nS1: PASS\n").passed());
+        assert!(with("COMMIT: 0123456\nCODE: NOT RUN — no code\n").passed());
+        assert!(!with("COMMIT: 0123456\nU1: PASS\n").passed(), "no word about the code");
+    }
+
+    #[test]
+    fn a_screen_case_passes_only_with_a_passed_flow() {
+        let r = test_result(Sources { steps: None, smoke: None, ..src() }).unwrap();
+        assert_eq!(r.cases[0].result, Word::NoResult, "the report alone is not proof");
+        let r = test_result(Sources { steps: part("fail", vec![flow("a", Word::Fail)]), ..src() }).unwrap();
+        assert_eq!(r.cases[0].result, Word::FlowFailed);
+        let r = test_result(Sources { steps: part("fail", vec![flow("a", Word::Pass), flow("b", Word::Fail)]), ..src() }).unwrap();
+        assert_eq!(r.cases[0].result, Word::FlowFailed, "every flow that names it");
+        let other = Flow { scenarios: vec!["U9".into()], ..flow("a", Word::Pass) };
+        assert_eq!(test_result(Sources { steps: part("pass", vec![other]), ..src() }).unwrap().cases[0].result, Word::NoResult);
+        assert_eq!(test_result(src()).unwrap().cases[0].result, Word::Pass);
+    }
+
+    #[test]
+    fn nothing_positive_without_the_files_to_support_it() {
+        let plan = |a: &str, b: &str| Some(PLAN.replace(a, b));
+        let lv = "- On screen: steps   <!-- one of the four -->";
+        let go = |p: Option<String>, st: Option<Part>, sm: Option<Part>| test_result(Sources { plan: p, steps: st, smoke: sm, ..src() }).unwrap().screen;
+        let ok = || part("pass", vec![flow("a", Word::Pass)]);
+        assert_eq!(go(plan(lv, "- On screen: by-hand — iOS"), None, part("pass", vec![])), Screen::NotDone("by-hand".into()));
+        assert_eq!(go(plan(lv, "- On screen: none — api"), part("fail", vec![flow("a", Word::Fail)]), None), Screen::Fail);
+        assert_eq!(go(plan(lv, "<!--\n- On screen: none — example\n-->\n- On screen: steps"), ok(), part("pass", vec![])), Screen::Pass);
+        assert_eq!(go(plan(lv, "```\n- On screen: none — example\n```\n- On screen: steps"), None, None), Screen::NoResult);
+        assert_eq!(go(plan(lv, "- On screen: none"), None, None), Screen::NoResult);
+        assert_eq!(go(Some(PLAN.into()), ok(), None), Screen::NotDone("smoke-not-run".into()));
+        let mut old = part("pass", vec![]);
+        old.as_mut().unwrap().commit = "fffffffff".into();
+        assert_eq!(go(Some(PLAN.into()), ok(), old), Screen::NotDone("two-commits".into()));
+        assert_eq!(go(plan("## Verification", "## Screen steps\n### a (U1)\n1. open /\n### zz (U1)\n1. open /\n## Verification"), ok(), part("pass", vec![])), Screen::NotDone("not-every-flow".into()));
+    }
+
+    #[test]
+    fn a_broken_screen_file_alone_is_a_row_and_a_hand_answer_is_not_lost() {
+        let r = test_result(Sources { task: "T9".into(), screen_file: true, written: "w".into(), ..Default::default() }).unwrap();
+        assert_eq!((r.screen.clone(), r.time.as_str(), r.passed()), (Screen::NoResult, "w", false));
+        let r = test_result(Sources { task: "T7".into(), plan: Some(PLAN.into()), verify: Some("VERIFY: x\n".into()), hand: Some("COMMIT: 0123456\nU2: FAIL — broken\n".into()), ..Default::default() }).unwrap();
+        assert_eq!((r.cases[1].result, r.waiting().len()), (Word::Fail, 0));
+        let r = test_result(Sources { hand: Some("COMMIT: fffffff\nU2: FAIL — broken\n".into()), ..src() }).unwrap();
+        assert!(r.failed(), "the owner's FAIL stays until answered again");
     }
 
     #[test]

@@ -472,6 +472,10 @@ def case_browser_same_room(tmp, port):
         rc, out = run(tmp)
         assert rc == 1 and why in out, out
         assert "ROOM-SECRET" not in out + "".join(p.read_text() for p in Path(tmp, ".uno", "evidence").rglob("*.json"))
+    for steps in (("open /", get, NOTE, SAME), ("open /", get, NOTE, 'click button "Room"', SAME), ("open /", get, NOTE, OTHER), ("open /", get, NOTE, "open /", SAME)):
+        project(tmp, port, flow(*steps))
+        rc, out = run(tmp)
+        assert rc == 1 and ("no new request" in out or "no such request" in out), ("compared with itself", steps, out)
     project(tmp, port, flow("open /", get, NOTE, 'click button "Room"', get, OTHER))
     rc, out = run(tmp)
     assert rc == 0, out

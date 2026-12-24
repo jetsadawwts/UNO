@@ -323,7 +323,7 @@ pub fn render_page(d: &app::Dashboard, m: &app::ports::ManualText, data_label: &
         },
         dashboard(&d.projects, d.sessions_known, settings.is_some_and(|s| s.team_error)), crate::stats::stats_view(&d.projects), office_page(&d.projects.iter().collect::<Vec<_>>()), manual_html(m), crate::settings_view::settings_view_with_team(settings, mode, token, &d.projects),
         if matches!(mode, PageMode::Live) { format!("<script>{LIVE_JS}</script>") } else { String::new() });
-    page
+    if matches!(mode, PageMode::Live) { page } else { crate::tests_tab::without_shot_names(page) }
 }
 
 

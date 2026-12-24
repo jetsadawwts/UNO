@@ -47,7 +47,7 @@ class Session:
     def __init__(self, browser, base, allowed, viewport, timeout):
         self.base, self.allowed, self.timeout = base, allowed, timeout
         self.sent, self.pending, self.last = [], set(), time.time()
-        self.noted = {}
+        self.noted, self.count = {}, 0  # noted values with the number of their request; `open` does not reset the count
         self.blocked = self.bad = 0
         self.ctx = browser.new_context(viewport={"width": viewport, "height": dc.HEIGHT}, accept_downloads=False,
                                        service_workers="block")
@@ -86,7 +86,8 @@ class Session:
         except Exception:
             body = ""
         url = p.path + ("?" + p.query if p.query else "")
-        self.sent.append((readable(url), readable(body) + "\n" + readable(p.query), (body, p.query)))
+        self.count += 1
+        self.sent.append((readable(url), readable(body) + "\n" + readable(p.query), (body, p.query), self.count))
 
     def on_done(self, req):
         self.last = time.time()
@@ -184,19 +185,22 @@ class Session:
         elif step.verb in ("body-with", "body-without"):
             self.until(lambda: any(a[0] in url for url, *_ in self.sent), "no such request was sent")
             self.settle()
-            has = a[1] in [body for url, body, _ in self.sent if a[0] in url][-1]
+            has = a[1] in [body for url, body, *_ in self.sent if a[0] in url][-1]
             if has != (step.verb == "body-with"):
                 raise StepFailed("the request does not have the field" if not has else "the request has the field")
 
         elif step.verb in ("note", "field-same", "field-other"):
-            self.until(lambda: any(a[0] in url for url, *_ in self.sent), "no such request was sent")
+            since = 0 if step.verb == "note" else self.noted[a[2]][1]
+            self.until(lambda: any(a[0] in url and k > since for url, *_, k in self.sent),
+                       "no new request was sent since the note" if since else "no such request was sent")
             self.settle()
-            value = field_value(*[raw for url, _, raw in self.sent if a[0] in url][-1], a[1])
+            raw, number = [(raw, k) for url, _, raw, k in self.sent if a[0] in url][-1]
+            value = field_value(*raw, a[1])
             if value is None:
                 raise StepFailed("the request has no such field, or it is empty")
             if step.verb == "note":
-                self.noted[a[2]] = value  # kept in memory for this flow only
-            elif (value == self.noted[a[2]]) != (step.verb == "field-same"):
+                self.noted[a[2]] = value, number  # kept in memory for this flow only
+            elif (value == self.noted[a[2]][0]) != (step.verb == "field-same"):
                 raise StepFailed("the value is the noted one" if step.verb == "field-other" else "the value is not the noted one")
 
     def address(self):
