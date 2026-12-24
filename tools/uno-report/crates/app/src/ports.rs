@@ -1,7 +1,7 @@
 //! Ports: what the use cases need from the outside world. Adapters implement them.
 use std::collections::BTreeMap;
 
-use domain::{AuditRecord, Cross, Deliverable, Task};
+use domain::{AuditRecord, Cross, Deliverable, Task, TestResult};
 
 /// The raw files of one project folder, already parsed.
 #[derive(Default)]
@@ -15,6 +15,8 @@ pub struct ProjectFiles {
     pub cross: BTreeMap<(String, String), Cross>,
     /// Registry `linked:` of this project (v0.5.54).
     pub linked: Vec<String>,
+    /// Test results of its tasks, newest first (v0.5.60).
+    pub tests: Vec<TestResult>,
 }
 
 pub trait ProjectStore {
@@ -23,6 +25,10 @@ pub trait ProjectStore {
     fn projects(&self) -> Result<Vec<ProjectFiles>, String>;
     /// Cheap fingerprint (sizes and modification times) of the files the page shows.
     fn stamp(&self) -> String;
+    /// One test picture as PNG bytes; None when the names are not plain or there is no such picture (v0.5.60).
+    fn shot(&self, _project: &str, _task: &str, _name: &str) -> Option<Vec<u8>> {
+        None
+    }
 }
 
 /// Manual source text (Markdown) in each language, and where it was looked for.

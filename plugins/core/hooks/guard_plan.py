@@ -286,12 +286,61 @@ def read_only_lookup(cmd):
 MAY_WRITE = re.compile(r"\b(python3?|node|deno|perl|ruby|php|awk|dd|install|ln)\b|<<")
 
 
+# One plain read of a file by inline code (v0.5.60): only these imports, and every `open` is `open('<path>')`.
+PY_IMPORT = re.compile(r"\bimport\s+([\w, ]+)")
+PLAIN_OPEN = re.compile(r"""\bopen\(\s*(['"])[^'"]*\1\s*\)""")
+PY_NO = re.compile(r"__|\b(from|exec|eval|compile|getattr|globals|locals|vars|input|breakpoint|modules)\b")
+JS_REQUIRE = re.compile(r"""\brequire\(\s*(['"])[^'"]*\.json\1\s*\)""")
+JS_NO = re.compile(r"\b(import|process|eval|Function|constructor|globalThis|global|module|exports)\b|`|\[")
+
+
+def _reads_only(words):
+    if words[:1] and words[0] in READ_HEADS:
+        return True
+    if words[:3] == ["python3", "-m", "json.tool"]:
+        return len(words) == 4 and not words[3].startswith("-")  # a second file is its output
+    if len(words) != 3:
+        return False
+    code = words[2]
+    if words[:2] == ["python3", "-c"]:
+        names = {n.strip() for m in PY_IMPORT.findall(code) for n in m.split(",")}
+        return names <= {"json", "sys", "collections"} and not PY_NO.search(code) and len(re.findall(r"\bopen\b", code)) == len(PLAIN_OPEN.findall(code))
+    if words[:2] == ["node", "-e"]:
+        return not JS_NO.search(code) and len(re.findall(r"\brequire\b", code)) == len(JS_REQUIRE.findall(code))
+    return False
+
+
+def plain_read(cmd):
+    """True for one read-only command, or a pipe of them: no redirect, chain, variable or substitution outside the code."""
+    try:
+        lex = shlex.shlex(cmd, posix=True, punctuation_chars=True)
+        lex.whitespace_split, lex.commenters = True, ""
+        words = list(lex)
+        quoted = shlex.split(cmd)
+    except ValueError:
+        return False
+    if "$" in cmd or "`" in cmd or "\n" in cmd:
+        return False
+    parts, seg = [], []
+    for w in words:
+        if w == "|":
+            parts.append(seg)
+            seg = []
+        elif w and set(w) <= set("();<>|&") and w not in quoted:
+            return False
+        else:
+            seg.append(w)
+    return all(_reads_only(p) for p in parts + [seg])
+
+
 def bash_owner_only(cmd):
     if not (MAY_WRITE.search(cmd) or WRITE_CMDS.search(cmd) or REDIRECT.search(cmd)):
         return None
+    if "screen.json" in cmd.lower() and not plain_read(cmd):
+        return SCRIPTS_WRITE
     if "allowed" in cmd.lower() and re.search(r"interact|project-profile", cmd, re.I):
         return OWNER_ALLOWS
-    return SCRIPTS_WRITE if "screen.json" in cmd.lower() else None
+    return None
 
 
 def bash_write_check(root, cmd):

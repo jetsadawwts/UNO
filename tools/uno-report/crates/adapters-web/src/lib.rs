@@ -11,6 +11,7 @@ mod office;
 mod panes;
 mod project_page;
 mod stats;
+mod tests_tab;
 mod server;
 mod settings_view;
 mod views;

@@ -68,7 +68,9 @@ commit message `<type>(<task-id>): <step>`, e.g. `test(T1): pin --version output
      2. fill placeholder "…" with "…"      targets: button | link | label | placeholder | text | testid "<exact name>"
      3. click button "…"                   also: select <target> option "…" · press "Enter" · wait 3s · shot <name>
      4. expect text "…"                    also: expect no text · expect url has / without "…"
-     5. expect request "<part of path>" 0 times · expect last request "<part>" with / without "<field>"   (since the last open) -->
+     5. expect request "<part of path>" 0 times · expect last request "<part>" with / without "<field>"   (since the last open)
+     6. two with the same name: click button "…" 1 of 2   (order on the page; fails when there are not exactly 2)
+     7. same chat as before? note last request "…" field "thread_id" as room … expect last request "…" field "thread_id" same as room   (or: not same as) -->
 
 ## Verification
 <commands Delta (verify) runs: lint, tsc, tests, build, plus the acceptance check; baseline counts on the base>

@@ -59,7 +59,7 @@ Uno says `mode: scenarios` while the plan is written, before any test or code. R
 - **System side:** from the code to change and its callers; every row names a `file:line` you read.
 - **User side:** what a real user of this app does on a normal working day. Look in this order: the profile's users and critical flows; past bugs in `.uno/tasks.md` and `.uno/incidents/` (Source `bug T<n>`); the user guide (`guide`); then your own thinking, marked `assumed`. If you cannot say who would meet it, it belongs on the system side.
 - **Pair the sides:** `Can cause` links a system row to the user rows it leads to. Look again at every row with no partner: either the other side is missing, or say why there is none.
-- Draft the plan's `## Screen steps` for the `screen` rows from the real labels in the code, with fake test values. `hand` is for what a script cannot do (a real AI answer, a printer, a phone app), with the reason.
+- Draft the plan's `## Screen steps` for the `screen` rows from the real labels in the code, with fake test values. Two elements with the same name are not a reason for `hand`: write `1 of 2`. To prove "same chat" or "new chat", `note` the request field and compare it (`same as` / `not same as`); reading the code is not that proof. `hand` is for what a script cannot do (a real AI answer, a printer, a phone app), with the reason.
 - Critical task: also draft `## Invariants`, each with a guard in the code, not only a test.
 
 Return the filled sections, then `NO PARTNER: <ids and why, or "none">`, HANDOFF and DELIVERABLES.

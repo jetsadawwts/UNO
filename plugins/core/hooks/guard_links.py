@@ -467,6 +467,31 @@ def _read_only(words):
     return True
 
 
+PRINTS = frozenset(("echo", "printf", "tr"))
+CODE = {"python": "-c", "python3": "-c", "node": "-e"}
+RUNS = re.compile(r"system|subprocess|exec|spawn|rmtree|popen", re.I)
+DIVISION = re.compile(r"[\w)\]]\s+//?(?=\s+[\w(\[])")
+
+
+def _only_shows(cmd, infos):
+    """True when every part of the command only prints, reads or changes folder, and nothing is substituted."""
+    return not any(x in cmd for x in ("$(", "`", "<(", ">(")) and \
+        all(kind != "other" or _command(seg["words"]) in PRINTS for seg, kind, *_ in infos)
+
+
+def _no_path(words, token, shown, shows):
+    """v0.5.60: True when `shown` is only text: an argument of echo / printf / tr in a command that only shows things, or a division
+    sign in `python3 -c` / `node -e` code that starts no program. On macOS a lone `/` is the folder that holds every
+    link, so `4 / 2` was refused as a write to it. Used only for folders that hold a link, never for a path in one."""
+    tool = _command(words)
+    if tool in PRINTS:
+        return token not in words[:1] and shows
+    flag = CODE.get(tool)
+    if not flag or shown not in ("/", "//") or RUNS.search(token) or token not in words or words[words.index(token) - 1] != flag:
+        return False
+    return sum(w in ("/", "//") for w in guard_secrets.WORD.findall(token)) == len(DIVISION.findall(token))
+
+
 def _recursive(words):
     """True when the segment's tool may read below a folder it is given."""
     tool, args = (words[0], words[1:]) if words else ("", [])
@@ -529,7 +554,7 @@ def _bash_find(cmd, cwd, ctx):
         infos.append((seg, kind, run_shown, run, list(dict.fromkeys(bases + [run]))))
 
     tmp = [os.path.realpath(tempfile.gettempdir()), os.path.realpath("/tmp")]
-    resolved, seen = [], set()
+    resolved, seen, shows = [], set(), _only_shows(cmd, infos)
     for i, (seg, kind, run_shown, run, seg_bases) in enumerate(infos):
         for token in seg["words"] + seg["outs"] + seg["ins"]:
             link = _unresolved(token, seg_bases, links, ctx["root"], tmp)
@@ -552,7 +577,7 @@ def _bash_find(cmd, cwd, ctx):
             for b in seg_bases:
                 for shown, full in guard_secrets.candidates(token, b):
                     real = os.path.realpath(full)
-                    if (i, real) not in seen:
+                    if (i, real) not in seen and not (_no_path(seg["words"], token, shown, shows) and not _owner(real, links)):
                         seen.add((i, real))
                         resolved.append((i, shown, real, full))
 

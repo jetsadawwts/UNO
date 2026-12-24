@@ -28,7 +28,7 @@ import re
 import sys
 import time
 from datetime import datetime, timezone
-from urllib.parse import unquote_plus, urljoin, urlparse
+from urllib.parse import parse_qsl, unquote_plus, urljoin, urlparse
 
 import doc_capture as dc
 import screen_plan as sp
@@ -47,6 +47,7 @@ class Session:
     def __init__(self, browser, base, allowed, viewport, timeout):
         self.base, self.allowed, self.timeout = base, allowed, timeout
         self.sent, self.pending, self.last = [], set(), time.time()
+        self.noted, self.count = {}, 0  # noted values with the number of their request; `open` does not reset the count
         self.blocked = self.bad = 0
         self.ctx = browser.new_context(viewport={"width": viewport, "height": dc.HEIGHT}, accept_downloads=False,
                                        service_workers="block")
@@ -85,7 +86,8 @@ class Session:
         except Exception:
             body = ""
         url = p.path + ("?" + p.query if p.query else "")
-        self.sent.append((readable(url), readable(body) + "\n" + readable(p.query)))
+        self.count += 1
+        self.sent.append((readable(url), readable(body) + "\n" + readable(p.query), (body, p.query), self.count))
 
     def on_done(self, req):
         self.last = time.time()
@@ -117,15 +119,18 @@ class Session:
     def frames(self):
         return [f for p in self.ctx.pages for f in p.frames]
 
-    def target(self, kind, name):
+    def target(self, kind, name, nth=None):
         p = self.page
         loc = {"button": lambda: p.get_by_role("button", name=name, exact=True), "link": lambda: p.get_by_role("link", name=name, exact=True),
                "label": lambda: p.get_by_label(name, exact=True), "placeholder": lambda: p.get_by_placeholder(name, exact=True),
                "text": lambda: p.get_by_text(name, exact=True), "testid": lambda: p.get_by_test_id(name)}[kind]()
         loc = loc.filter(visible=True)
         self.until(loc.count, f"no visible {kind} with that name")
-        if loc.count() > 1:
-            raise StepFailed(f"{loc.count()} elements match")
+        if nth:
+            self.until(lambda: loc.count() >= nth[1], f"fewer than {nth[1]} elements match")
+        if loc.count() != (nth[1] if nth else 1):
+            raise StepFailed(f"{loc.count()} elements match" + (f", not {nth[1]}" if nth else ""))
+        loc = loc.nth(nth[0] - 1) if nth else loc
         if (loc.get_attribute("type", timeout=int(self.timeout * 1000)) or "").lower() == "password":
             raise dc.Refused("login-needed", "a step names a password field; the owner signs in by hand")
         return loc
@@ -149,9 +154,9 @@ class Session:
         elif step.verb == "click":
             self.target(*a).click(timeout=ms)
         elif step.verb == "fill":
-            self.target(*a[:2]).fill(a[2], timeout=ms)
+            self.target(*a[:2], *a[3:]).fill(a[2], timeout=ms)
         elif step.verb == "select":
-            self.target(*a[:2]).select_option(label=a[2], timeout=ms)
+            self.target(*a[:2], *a[3:]).select_option(label=a[2], timeout=ms)
         elif step.verb == "press":
             self.page.keyboard.press(a[0])
         elif step.verb == "wait":
@@ -171,18 +176,32 @@ class Session:
             if a[0] in self.address():
                 raise StepFailed("the address has it")
         elif step.verb == "requests":
-            count = lambda: sum(a[0] in url for url, _ in self.sent)
+            count = lambda: sum(a[0] in url for url, *_ in self.sent)
             if a[1]:
                 self.until(lambda: count() >= a[1], f"sent {count()} times, not {a[1]}")
             self.settle()
             if count() != a[1]:
                 raise StepFailed(f"sent {count()} times, not {a[1]}")
         elif step.verb in ("body-with", "body-without"):
-            self.until(lambda: any(a[0] in url for url, _ in self.sent), "no such request was sent")
+            self.until(lambda: any(a[0] in url for url, *_ in self.sent), "no such request was sent")
             self.settle()
-            has = a[1] in [body for url, body in self.sent if a[0] in url][-1]
+            has = a[1] in [body for url, body, *_ in self.sent if a[0] in url][-1]
             if has != (step.verb == "body-with"):
                 raise StepFailed("the request does not have the field" if not has else "the request has the field")
+
+        elif step.verb in ("note", "field-same", "field-other"):
+            since = 0 if step.verb == "note" else self.noted[a[2]][1]
+            self.until(lambda: any(a[0] in url and k > since for url, *_, k in self.sent),
+                       "no new request was sent since the note" if since else "no such request was sent")
+            self.settle()
+            raw, number = [(raw, k) for url, _, raw, k in self.sent if a[0] in url][-1]
+            value = field_value(*raw, a[1])
+            if value is None:
+                raise StepFailed("the request has no such field, or it is empty")
+            if step.verb == "note":
+                self.noted[a[2]] = value, number  # kept in memory for this flow only
+            elif (value == self.noted[a[2]][0]) != (step.verb == "field-same"):
+                raise StepFailed("the value is the noted one" if step.verb == "field-other" else "the value is not the noted one")
 
     def address(self):
         p = urlparse(self.page.url)
@@ -204,6 +223,25 @@ class Session:
         return {"file": f"raw/{file}", "path": sp.safe_path(self.address()), "viewport": viewport, "status": None, "console_errors": 0,
                 "errors": [], "blocked_requests": self.blocked, "sha256": digest,
                 "time": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "preview": source}
+
+
+def field_value(body, query, field):
+    """A request field as text: JSON at any depth (nearest the top first), a form, or the query. None when missing,
+    empty, or not a plain value."""
+    try:
+        level = [json.loads(body)]
+    except ValueError:
+        level = []
+    while level:
+        for d in level:
+            if isinstance(d, dict) and field in d:
+                v = d[field]
+                return None if v is None or v == "" or isinstance(v, (dict, list)) else v if isinstance(v, str) else json.dumps(v)
+        level = [c for d in level for c in (d.values() if isinstance(d, dict) else d if isinstance(d, list) else ())]
+    part = re.search(r'name="' + re.escape(field) + r'"[^\r\n]*\r\n(?:[^\r\n]+\r\n)*\r\n(.*?)\r\n--', body, re.S)
+    if part:
+        return part.group(1) or None
+    return next((v for text in (body, query) for k, v in parse_qsl(text) if k == field), None)
 
 
 def readable(text):

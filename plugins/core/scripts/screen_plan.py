@@ -24,14 +24,17 @@ TESTED_BY = ("code", "screen", "code + screen", "hand")
 KEYS = ("Enter", "Escape", "Tab", "ArrowUp", "ArrowDown")
 Q = r'"((?:[^"\\]|\\["\\])*)"'
 TARGET = r"(button|link|label|placeholder|text|testid) " + Q
+NTH = r"(?: (\d{1,2}) of (\d{1,2}))?"  # which of several with the same name, and how many there must be
+FIELD = Q + r" field " + Q
+NOTED = r"([a-z][a-z0-9-]{0,19})"
 SLUG = r"[a-z0-9][a-z0-9-]{0,39}"
 IDS = r"[US]\d{1,3}"
 SOURCE = re.compile(r"(bug T\d+|owner|guide|assumed)\Z")
 FILE_LINE = re.compile(r"`?[^\s:`]+:\d+")
 STEPS = [(verb, re.compile(rx + r"\Z")) for verb, rx in (
-    ("click", r"click " + TARGET),
-    ("fill", r"fill " + TARGET + r" with " + Q),
-    ("select", r"select " + TARGET + r" option " + Q),
+    ("click", r"click " + TARGET + NTH),
+    ("fill", r"fill " + TARGET + NTH + r" with " + Q),
+    ("select", r"select " + TARGET + NTH + r" option " + Q),
     ("press", r"press " + Q),
     ("wait", r"wait (\d{1,3})s"),
     ("text", r"expect text " + Q),
@@ -41,9 +44,12 @@ STEPS = [(verb, re.compile(rx + r"\Z")) for verb, rx in (
     ("requests", r"expect request " + Q + r" (\d{1,3}) times?"),
     ("body-with", r"expect last request " + Q + r" with " + Q),
     ("body-without", r"expect last request " + Q + r" without " + Q),
+    ("note", r"note last request " + FIELD + r" as " + NOTED),
+    ("field-same", r"expect last request " + FIELD + r" same as " + NOTED),
+    ("field-other", r"expect last request " + FIELD + r" not same as " + NOTED),
     ("shot", r"shot (" + SLUG + r")"),
 )]
-EXPECTS = {"text", "no-text", "url-has", "url-without", "requests", "body-with", "body-without"}
+EXPECTS = {"text", "no-text", "url-has", "url-without", "requests", "body-with", "body-without", "field-same", "field-other"}
 
 
 class PlanError(Exception):
@@ -142,7 +148,15 @@ def parse_step(n, text):
         m = rx.match(text)
         if not m:
             continue
-        args = tuple(unquote(a) for a in m.groups())
+        groups, nth = list(m.groups()), None
+        if verb in ("click", "fill", "select"):
+            i, of = groups[2:4]
+            del groups[2:4]
+            if i:
+                nth = (int(i), int(of))
+                if not 1 <= nth[0] <= nth[1] <= 9:
+                    raise PlanError(n, "`<i> of <n>`: i from 1 to n, n at most 9")
+        args = tuple(unquote(a) for a in groups)
         if verb in ("wait", "requests"):
             args = args[:-1] + (int(args[-1]),)
         if verb == "wait" and not 1 <= args[0] <= 60:
@@ -151,7 +165,7 @@ def parse_step(n, text):
             raise PlanError(n, f"press takes only {', '.join(KEYS)}")
         if verb != "fill" and "" in args or verb == "fill" and not args[1]:
             raise PlanError(n, "empty text in quotes")
-        return Step(n, verb, args)
+        return Step(n, verb, args + (nth,) if nth else args)
     word = text.split(" ", 1)[0]
     known = word in {"open", "expect"} | {v for v, _ in STEPS}
     raise PlanError(n, f"this `{word}` step is not written as in the template" if known else "unknown step")
@@ -169,8 +183,12 @@ def parse_flows(text):
             raise PlanError(steps[0].line, "a flow starts with `open <path>`")
         if not any(s.verb in EXPECTS for s in steps):
             raise PlanError(start, f"flow {name} checks nothing: add an `expect` step")
-        seen = set()
+        seen, noted = set(), set()
         for s in steps:
+            if s.verb == "note":
+                noted.add(s.args[2])
+            elif s.verb.startswith("field-") and s.args[2] not in noted:
+                raise PlanError(s.line, f"`{s.args[2]}` was never noted in this flow: add `note last request … as {s.args[2]}` before it")
             if s.verb == "shot" and (s.args[0] in seen or s.args[0] == "failed"):
                 raise PlanError(s.line, f"shot name used twice or reserved: {s.args[0]}")
             if s.verb == "shot":

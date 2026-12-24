@@ -788,6 +788,21 @@ def run_all(tmp):
     check("screen.json: not by Write", hook("guard_plan.py", {"tool_name": "Write", "tool_input": {"file_path": sj, "content": "{}"}}, repo)[0], 2)
     check("screen.json: not from the shell", hook("guard_plan.py", bash("echo '{}' > .uno/evidence/T7/screen.json"), repo)[0], 2)
     check("screen.json: reading is fine", hook("guard_plan.py", bash("cat .uno/evidence/T7/screen.json"), repo)[0], 0)
+    sf = ".uno/evidence/T7/screen.json"
+    for cmd in (f"python3 -c \"import json;print(json.load(open('{sf}'))['steps'])\"", f"python3 -m json.tool {sf}",
+                f"cat {sf} | python3 -c \"import sys;print(len(sys.stdin.read()))\"", f"node -e \"console.log(require('./{sf}'))\"",
+                f"python3 -c \"import json;print(str(json.load(open('{sf}'))).replace('-',' '))\""):
+        check(f"screen.json: read allowed: {cmd[:60]}", hook("guard_plan.py", bash(cmd), repo)[0], 0)
+    for cmd in (f"echo x | tee {sf}", f"cp /tmp/x {sf}", f"mv /tmp/x {sf}", f"rm {sf}", f"sed -i s/fail/pass/ {sf}", f"python3 -c \"open('{sf}','w')\"",
+                f"python3 -c \"open('{sf}', mode='a')\"", f"python3 -c \"open('{sf}','r+')\"", f"python3 -c \"import pathlib;pathlib.Path('{sf}').write_text('x')\"",
+                f"python3 - <<'P'\nimport json\njson.dump({{}}, open('{sf}', 'w'))\nP", f"python3 -c \"import os;os.remove('{sf}')\"",
+                f"python3 -c \"import os;os.replace('/tmp/x','{sf}')\"", f"python3 -c \"import shutil;shutil.copy('/tmp/x','{sf}')\"",
+                f"node -e \"require('fs').writeFileSync('{sf}','x')\"", f"dd if=/tmp/x of={sf}", f"ln -sf /tmp/x {sf}", f"python3 x.py >{sf}",
+                f"F={sf}; echo '{{}}' > $F", f"echo x > \"/Users/a/My Projects/p/{sf}\"", f"perl -0pi -e 's/fail/pass/' {sf}", f"perl -p -i -e 's/a/b/' {sf}",
+                f"ruby -pi -e 'x' {sf}", f"awk -i inplace '1' {sf}", f"php -r \"file_put_contents('{sf}','{{}}');\"", f"python3 -c \"print('{{}}', file=open('{sf}','wt'))\"",
+                f"python3 fix.py {sf}", f"python3 -m json.tool /tmp/x {sf}", f"python3 -c \"o=open;o('{sf}','w')\"", f"python3 -c \"print(open('{sf}').read())\"; python3 fix.py",
+                f"python3 -c \"from os import *;unlink('{sf}')\"", f"python3 -c \"eval(input())\" {sf}", f"node -e \"process.binding('{sf}')\"", f"cat {sf} | python3 fix.py"):
+        check(f"screen.json: write blocked: {cmd[:60]}", hook("guard_plan.py", bash(cmd), repo)[0], 2)
     if had is None:
         os.remove(prof)
     else:

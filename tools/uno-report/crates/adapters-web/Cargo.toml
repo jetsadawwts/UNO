@@ -17,5 +17,6 @@ axum = { version = "0.8", default-features = false, features = ["http1", "tokio"
 
 
 [dev-dependencies]
+adapters-fs = { path = "../adapters-fs" }
 tokio-tungstenite = "0.29"
 futures-util = { version = "0.3", default-features = false, features = ["sink"] }

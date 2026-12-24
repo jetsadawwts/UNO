@@ -182,6 +182,43 @@ def case_critical_and_invariants():
     assert sp.parse_invariants("# P\n") == []
 
 
+def case_old_steps_keep_their_hash():
+    """Results recorded by v0.5.59 must still count for the same steps."""
+    text = flow('open /a?x=1', 'click button "Go"', 'fill label "HN" with "T"', 'select label "Ward" option "W"', 'press "Enter"', 'wait 2s',
+                'expect text "a"', 'expect last request "/x" without "b"', 'shot s')
+    assert sp.steps_hash(sp.parse_flows(text)) == "9fd4741fb4f62a04"
+
+
+NOTE = 'note last request "/talk" field "thread_id" as room'
+SAME = 'expect last request "/talk" field "thread_id" same as room'
+OTHER = 'expect last request "/talk" field "thread_id" not same as room'
+
+
+def case_note_and_compare_parse():
+    f, = sp.parse_flows(flow("open /", NOTE, SAME, OTHER))
+    assert [(s.verb, s.args) for s in f.steps[1:]] == [(v, ("/talk", "thread_id", "room")) for v in ("note", "field-same", "field-other")]
+    raises(lambda: sp.parse_flows(flow("open /", SAME, NOTE)), 4, "never noted")
+    raises(lambda: sp.parse_flows(flow("open /", NOTE, SAME) + "### g (U2)\n1. open /\n2. " + SAME + "\n"), 8, "never noted")
+    raises(lambda: sp.parse_flows(flow("open /", NOTE)), 2, "checks nothing")
+    raises(lambda: sp.parse_flows(flow("open /", NOTE.replace("as room", "as Room 1"), 'expect text "a"')), 4)
+
+
+def case_nth_parse():
+    f, = sp.parse_flows(flow("open /", 'click button "New" 1 of 2', 'fill label "A" 2 of 2 with "x"', 'select label "B" 1 of 1 option "y"', 'expect text "a"'))
+    assert [s.args for s in f.steps[1:4]] == [("button", "New", (1, 2)), ("label", "A", "x", (2, 2)), ("label", "B", "y", (1, 1))]
+    for bad in ("0 of 2", "3 of 2", "1 of 10", "1 of", "of 2"):
+        raises(lambda: sp.parse_flows(flow("open /", f'click button "New" {bad}', 'expect text "a"')), 4)
+
+
+def case_field_value():
+    import screen_steps as ss
+    form = '--b\r\nContent-Disposition: form-data; name="thread_id"\r\n\r\nabc\r\n--b--\r\n'
+    for body, query, want in (('{"a":{"thread_id":7}}', "", "7"), ('{"x":[{"thread_id":"in"}],"thread_id":"top"}', "", "top"), (form, "", "abc"),
+                              ("q=1&thread_id=%E0%B8%81", "", "ก"), ("", "thread_id=q9", "q9"), ('{"thread_id":true}', "", "true"),
+                              ('{"thread_id":""}', "", None), ('{"thread_id":null}', "", None), ('{"thread_id":{}}', "", None), ("{}", "", None), ("\ufffd", "", None)):
+        assert ss.field_value(body, query, "thread_id") == want, (body, query)
+
+
 # --- running the steps ------------------------------------------------------------------
 
 PAGE = """<!DOCTYPE html><html><body><h1>Chat</h1>
@@ -189,6 +226,7 @@ PAGE = """<!DOCTYPE html><html><body><h1>Chat</h1>
 <select data-testid="model"><option>A</option><option>B</option></select><p id="picked"></p>
 <button id="send">ส่ง</button><button>Copy</button><button>Copy</button><button id="next">Next</button>
 <button id="out">Out</button><button id="slow">Slow</button><button id="login">Login</button><button id="boom">Boom</button><button id="sock">Socket</button><button id="late">Late</button>
+<button class="new">New</button><button class="new">New</button><button id="more">More</button><button id="room">Room</button>
 <button id="frame">Frame</button><button id="popup">Popup</button><button id="many">Many</button><button id="get">Get</button><button id="ll">LateLogin</button><div id="out2"></div>
 <script>
 const $ = i => document.getElementById(i), hn = new URLSearchParams(location.search).get('hn');
@@ -210,6 +248,11 @@ $('many').onclick = () => { for (let i = 0; i < 60; i++) { const p = document.cr
 $('get').onclick = () => { fetch('/find?q=' + encodeURIComponent($('m').value)) };
 $('ll').onclick = () => setTimeout(() => { document.body.innerHTML = '<label>Pin <input type=password></label>' }, 1000);
 $('sock').onclick = () => { const w = new WebSocket('ws://' + location.host + '/ws'); w.onmessage = e => { $('out2').textContent = 'got ' + e.data } };
+document.querySelectorAll('.new').forEach((b, i) => b.onclick = () => { $('out2').textContent = 'new ' + (i + 1) });
+$('more').onclick = () => { const b = document.createElement('button'); b.textContent = 'New'; document.body.append(b) };
+if (!localStorage.room) localStorage.room = 'ROOM-SECRET-1';
+$('room').onclick = () => { localStorage.room = 'ROOM-SECRET-2' };
+$('get').addEventListener('click', () => fetch('/talk', {method: 'POST', body: JSON.stringify({meta: {thread_id: localStorage.room}, empty: ''})}));
 $('boom').onclick = () => { fetch('/die') };
 </script></body></html>"""
 
@@ -415,6 +458,40 @@ def case_browser_two_tasks_do_not_mix(tmp, port):
     project(tmp, port, flow("open /", 'expect text "nope"'), task="T2")
     assert run(tmp, "--task", "T1")[0] == 0 and run(tmp, "--task", "T2")[0] == 1
     assert (result(tmp)["result"], result(tmp, "T2")["result"]) == ("pass", "fail")
+
+
+@with_app
+def case_browser_same_room(tmp, port):
+    get = 'click button "Get"'
+    project(tmp, port, flow("open /", get, NOTE, "open /?x=1", get, SAME))
+    rc, out = run(tmp)
+    assert rc == 0, out
+    for steps, why in ((("open /", get, NOTE, 'click button "Room"', get, SAME), "not the noted one"), (("open /", get, NOTE, get, OTHER), "is the noted one"),
+                       (("open /", get, NOTE.replace("thread_id", "empty"), get, SAME.replace("thread_id", "empty")), "no such field")):
+        project(tmp, port, flow(*steps))
+        rc, out = run(tmp)
+        assert rc == 1 and why in out, out
+        assert "ROOM-SECRET" not in out + "".join(p.read_text() for p in Path(tmp, ".uno", "evidence").rglob("*.json"))
+    for steps in (("open /", get, NOTE, SAME), ("open /", get, NOTE, 'click button "Room"', SAME), ("open /", get, NOTE, OTHER), ("open /", get, NOTE, "open /", SAME)):
+        project(tmp, port, flow(*steps))
+        rc, out = run(tmp)
+        assert rc == 1 and ("no new request" in out or "no such request" in out), ("compared with itself", steps, out)
+    project(tmp, port, flow("open /", get, NOTE, 'click button "Room"', get, OTHER))
+    rc, out = run(tmp)
+    assert rc == 0, out
+
+
+@with_app
+def case_browser_nth(tmp, port):
+    project(tmp, port, flow("open /", 'click button "New" 2 of 2', 'expect text "new 2"', 'click button "New" 1 of 2', 'expect text "new 1"'))
+    rc, out = run(tmp)
+    assert rc == 0, out
+    project(tmp, port, flow("open /", 'click button "More"', 'click button "New" 2 of 2', 'expect text "new 2"'))
+    rc, out = run(tmp)
+    assert rc == 1 and "3 elements match, not 2" in out, out
+    project(tmp, port, flow("open /", 'click button "New"', 'expect text "new"'))
+    rc, out = run(tmp)
+    assert rc == 1 and "2 elements match" in out, out
 
 
 def refused(words, code=1, **kw):
