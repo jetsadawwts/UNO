@@ -3,6 +3,7 @@
 Statuses: `proposed` (needs a human) · `ready` · `in-progress` · `in-review` · `done` · `escalated` · `dropped`
 Only a human moves a task from `proposed` to `ready`, and from `in-review` to `done` (by merging).
 Priority: P1 (do first) · P2 · P3 (when time allows). Empty counts as P2. Alpha proposes it; the owner confirms it when moving a task to `ready`. `task_queue.py` and the dashboard order the work by it and by `depends_on`.
+Closed tasks and older Done log entries move to `tasks-archive.md` by themselves (`archive_tasks.py`, at the start of `/core:work` and `/core:intake`).
 
 | ID | Task | Priority | Level | Mode | Zones touched | Acceptance check | depends_on | Status | Branch | PR | Notes |
 |---|---|---|---|---|---|---|---|---|---|---|---|

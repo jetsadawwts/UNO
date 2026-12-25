@@ -67,6 +67,9 @@ The Settings tab edits UNO's own config after a Google Authenticator unlock. Dis
 - **Show:** `tests_tab.rs` (tab) and `test_items` (home items `Test` and `Hand`, open tasks only). Rows are `<details data-k="t-<project>-<task>">`, so live updates keep them open.
 - **Pictures:** `GET /shot/{project}/{task}/{name}` → `ProjectStore::shot` → `read_shot`: names are checked before a path is built (project rule, `T` + digits, `[a-z0-9-]+.png`), no part below the data folder may be a symlink, at most 10 MB, PNG signature. The route also refuses a foreign Host, and `Sec-Fetch-Site` other than `same-origin` / `none`, and answers with `Cross-Origin-Resource-Policy: same-origin`. The page part is in `LIVE_JS`; the saved file has neither the address nor an image.
 
+## Closed tasks (v0.5.64)
+- `scripts/archive_tasks.py` moves closed rows and older Done log entries to `tasks-archive.md` next to `tasks.md`. `FsStore` reads both as one text, `tasks.md` first, and the first row of an id wins, so counts, the queue and cross-project dependencies do not change. `stamp` covers both files.
+
 ## Trouble with UNO's hooks (v0.5.63)
 - **Written by the plugin:** `blocked` and `denied` lines as before; `hooks/hook_log.py` adds `hook-error` (a hook crashed: error type and `file:line`, never the message; once per session and place), and `session-start` lines carry the plugin `version`.
 - **Rules (`domain::trouble`, pure):** a line counts for the version its session last started with, and only the newest version seen in the project counts, so an update clears the list. Lines of sessions without a version are only in the charts. Window: 7 days before `Clock::secs`. `needs_look`: any crash, or `OFTEN` (5) refusals by one rule.

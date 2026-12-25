@@ -7,7 +7,7 @@ pipes) `>` `<` (redirects), a newline, backticks or `$(` (also inside double quo
 leading `VAR=value` assignment. Chained or scripted commands make Claude Code ask the owner even
 when each part is allowed, and phase 4 of the flow redesign makes Uno's Bash read-only.
 Since v0.5.31 (phase 4) Uno's Bash is also read-only: only the commands in `read_only()` pass
-(read-only git and gh, ls/cat/head/tail/wc/grep/find, pwd/date, and this plugin's route.py/ledger.py/task_queue.py).
+(read-only git and gh, ls/cat/head/tail/wc/grep/find, pwd/date, and this plugin's route.py/ledger.py/task_queue.py/archive_tasks.py).
 Also passes `python3 <this plugin>/scripts/links.py apply|remove <a> <b>` (exactly two project names, no flags;
 `allow_uno_scripts.links_change_ok`): it is not auto-allowed, so Claude Code's permission prompt, the owner's real yes,
 still appears.
@@ -150,7 +150,7 @@ def main():
             print(f"UNO: Uno's Bash is read-only; {what} changes or runs something. Brief the member who "
                   "owns it: Mu (branch, commit, push, PR, builds), Delta (tests and checks), Iota (infra), "
                   "Kappa (database). Read-only git, gh pr view/list, ls, cat, grep, find and route.py/"
-                  "ledger.py/task_queue.py, and links.py apply/remove, which ask you first, are fine.", file=sys.stderr)
+                  "ledger.py/task_queue.py/archive_tasks.py, and links.py apply/remove, which ask you first, are fine.", file=sys.stderr)
         return 2
     except Exception:
         import hook_log

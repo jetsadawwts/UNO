@@ -377,6 +377,28 @@ def run_all(tmp):
         released = json.load(fh)["version"]
     check("trace_session: start names the plugin version", e.get("version"), released)
 
+    # v0.5.64: a long chat is named to the owner, once per step of growth, and nothing of the chat is stored
+    tr = os.path.join(tmp, "chat.jsonl")
+    def say(n, sid="hs-1", side=False, where=None, tail=""):
+        use = {"input_tokens": 10, "cache_read_input_tokens": n - 20, "cache_creation_input_tokens": 10, "output_tokens": 9}
+        with open(tr, "w", encoding="utf-8") as fh:
+            fh.write(json.dumps({"type": "assistant", "message": {"usage": {**use, "cache_read_input_tokens": 1}}}) + "\n")
+            fh.write(json.dumps({"type": "assistant", "isSidechain": side, "message": {"usage": use}}) + "\n")
+            fh.write(json.dumps({"type": "user", "message": {"content": "SECRET-CHAT"}}) + "\n" + tail)
+        return hook("hint_session.py", {"hook_event_name": "UserPromptSubmit", "session_id": sid, "transcript_path": tr, "prompt": "SECRET-CHAT"}, where or repo)
+    check("hint: short chat, nothing", say(149_000), (0, ""))
+    rc, out = say(182_400)
+    check("hint: long chat is named to the owner only", (rc, list(json.loads(out)), "182k" in out), (0, ["systemMessage"], True))
+    check("hint: not again at the same step", say(240_000), (0, ""))
+    check("hint: again one step later", "260k" in say(260_000)[1], True)
+    check("hint: after a compact nothing, then it may come again", (say(40_000), "150k" in say(150_000)[1]), ((0, ""), True))
+    check("hint: a cut last line is fine", "151k" in say(151_000, "hs-2", tail='{"type":"assistant","message":{"usage"')[1], True)
+    check("hint: a member's own chat does not count", say(900_000, "hs-3", side=True), (0, ""))
+    kept = open(os.path.join(repo, ".uno", "session-hint.json"), encoding="utf-8").read()
+    check("hint: numbers only are stored", ("SECRET" in kept, json.loads(kept).get("hs-1")), (False, 1))
+    check("hint: silent outside onboarded projects", say(900_000, "hs-4", where=tmp), (0, ""))
+    check("hint: no transcript", hook("hint_session.py", {"session_id": "hs-5", "transcript_path": "/nope"}, repo), (0, ""))
+
     # v0.5.63: a crash of a hook lets the call through and leaves one line, without the error's message
     def log_lines():
         with open(log, encoding="utf-8") as fh:

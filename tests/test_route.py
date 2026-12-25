@@ -992,6 +992,52 @@ def case_route_before_line_is_not_design():
         assert any(n.startswith("UI design") for n in filled), filled
 
 
+DOCS = {"head": "- Mode: docs · Tier: internal\n- Critical: no", "scenarios": "none: docs only", "screen": "none — docs only"}
+
+
+def case_docs_mode_needs_only_theta_and_epsilon():
+    """v0.5.64: documentation goes a shorter way, and only documentation."""
+    with _Repo() as r:
+        out = r.route("c1", "--plan", r.plan(["README.md", "docs/guide.md", "docs/assets/a.png", "notes/x.md"], **DOCS))
+        assert _rules(out) == {"theta-docs", "epsilon-security"}, _rules(out)
+        assert _rules(r.route("c1", "--plan", r.plan(["notes/x.md"], **DOCS))) == {"theta-docs", "epsilon-security"}, "any .md is Theta's"
+        full = _rules(r.route("c1", "--plan", r.plan(["README.md"])))
+        assert {"delta-tests", "lambda-review"} <= full, "without the mode nothing changed"
+        no = lambda files, **kw: r.route("c1", "--plan", r.plan(files, **{**DOCS, **kw}), code=3).stderr
+        for f in ("src/server/x.rs", "docs/site.js", "docs/conf.py", "package.json", "CLAUDE.md", "sub/AGENTS.md", "x/SKILL.md", ".github/x.md", ".claude/agents/a.md", "docs/a.mdx", "docs/a.svg"):
+            assert "documentation only" in no(["README.md", f]), f
+        assert "Files to change" in no([])
+        assert "Critical" in no(["README.md"], head="- Mode: docs\n- Critical: yes — medicine doses" + GUARD)
+        assert "On screen" in no(["README.md"], screen="smoke")
+        assert "scenarios" in no(["README.md"], scenarios=ROWS.format(u2="code"), steps="")
+        r.write(".uno/zones", "[forbidden]\nLEGAL.md\n[review]\ndocs/clinical/**\n")
+        assert "zone" in no(["docs/clinical/dose.md"]) and "zone" in no(["LEGAL.md"])
+
+
+def case_docs_mode_close():
+    with _Repo() as r:
+        p = r.plan(["README.md"], **DOCS)
+        c1 = r.route("c1", "--plan", p, "--task", "T7")
+        f = r.dir / ".uno" / "tasks" / "T7" / "c1.json"
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(_json.dumps(c1))
+        r.ledger("init", "--from-route", str(f))
+        r.commit("docs", "README.md")
+        c2 = r.route("c2", "--since", r.base, "--task", "T7")
+        assert not c2["plan_change"] and _rules(c2) <= {"theta-docs"}, c2
+        blocked = r.route("c4", "--base", r.base, "--task", "T7", code=1)
+        assert "epsilon-security" in blocked.stdout, "Epsilon's verdict is still required"
+        for i in _json.loads(r.ledger("show").stdout)["items"] if r.ledger("show").stdout.startswith("{") else [{"id": "L1"}, {"id": "L2"}]:
+            r.ledger("set", "--item", i["id"], "--status", "in-progress")
+            r.ledger("set", "--item", i["id"], "--status", "done", "--evidence", "reply")
+        close = r.route("c4", "--base", r.base, "--task", "T7")["close"]
+        assert close["result"] == "pass", close
+        r.commit("sneaky", "src/server/x.rs")
+        out = r.route("c4", "--base", r.base, "--task", "T7", code=1)
+        why = " ".join(b["reason"] for b in _json.loads(out.stdout)["close"]["blocked"])
+        assert "documentation only" in why and "required but not in the ledger" in why, why
+
+
 CASES = [(n[5:], f) for n, f in sorted(globals().items()) if n.startswith("case_")]
 
 

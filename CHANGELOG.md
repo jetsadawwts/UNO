@@ -2,6 +2,15 @@
 
 Newest first. Each entry: what changed, why, and what to do after updating.
 
+## v0.5.64 — 2026-12-25
+**UNO uses fewer tokens: a short task list, a short way for documentation, and a hint when the chat is long.**
+- **Why:** in rbt-chatbot-app (10–25 Dec) Uno itself used about 56% of the tokens, weighted by kind, and one session that ran over several tasks about 62%. `tasks.md` was 148 KB, 79% of it closed work, and Alpha read it on every call.
+- **Closed tasks leave `tasks.md`:** `archive_tasks.py` runs at the start of `/core:work` and `/core:intake` and moves done and dropped rows, and Done log entries after the newest five, to `tasks-archive.md` in the same folder. The dashboard, the queue, dependencies and links between projects read both files, so no count changes. It writes nothing if a task would be lost. A line under the title keeps the last id used.
+- **Mode `docs`:** when every file is documentation, only Theta, Mu and Epsilon work on it; Delta, Lambda and Zeta are left out. You still approve the plan and merge. `route.py` refuses it for code, for a `review` or `forbidden` zone, for a Critical task and for files that instruct agents (`CLAUDE.md`, `SKILL.md`, dot folders).
+- **A hint for long chats:** at 150k tokens, and every 100k after that, you see one line that suggests a new `uno` when the task is done. The model does not get the line. Uno's final report ends with the same advice.
+- **Limits:** how much this saves is not measured yet. Closed files of a task (`plans/`, `evidence/`) stay where they are. A link made before this version works the same; the other project may read `tasks-archive.md` too.
+- **After updating:** `cargo install --path ~/UNO/uno/tools/uno-report --force --locked` **before** the first `/core:work`, or the old dashboard will not count the moved tasks. Then update `core@uno`, restart `uno-report --serve`, and open a new `uno`.
+
 ## v0.5.63 — 2026-12-25
 **The dashboard tells you when UNO's own hooks refuse too much or break.**
 - **Why:** the last two problems (the model message, and 25 refusals by `guard_links`) were in the logs, but nothing told the owner. He had to notice them and send a picture.

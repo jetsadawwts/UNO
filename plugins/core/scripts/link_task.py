@@ -15,7 +15,8 @@ by links.py, is the only source), when `tasks.md` has no task table (`| ID | ...
 Task, depends_on or Notes column, or on bad arguments.
 When a row whose Notes start `from <from-project> T<n>` already exists, the new --change/--hit texts it does not list
 yet are added to that row's Notes (each once), nothing else changes, and its id is printed (exit 0): one source task
-gives one row. The read-modify-write holds an fcntl lock on `<data>/tasks.md.lock`, so parallel hand-offs never lose a
+gives one row. A row that is already in `tasks-archive.md` (v0.5.64) is closed: its id is printed and nothing is added;
+the next free id counts both files. The read-modify-write holds an fcntl lock on `<data>/tasks.md.lock`, so parallel hand-offs never lose a
 row. `--home` is for tests (default: the passwd home, never $HOME). Python 3 stdlib only.
 """
 import argparse
@@ -135,6 +136,10 @@ def _add_locked(path, proj, src_id, title, breaking, changes, hits):
     origin = f"from {proj} {src_id}"
     seen = re.compile(re.escape(origin) + r"(?![A-Za-z0-9])")
     top, at = 0, cols.index("Notes")
+    for tid, notes in _archived(os.path.join(os.path.dirname(path), "tasks-archive.md")):
+        top = max(top, int(tid[1:]))
+        if seen.match(notes):
+            return tid
     for i, line in enumerate(lines):
         if not line.strip().startswith("|"):
             continue
@@ -164,6 +169,26 @@ def _add_locked(path, proj, src_id, title, breaking, changes, hits):
     lines.insert(last + 1, new)
     _write(path, lines)
     return tid
+
+
+def _archived(path):
+    """[(task id, Notes cell)] of the closed tasks; none when there is no archive."""
+    try:
+        with open(path, encoding="utf-8") as fh:
+            lines = fh.read().split("\n")
+    except FileNotFoundError:
+        return []
+    except (OSError, UnicodeDecodeError) as e:
+        raise ValueError(f"cannot read {path}: {e}")  # guessing the next id could use one twice
+    out, at = [], None
+    for line in lines:
+        if line.strip().startswith("|"):
+            c = cells(line)
+            if c[0] == "ID":
+                at = c.index("Notes") if "Notes" in c else None
+            elif TASK_ID.match(c[0]):
+                out.append((c[0], c[at] if at is not None and at < len(c) else ""))
+    return out
 
 
 def _write(path, lines):
