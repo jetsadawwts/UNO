@@ -169,6 +169,8 @@ def guard(event):
 
     entry = {"time": datetime.now(timezone.utc).isoformat(timespec="seconds"),
              "session": event.get("session_id"), **who(event), "tool": tool, "file": rel}
+    if event.get("agent_id"):
+        entry["agent"] = str(event["agent_id"])[:64]  # v0.6.0: close.py checks that who verified changed nothing
 
     for pattern in zones["forbidden"]:
         if matches(rel, pattern):

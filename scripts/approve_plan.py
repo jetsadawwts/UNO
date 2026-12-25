@@ -27,7 +27,14 @@ def main():
     text = open(path, encoding="utf-8").read()
     body = "\n".join(l for l in text.splitlines() if not l.startswith(APPROVAL)).strip()
     required = ["Goal", "UI design", "Dependencies", "Files to change", "Steps", "Verification", "Rollback"]
-    missing = [h for h in required if f"## {h}".lower() not in body.lower()]
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "plugins", "core", "scripts"))
+    import go_plan
+    go = go_plan.is_go(body)
+    wrong = go_plan.project_problems(root, body) if go else []
+    if wrong:
+        print("not approved:\n" + "\n".join(f"- {w}" for w in wrong), file=sys.stderr)
+        return 1
+    missing = [] if go else [h for h in required if f"## {h}".lower() not in body.lower()]
     if missing:
         print(f"not approved: plan is missing sections: {', '.join(missing)}", file=sys.stderr)
         return 1

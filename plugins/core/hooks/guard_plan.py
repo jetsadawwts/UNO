@@ -72,6 +72,9 @@ ALLOWS = re.compile(r"^\s*-\s*Interact:\W*allowed", re.M | re.I)
 OWNER_ALLOWS = ("UNO: only the owner allows clicking and typing in the app. Tell the owner which line to change in "
                 ".uno/project-profile.md (`- Interact: allowed`) and why; they edit the file themselves.")
 SCRIPTS_WRITE = "UNO: screen.json is written by doc_capture.py and screen_steps.py only. Run the script again."
+KEPT = re.compile(r"\bgo-(?:facts|plan|verify|review|log|close)\.(?:md|jsonl?)\b", re.I)  # v0.6.0
+HOOK_WRITES = ("UNO: go-*.md, go-log.jsonl and go-close.json are saved by UNO's own scripts from what the Worker, the Advisor "
+               "and git say. Nobody writes them by hand; ask for the report again, or run close.py.")
 
 
 def allows(text):
@@ -83,6 +86,8 @@ def owner_only(target, tool_input):
     name = os.path.basename(os.path.realpath(target)).lower()
     if name == "screen.json":
         return SCRIPTS_WRITE
+    if KEPT.fullmatch(name):
+        return HOOK_WRITES
     if name != "project-profile.md":
         return None
     try:
@@ -97,6 +102,20 @@ def owner_only(target, tool_input):
             a, b = e.get("old_string") or "", e.get("new_string") or ""
             new = new.replace(a, b) if a and e.get("replace_all") else new.replace(a, b, 1) if a else new + b
     return OWNER_ALLOWS if allows(new) and not allows(old) else None
+
+
+def outside_plan(root, task, target):
+    """v0.6.0: `## Files` of a /core:go plan is a promise to the owner; an edit to another file is refused."""
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "scripts"))
+    import go_plan
+    text = open(os.path.join(root, ".uno", "plans", f"{task}.md"), encoding="utf-8").read()
+    if not go_plan.is_go(text):
+        return None
+    rel = os.path.relpath(os.path.realpath(target), os.path.realpath(root)).replace(os.sep, "/")
+    if go_plan.covers(go_plan.files(text), rel):
+        return None
+    return (f"UNO: {rel} is not in `## Files` of the approved plan {task}. Do not reach it another way. Say in your report "
+            "under NEEDS DECISION which file and why; Uno asks the owner to approve the changed plan.")
 
 
 def check(root, tool_input):
@@ -116,14 +135,14 @@ def check(root, tool_input):
     br = branch(root)
     m = TASK_RE.search(br)
     if not m:
-        return (f"UNO: branch '{br}' has no task id. Start the change with /core:work <task-id> "
+        return (f"UNO: branch '{br}' has no task id. Start the change with /core:go or /core:work <task-id> "
                 f"on a branch like fix/T7-short-name, write .uno/plans/<task-id>.md, and get it approved.")
     task = m.group(1).upper()
     status = approval_status(os.path.join(uno, "plans", f"{task}.md"))
     if status is None:
-        return None
+        return outside_plan(root, task, target)
     return (f"UNO: plan for {task} is {status}. Write or update .uno/plans/{task}.md "
-            f"(template: work/templates/plan.md), show it to the owner, and stop until they send "
+            f"(template: go/templates/plan.md or work/templates/plan.md), show it to the owner, and stop until they send "
             f"`approve {task}` as a chat message. No code edits before that.")
 
 
@@ -441,6 +460,8 @@ def bash_owner_only(cmd):
         return None
     if "screen.json" in cmd.lower() and not plain_read(cmd):
         return SCRIPTS_WRITE
+    if KEPT.search(cmd) and not plain_read(cmd):
+        return HOOK_WRITES
     if "allowed" in cmd.lower() and re.search(r"interact|project-profile", cmd, re.I):
         return OWNER_ALLOWS
     return None

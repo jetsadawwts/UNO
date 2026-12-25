@@ -72,7 +72,14 @@ def main():
         return 0
     text = open(path, encoding="utf-8").read()
     body = "\n".join(l for l in text.splitlines() if not l.startswith(APPROVAL)).strip()
-    missing = [h[3:] for h in REQUIRED if h.lower() not in body.lower()]
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "scripts"))
+    import go_plan
+    go = go_plan.is_go(body)
+    wrong = go_plan.project_problems(root, body) if go else []
+    if wrong:
+        say(f"UNO: plan {task} NOT approved — {' · '.join(wrong)}. Fix it, show the plan again and wait for the owner.")
+        return 0
+    missing = [] if go else [h[3:] for h in REQUIRED if h.lower() not in body.lower()]
     if missing:
         say(f"UNO: plan {task} NOT approved — missing sections: {', '.join(missing)}. "
             f"Add them, show the plan again and wait for the owner.")

@@ -15,6 +15,8 @@ pub fn agent_name(raw: &str) -> String {
         "data-engineer" => "Kappa",
         "architect" => "Lambda",
         "developer" => "Mu",
+        "worker" => "Worker",
+        "advisor" => "Advisor",
         "uno" => "Uno",
         _ => return id.to_string(),
     };

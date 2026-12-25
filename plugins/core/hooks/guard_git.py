@@ -199,7 +199,18 @@ def main():
         import hook_log
         hook_log.crashed("guard_git", event)
         return 0
+    if not reason and event.get("agent_id") and event.get("agent_type") == "core:worker" \
+            and any((git_args(tokens(p)) or [""])[0] == "push" for p in split_commands(command)):
+        reason = "UNO: a Worker commits and stops there. Uno pushes after close.py passed."
     if not reason:
+        if event.get("agent_id") and any((git_args(tokens(p)) or [""])[0] in ("commit", "cherry-pick", "revert", "am") for p in split_commands(command)):
+            try:  # v0.6.0: close.py checks that who verified committed nothing; no command text
+                with open(os.path.join(root, ".uno", "audit.log"), "a", encoding="utf-8") as fh:
+                    fh.write(json.dumps({"time": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                                         "session": event.get("session_id"), **who(event), "tool": "Bash",
+                                         "agent": str(event["agent_id"])[:64], "action": "commit"}) + "\n")
+            except OSError:
+                pass
         return 0
     try:
         with open(os.path.join(root, ".uno", "audit.log"), "a", encoding="utf-8") as fh:

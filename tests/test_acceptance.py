@@ -92,7 +92,7 @@ AGENTS = sorted(p.stem for p in (CORE / "agents").glob("*.md"))
 
 
 def case_h3_no_member_can_call_a_member():
-    assert len(AGENTS) == 12, AGENTS
+    assert len(AGENTS) == 14, AGENTS  # 12 members, and worker and advisor of /core:go (v0.6.0)
     for name in AGENTS:
         assert not tools(name) & {"Agent", "Task"}, f"{name} can call subagents"
 

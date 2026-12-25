@@ -327,7 +327,7 @@ pub(crate) fn attention_at(i: usize, p: &Project) -> Vec<Attn> {
                           format!("{} ใช้โมเดลไม่ตรง ({})", m.member, m.model)));
         }
         // UNO's members except Uno.
-        for (name, ..) in crate::office::MEMBERS.iter().skip(1) {
+        for (name, ..) in crate::office::MEMBERS.iter().skip(1).chain(&crate::office::GO_ROLES) {
             if let Some(b) = domain::behind(&p.models, name) {
                 let family = b.family[..1].to_uppercase() + &b.family[1..];
                 out.push(item(AttnKind::Model, None, format!("{name} runs an older {family} ({}, others on {})", b.used, b.others),

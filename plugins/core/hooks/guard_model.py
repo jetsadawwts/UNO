@@ -26,7 +26,8 @@ for _p in (os.path.join(os.path.dirname(_HERE), "scripts"), _HERE):
 GREEK = {"intake-triager": "Alpha", "codebase-explorer": "Beta", "ui-designer": "Gamma",
          "test-writer": "Delta", "security-reviewer": "Epsilon", "release-manager": "Zeta",
          "incident-scribe": "Eta", "doc-writer": "Theta", "devops-engineer": "Iota",
-         "data-engineer": "Kappa", "architect": "Lambda", "developer": "Mu"}
+         "data-engineer": "Kappa", "architect": "Lambda", "developer": "Mu",
+         "worker": "Worker", "advisor": "Advisor"}
 
 
 ALIASES = ("sonnet", "opus", "haiku")

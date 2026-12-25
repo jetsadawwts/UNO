@@ -2,6 +2,19 @@
 
 Newest first. Each entry: what changed, why, and what to do after updating.
 
+## v0.6.0 — 2026-12-26
+**A short way to do a task, `/core:go`: Uno, Workers and one Advisor instead of twelve members. It is on trial; `/core:work` stays as it was.**
+- **Why:** in rbt-chatbot-app Uno itself used about 56% of the tokens, one task took 14 to 35 helper calls, and plans ran to 1,600–4,200 words.
+- **The flow:** a one-page plan (Goal, Measure, Stop) that you approve; Workers with a fresh context for each step; a new Worker verifies; the Advisor reviews the whole branch once; `close.py` checks; Uno pushes the task branch and opens a draft PR. You merge. The target is 3 to 8 calls; that is not measured yet.
+- **`core:worker`** does one job, with a short guide for its kind (code, test, verify, ui, docs, infra, db). **`core:advisor`** has no tool to change or run anything.
+- **`## Files` is a promise:** with a `/core:go` plan a hook refuses an edit to any other file.
+- **`close.py`** blocks unless the plan is the approved one, only planned files changed, a Worker who changed nothing verified the last commit, the Advisor reviewed that commit, and, for a critical task, scenarios, invariants and `Safe because` hold. The reports are saved by a hook from the helpers' own words. It also counts failed rounds and tokens and says when to stop and ask you.
+- **`.uno/NOTES.md`** is loaded when a session starts, resumes or was compacted. 8 KB at most; the rest goes to `notes-archive.md`. Known shapes of IDs, HNs, phone numbers, keys and passwords are refused; a name is not recognised.
+- **New for Uno, only in `/core:go`:** creates the branch, pushes it and opens the draft PR, but only for an approved plan and only after `close.py` passed that commit; edits rows in `tasks.md`. `git fetch origin` is allowed everywhere. Never the default branch, a force push or a merge.
+- **Settings > AI team** has a model setting for Worker and Advisor. In the Office they are listed as helpers, without a desk.
+- **Limits:** the hooks read commands by pattern and are not a sandbox: a shell command inside the approved task can still change a file outside the list, and `close.py` then blocks the push. Not used on a real task yet. `/core:improve` comes in v0.6.1.
+- **After updating:** `cargo install --path ~/UNO/uno/tools/uno-report --force --locked`, update `core@uno`, restart `uno-report --serve`, and open a new `uno`. Going back: revert the PR and update again; tasks, plans and notes stay.
+
 ## v0.5.66 — 2026-12-26
 **Fixes from the first trouble report (PocketNurse, an iOS app): fewer wrong refusals before a plan is approved, and Gamma can build iOS and Android screens.**
 - **`plan-gate` and temp folders:** before approval a member may write only to `.uno/` and temp folders, but the rule knew only `/tmp`. On macOS Claude Code works in `/private/tmp/…` and `$TMPDIR` is under `/var/folders`, so a probe there was refused. It also took `>` inside quotes (`'=>'`, `awk '$1 > 5'`) and heredoc text for a write. Words are now read as the shell reads them; links and `..` are followed, so a temp path that leads into the project is still a write.

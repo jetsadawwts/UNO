@@ -842,7 +842,7 @@ def run_all(tmp):
         ("git branch --show-current", 0), ("git remote get-url origin", 0), ("git ls-files", 0),
         ("gh pr view 12 --json state", 0), ("ls -la .uno", 0), ("find . -name '*.py'", 0),
         (f'python3 "{route_real}" c1 --request', 0),
-        ("git commit -m x", 2), ("git push origin x", 2), ("git switch -c x", 2), ("git fetch origin", 2),
+        ("git commit -m x", 2), ("git push origin x", 2), ("git switch -c x", 2), ("git fetch origin", 0), ("git fetch origin main:main", 2), ("git fetch --all", 2),
         ("git branch new-thing", 2), ("git -C /tmp status", 2), ("git diff --output=src/x.diff", 2),
         ("gh pr create --draft", 2), ("gh api repos/x", 2), ("npm test", 2), ("python3 x.py", 2),
         ("python3 -c print(1)", 2), ("rm -rf build", 2), ("find . -delete", 2), ("find . -exec rm {} +", 2),

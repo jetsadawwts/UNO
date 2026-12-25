@@ -231,16 +231,16 @@ fn team_table_has_a_select_per_member_disabled_when_locked() {
     sn.team.insert("security-reviewer".into(), "opus".into());
     let page = settings_page(&PageMode::Live, Some("abc"), Some(&sn));
     let team = page.split("id=\"s-team\"").nth(1).expect("team pane").split("</table>").next().unwrap();
-    for m in ["Alpha", "Beta", "Gamma", "Delta", "Epsilon", "Zeta", "Eta", "Theta", "Iota", "Kappa", "Lambda", "Mu"] {
+    for m in ["Alpha", "Beta", "Gamma", "Delta", "Epsilon", "Zeta", "Eta", "Theta", "Iota", "Kappa", "Lambda", "Mu", "Worker", "Advisor"] {
         assert!(team.contains(&format!("<td>{m}</td>")), "{m}");
     }
-    assert_eq!(team.matches("<tr data-member=").count(), 12, "twelve members, not Uno");
+    assert_eq!(team.matches("<tr data-member=").count(), 14, "twelve members and the two /core:go roles, not Uno");
     for id in domain::MEMBER_IDS {
         let tag = team.split("<select ").find(|t| t.contains(&format!("data-field=\"{id}\""))).unwrap_or_else(|| panic!("select for {id}"));
         let tag = tag.split('>').next().unwrap();
         assert!(tag.contains("data-file=\"team\"") && tag.contains("data-project=\"\"") && tag.contains(" disabled"), "{id}: <{tag}");
     }
-    assert_eq!(team.matches("<select ").count(), 13, "twelve members and the Local AI fallback");
+    assert_eq!(team.matches("<select ").count(), 15, "twelve members, Worker, Advisor and the Local AI fallback");
     assert_eq!(team.split("</tr>").next().unwrap().matches("<th>").count(), 4, "four columns");
     assert!(team.contains("<th><span class=\"l-en\">Used</span><span class=\"l-th\">ใช้จริง</span></th>") && !team.contains("7 วัน") && !team.contains("7 days"));
     let eps = team.split("data-field=\"security-reviewer\"").nth(1).unwrap().split("</select>").next().unwrap();

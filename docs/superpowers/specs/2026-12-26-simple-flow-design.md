@@ -1,6 +1,6 @@
 # UNO v0.6–v0.7: เหลือ Uno, Worker, Advisor
 
-สถานะ: **ร่าง รอเจ้าของอนุมัติ** · 26 ธ.ค. 2026 · จุดย้อนกลับ: v0.5.66 (`605e860`)
+สถานะ: **เจ้าของอนุมัติแล้ว 26 ธ.ค. 2026 · v0.6.0 สร้างแล้ว** · 26 ธ.ค. 2026 · จุดย้อนกลับ: v0.5.66 (`605e860`)
 ที่มา: ภาพ "สถาปัตยกรรม Claude Code" ที่เจ้าของส่งมา ภาพระบุเองว่าข้อเสนอยังไม่ได้ทดสอบ แบบนี้จึงทำคู่กับของเดิมก่อน แล้วค่อยลบ
 
 ## 1. ทำไม
@@ -153,7 +153,7 @@
 
 ## 10. ต้องแก้อะไรในโค้ด
 - **ใหม่:** `agents/worker.md`, `agents/advisor.md`, `skills/go/` (คำสั่งไม่เกิน 1,500 คำ, แม่แบบแผน, คู่มือ `kind` 7 ไฟล์), `skills/improve/`, `scripts/close.py`, `scripts/measure.py`, `scripts/notes.py`, `hooks/load_notes.py`
-- **แก้:** `guard_lead_bash` (Uno push branch ของงานและเปิด draft PR ได้), `guard_zones` (จดรหัสตัวช่วย, ขอบเขตตาม `kind`), `guard_git`, `allow_uno_scripts`, `screen_plan` (รับแผนสั้น), `team_models`, `local_ai`, dashboard (`agent.rs`, `settings.rs`, `office.rs`)
+- **แก้:** `guard_lead_bash` (Uno push branch ของงานและเปิด draft PR ได้), `guard_zones` (จดรหัสตัวช่วย), `guard_git`, `allow_uno_scripts`, `screen_plan` (รับแผนสั้น), `team_models`, `local_ai`, dashboard (`agent.rs`, `settings.rs`, `office.rs`)
 - **ลบใน v0.7.0:** 12 ไฟล์สมาชิก, `skills/work`, `route.py`, `ledger.py`, `uno_routing.py`, `member_scopes.json`
 
 `/core:go` ไม่ใช้สกิลของ Superpowers เพราะสกิลนั้นเปิดตัวช่วยเพิ่มเองต่อขั้น
@@ -164,3 +164,8 @@
 | Uno push branch ของงานและเปิด draft PR เอง | ได้ ลดการเรียก 2–3 ครั้ง ยัง merge ไม่ได้ |
 | Uno แก้แถว `tasks.md` เอง | ได้ ลดการเรียก 15–20% แต่เปลี่ยน `proposed` เป็น `ready` ต้องมีคำสั่งเจ้าของ |
 | ชื่อคำสั่ง | `/core:go` และ `/core:improve` |
+
+## 12. ต่างจากแบบตอนสร้าง v0.6.0
+- **ขอบเขตของ Worker** ไม่แยกตาม `kind` เพราะ hook ไม่เห็นใบสั่งงาน ใช้ `## Files` ของแผนที่อนุมัติแทน: แก้ไฟล์นอกรายการด้วย Edit/Write ไม่ได้ และ `close.py` ตรวจไฟล์ทั้ง branch ซ้ำ
+- **รายงานของ verify และ Advisor** hook `keep_report.py` เป็นคนบันทึกจากคำตอบจริง Uno จึงเขียนแทนไม่ได้
+- **ตัวเลขหยุด:** `close.py` นับรอบที่ไม่ผ่านและโทเคนของงาน แล้วบอกให้หยุดถามเจ้าของ โทเคนของ Uno ในรอบที่กำลังทำอยู่ยังไม่ถูกนับ
