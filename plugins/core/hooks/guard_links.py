@@ -9,7 +9,7 @@ compared casefolded on macOS, CASE_FOLD) under a linked project's root, data fol
   - read (Read/Grep/Glob/NotebookRead; every path-like word of a Bash command) -> deny when it
     matches that project's `.uno/zones` [forbidden] ([review] files are readable at every tier), or
     its `Read(...)` deny rules (same list guard_secrets uses for its own project), or lies inside its
-    `.git` (git metadata; config may hold tokens);
+    `.git` (git metadata; config may hold tokens; not the one-line `.git` pointer file of our worktree);
   - its data folder -> only tasks.md and project-profile.md may be read;
   - a folder read (Grep/Glob path, or their cwd when no path is given; Read of a folder; a Bash
     word that names a folder) that is inside a linked path or holds one is walked (no symlinked
@@ -47,6 +47,8 @@ backslashes removed, `#` not a comment), braces expanded ({a,b}, nested, {x..y})
     folder words in our own project, and the run folder when the segment names no existing path, are
     then walked with links followed (loop-guarded), so a symlink into a linked forbidden folder is caught.
 Deny = exit 2 with an English then Thai reason, logged to .uno/audit.log with "rule": "linked".
+Text is not a path (v0.5.62): a lone `/` in a sed/awk/grep/git pattern, in code or in a heredoc body that no shell runs, and
+`.uno` in a plain `git status|diff|log|...`; see _no_path, _plain_heredocs and _git_view.
 Any other internal error allows the call (exit 0). This is the second layer next to the Claude Code
 deny rules that /core:link writes, and the only one covering Bash, reads and zones.
 
@@ -208,6 +210,8 @@ def _read_rule(path, link, memo):
         return _data_rule(_rel(path, link["data"]))
     base = link["worktree"] if "worktree" in link and _under(path, link["worktree"]) else link["root"]
     rel = _rel(path, base)
+    if _fold(rel) == ".git" and base == link.get("worktree") and os.path.isfile(path):
+        return None  # v0.5.62: git's one-line pointer file of our read-only worktree; it holds no config and no token
     if ".git" in _fold(rel).split("/"):
         return "git metadata (.git), may hold tokens"
     if _fold(rel).startswith(".uno/"):
@@ -470,7 +474,23 @@ def _read_only(words):
 PRINTS = frozenset(("echo", "printf", "tr"))
 CODE = {"python": "-c", "python3": "-c", "node": "-e"}
 RUNS = re.compile(r"system|subprocess|exec|spawn|rmtree|popen", re.I)
-DIVISION = re.compile(r"[\w)\]]\s+//?(?=\s+[\w(\[])")
+SCRIPTED = frozenset(("sed", "awk", "gawk", "grep", "egrep", "fgrep", "rg", "git"))  # take a script or pattern as one word
+DELIMITED = {"cut": "-d", "awk": "-F", "gawk": "-F", "sort": "-t", "paste": "-d"}
+SHELLS = re.compile(r"\b(?:ba|z|da|k)?sh\b|\b(?:eval|source|xargs|sudo|parallel)\b")
+FILE_COMMAND = re.compile(r"\s*(?:\$\s+)?(?:rm|rmdir|mv|cp|ln|chmod|chown|find|ls|cd|cat|tar|rsync|git|dd|touch|mkdir|grep|rg)\b")
+HEREDOC = re.compile(r"(<<-?[ \t]*(['\"]?)([A-Za-z_]\w*)\2[^\n]*\n)(.*?)(?=^[ \t]*\3[ \t]*$)", re.S | re.M)
+# a slash that is not a path, in code or prose: only the slash itself is taken out, so every other word is still checked
+SLASHES = (
+    (re.compile(r"([\w)\]`])\s+//?(?=\s+[\w(\[`])"), r"\1 "),                                       # a / b, a // b
+    (re.compile(r"((?:^|[\s;{},'\"]))//+(?=[ \t]+\S)", re.M), r"\1"),                               # // a comment
+    (re.compile(r"/\*+(?=\s)|(?<=\s)\*+/"), " "),                                                  # /* a comment */
+    (re.compile(r"(<[A-Za-z][^<>\n]*)/(?=>)|^([ \t]*)/(?=>)", re.M), lambda m: (m.group(1) or m.group(2) or "") + " "),  # <br />
+    (re.compile(r"(\.r?(?:split|strip|partition|replace|replaceAll|startswith|endswith|startsWith|endsWith|includes|count|index|find|indexOf|lastIndexOf)"
+                r"\(\s*)(['\"])/+\2"), r"\1"),                                                    # x.split('/')
+    (re.compile(r"(\]\.join\(\s*)(['\"])/+\2"), r"\1"),                                          # ['x'].join('/')
+    (re.compile(r"(['\"])/+\1(?=\s*\.join\(|\s+(?:not\s+)?in\s)"), " "),                        # '/'.join(x), '/' in x
+    (re.compile(r"([!=]=\s*)(['\"])/+\2"), r"\1"),                                                # x == '/'
+)
 
 
 def _only_shows(cmd, infos):
@@ -479,17 +499,61 @@ def _only_shows(cmd, infos):
         all(kind != "other" or _command(seg["words"]) in PRINTS for seg, kind, *_ in infos)
 
 
-def _no_path(words, token, shown, shows):
-    """v0.5.60: True when `shown` is only text: an argument of echo / printf / tr in a command that only shows things, or a division
-    sign in `python3 -c` / `node -e` code that starts no program. On macOS a lone `/` is the folder that holds every
-    link, so `4 / 2` was refused as a write to it. Used only for folders that hold a link, never for a path in one."""
+def _lone(text):
+    """True for a word that is only slashes: on macOS the folder that holds every link."""
+    return bool(text) and not text.strip("/")
+
+
+def _without_slashes(text):
+    """`text` (code or prose) without the slashes SLASHES knows are not a path. Text that starts a program is left as it is."""
+    if RUNS.search(text):
+        return text
+    for pattern, new in SLASHES:
+        text = pattern.sub(new, text)
+    return text
+
+
+def _plain_heredocs(cmd):
+    """v0.5.62: the command with those slashes taken out of its heredoc bodies. Not when the command names a shell (the body may
+    then be run), and not on a body line that starts like a file command (`rm -rf x / y`)."""
+    if "<<" not in cmd or SHELLS.search(cmd):
+        return cmd
+
+    def body(m):
+        if RUNS.search(m.group(4)):
+            return m.group(0)
+        return m.group(1) + "".join(line if FILE_COMMAND.match(line) else _without_slashes(line)
+                                    for line in m.group(4).splitlines(keepends=True))
+    return HEREDOC.sub(body, cmd)
+
+
+def _no_path(words, token, shown, shows, shell):
+    """True when `shown` is only text (v0.5.60, wider in v0.5.62): an argument of echo / printf / tr in a command that only shows
+    things; or a lone slash, when no shell is named in the command, inside a sed / awk / grep / git pattern, as the delimiter of cut / awk / sort, or in
+    `python3 -c` / `node -e` code where SLASHES explains every one. On macOS a lone `/` is the folder that holds every link,
+    so `4 / 2` was refused as a write to it. Used only for folders that hold a link, never for a path in one."""
     tool = _command(words)
     if tool in PRINTS:
         return token not in words[:1] and shows
-    flag = CODE.get(tool)
-    if not flag or shown not in ("/", "//") or RUNS.search(token) or token not in words or words[words.index(token) - 1] != flag:
+    if not _lone(shown) or token not in words or shell or RUNS.search(token):
         return False
-    return sum(w in ("/", "//") for w in guard_secrets.WORD.findall(token)) == len(DIVISION.findall(token))
+    before = words[words.index(token) - 1] if words.index(token) else ""
+    if _lone(token):
+        return DELIMITED.get(tool) == before
+    if tool in SCRIPTED:
+        return not token.startswith("-")
+    return CODE.get(tool) == before and not any(_lone(w) for w in guard_secrets.WORD.findall(_without_slashes(token)))
+
+
+GIT_VIEWS = frozenset(("status", "diff", "log", "show", "ls-files", "grep", "blame", "shortlog"))
+GIT_ACTS = ("--no-index", "--output", "--ext-diff", "--textconv", "-O", "--open-files-in-pager")
+
+
+def _git_view(words):
+    """v0.5.62: True for a plain `git status|diff|log|...` of this repo. Git does not follow the `.uno` link, so naming it reads
+    nothing below it. Options before the subcommand (-C, -c, --git-dir) are not plain."""
+    rest = [w for w in words[1:] if w not in ("--no-pager", "-P")] if words[:1] == ["git"] else []
+    return bool(rest) and rest[0] in GIT_VIEWS and not any(a.startswith(GIT_ACTS) for a in rest[1:])
 
 
 def _recursive(words):
@@ -522,6 +586,7 @@ def _bash_find(cmd, cwd, ctx):
       - a folder holding a linked path named by a segment that is not read-only;
       - then the read rules for every word (files: zones / deny rules / data folder; folders: walked)."""
     links, links_hit = ctx["links"], None
+    cmd = _plain_heredocs(cmd)
     try:
         segs = _split(cmd)
     except ValueError:
@@ -554,7 +619,7 @@ def _bash_find(cmd, cwd, ctx):
         infos.append((seg, kind, run_shown, run, list(dict.fromkeys(bases + [run]))))
 
     tmp = [os.path.realpath(tempfile.gettempdir()), os.path.realpath("/tmp")]
-    resolved, seen, shows = [], set(), _only_shows(cmd, infos)
+    resolved, seen, shows, shell = [], set(), _only_shows(cmd, infos), bool(SHELLS.search(cmd))
     for i, (seg, kind, run_shown, run, seg_bases) in enumerate(infos):
         for token in seg["words"] + seg["outs"] + seg["ins"]:
             link = _unresolved(token, seg_bases, links, ctx["root"], tmp)
@@ -577,7 +642,9 @@ def _bash_find(cmd, cwd, ctx):
             for b in seg_bases:
                 for shown, full in guard_secrets.candidates(token, b):
                     real = os.path.realpath(full)
-                    if (i, real) not in seen and not (_no_path(seg["words"], token, shown, shows) and not _owner(real, links)):
+                    if ctx["own"] and _same(full, ctx["own"]["uno"]) and _git_view(seg["words"]):
+                        continue
+                    if (i, real) not in seen and not (_no_path(seg["words"], token, shown, shows, shell) and not _owner(real, links)):
                         seen.add((i, real))
                         resolved.append((i, shown, real, full))
 
