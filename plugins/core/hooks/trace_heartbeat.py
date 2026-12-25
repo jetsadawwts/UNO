@@ -179,10 +179,13 @@ def record(event):
 
 
 def main():
+    event = None
     try:
-        record(json.load(sys.stdin))
+        event = json.load(sys.stdin)
+        record(event)
     except Exception:  # the dashboard must never break a session
-        pass
+        import hook_log
+        hook_log.crashed("trace_heartbeat", event)
     return 0
 
 

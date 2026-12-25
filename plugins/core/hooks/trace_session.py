@@ -29,6 +29,8 @@ def main():
              "session": event.get("session_id"), "action": action}
     if action == "session-start":
         entry["source"] = event.get("source", "")
+        import hook_log
+        entry["version"] = hook_log.version()  # v0.5.63: uno-report counts refusals of the version in use
     else:
         entry["reason"] = event.get("reason", "")
     try:

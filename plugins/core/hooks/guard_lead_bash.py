@@ -117,6 +117,7 @@ def project_root(event):
 
 
 def main():
+    event = None
     try:
         event = json.load(sys.stdin)
         if event.get("tool_name") != "Bash" or event.get("agent_id"):
@@ -152,6 +153,8 @@ def main():
                   "ledger.py/task_queue.py, and links.py apply/remove, which ask you first, are fine.", file=sys.stderr)
         return 2
     except Exception:
+        import hook_log
+        hook_log.crashed("guard_lead_bash", event)
         return 0
 
 

@@ -378,8 +378,20 @@ def main():
         return 0
     if tool == "Bash":
         cmd = (event.get("tool_input") or {}).get("command", "")
-        why = bash_owner_only(cmd) or install_check(root, cmd) or bash_write_check(root, cmd)
+        try:
+            rule = "owner-only"
+            why = bash_owner_only(cmd)
+            if not why:
+                rule, why = "install", install_check(root, cmd)
+            if not why:
+                rule, why = "plan-gate", bash_write_check(root, cmd)
+        except Exception:  # never block on our own bug
+            import hook_log
+            hook_log.crashed("guard_plan", event)
+            return 0
         if why:
+            import hook_log
+            hook_log.refused(event, rule)
             print(why, file=sys.stderr)
             return 2
         if "approve_plan" in cmd or ("Approved-by" in cmd and not read_only_lookup(cmd)):
@@ -399,6 +411,8 @@ def main():
     try:
         reason = check(root, event.get("tool_input") or {})
     except Exception:  # never block on our own bug
+        import hook_log
+        hook_log.crashed("guard_plan", event)
         return 0
     if not reason:
         return 0

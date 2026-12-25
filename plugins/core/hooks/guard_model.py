@@ -103,6 +103,7 @@ def audit(event, kind, reason):
 
 def main(path=None):
     """path: the pins file; None = the passwd-home default (tests pass their own)."""
+    event = None
     try:
         import team_models
         event = json.load(sys.stdin)
@@ -116,6 +117,8 @@ def main(path=None):
         print(reason, file=sys.stderr)
         return 2
     except Exception:
+        import hook_log
+        hook_log.crashed("guard_model", event)
         return 0
 
 

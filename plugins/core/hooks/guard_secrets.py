@@ -135,6 +135,8 @@ def main():
                                if isinstance(v := tin.get(k), str) and v)
             reason = check(root, cwd, command, ABSOLUTE_PATTERNS)
     except Exception:
+        import hook_log
+        hook_log.crashed("guard_secrets", event)
         return 0
     if not reason:
         return 0

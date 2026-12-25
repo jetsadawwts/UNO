@@ -83,6 +83,11 @@ pub struct Project {
     pub tokens_by_day: BTreeMap<String, TokenUse>,
     /// v0.5.47: token use by member and model, judged in `finish` (largest first).
     pub models: Vec<ModelRow>,
+    /// Refusals and crashes of UNO's hooks in the newest version used here (v0.5.63), and that version; see [`Project::judge_troubles`].
+    pub troubles: Vec<crate::Trouble>,
+    pub trouble_version: String,
+    #[doc(hidden)]
+    pub stops: crate::Stops,
     /// Token stops waiting for `finish`: Uno's line of a session often comes after its members'.
     /// Internal; public only so other crates can build a `Project { .., ..Default::default() }`.
     #[doc(hidden)]
@@ -191,6 +196,7 @@ impl Project {
             }
             return;
         }
+        self.stops.see(r, doer(&r.name));
         self.events += 1;
         if r.action == "session-end" && r.time > *self.ended.entry(r.session.clone()).or_default() {
             self.ended.insert(r.session.clone(), r.time.clone());
@@ -264,6 +270,11 @@ impl Project {
         self.recent.sort_by(|a, b| b.time.cmp(&a.time));
         self.recent.truncate(RECENT_KEEP);
         self.judge_models();
+    }
+
+    /// Fill `troubles` from the records applied so far. `now`: Unix seconds, `None` = no time limit.
+    pub fn judge_troubles(&mut self, now: Option<i64>) {
+        (self.trouble_version, self.troubles) = self.stops.judge(now);
     }
 
     /// Ones that did not use the model they should have (see [`fit`]).

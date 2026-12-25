@@ -20,6 +20,7 @@ pub fn build_dashboard(store: &impl ProjectStore, sessions: &impl SessionProbe, 
                 p.apply(r);
             }
             p.finish();
+            p.judge_troubles(clock.secs());
             p.sessions = open.as_ref().and_then(|m| m.get(&p.name)).copied().unwrap_or(0);
             p
         })

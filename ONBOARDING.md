@@ -84,6 +84,7 @@ Around this flow:
 | `plugins/core/hooks/guard_model.py` | enforces the model pinned per member in `team-models.json` (and the Local AI rules) on every `Task` / `Agent` call |
 | `plugins/core/hooks/guard_links.py` | linked repos are read-only here and keep their own zones |
 | `plugins/core/hooks/trace_tokens.py`, `trace_session.py` | token counts per stop to `.uno/tokens.log` (numbers only); session start and end to `audit.log` |
+| `plugins/core/hooks/hook_log.py` | shared by the hooks (v0.5.63): one `hook-error` line in `audit.log` when a hook crashes (type and place only), and `guard_plan`'s refusals in Bash; the dashboard shows both |
 | `plugins/core/hooks/approve_on_prompt.py`, `allow_uno_scripts.py` | records `approve <task-id>` from the owner's chat message (with the backend); auto-allows UNO's own scripts when run in the exact allowed form (never `links.py apply` or `remove`) |
 | `plugins/core/hooks/hooks.json`, `member_scopes.json` | which hook runs on which event; which member may write what |
 | `plugins/core/scripts/` | `route.py`, `ledger.py`, `task_queue.py`, `doc_capture.py`, `screen_plan.py`, `screen_steps.py`, `doc_check.py`, `team_models.py`, `local_ai.py`, `links.py`, `link_task.py` (helpers `uno_routing.py`) |

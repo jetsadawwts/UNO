@@ -2,6 +2,17 @@
 
 Newest first. Each entry: what changed, why, and what to do after updating.
 
+## v0.5.63 — 2026-12-25
+**The dashboard tells you when UNO's own hooks refuse too much or break.**
+- **Why:** the last two problems (the model message, and 25 refusals by `guard_links`) were in the logs, but nothing told the owner. He had to notice them and send a picture.
+- **"Needs attention" has two new items:** one rule refused 5 or more calls in 7 days, or a hook of UNO crashed. A click opens the project's Stats tab at **What UNO's hooks stopped**: rule, times, who, latest reason.
+- **Copy the report for Claude:** a button on that card. The report has no commands, and quoted words are cut from the reasons, because both can hold patient data. The full lines stay in `~/UNO/data/<project>/audit.log`.
+- **Hook crashes are no longer silent:** on its own bug a hook still lets the call through, but now writes one `hook-error` line to `audit.log` with the error's type and place, once per session.
+- **Refusals by `guard_plan` in Bash are now logged** (writing without an approved plan, an install that is not in the plan, a record only a script or the owner writes). They were shown to the member but written nowhere, so "Blocked" will go up.
+- **An update clears the list:** only refusals of the newest version used in the project count, so what a release fixed does not stay.
+- **Limits:** old log lines name no version, so the list starts empty and fills from the first session on v0.5.63. A hook that cannot start at all (a syntax error, no `python3`) cannot write its own line. This covers UNO, not the errors of your apps.
+- **After updating:** `cargo install --path ~/UNO/uno/tools/uno-report --force --locked`, update `core@uno`, restart `uno-report --serve`, and open a new `uno`.
+
 ## v0.5.62 — 2026-12-25
 **The guard for linked projects no longer refuses harmless commands.**
 - **Why:** in rbt-chatbot-app (linked to BR-API) `guard_links` refused 25 calls in two days, and most were harmless. Members had to try again another way, which cost time and tokens.

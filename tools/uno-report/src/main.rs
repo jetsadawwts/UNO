@@ -39,6 +39,9 @@ impl Clock for LocalClock {
     fn now(&self) -> String {
         env::var("UNO_REPORT_FAKE_NOW").unwrap_or_else(|_| SystemClock.now())
     }
+    fn secs(&self) -> Option<i64> {
+        if env::var_os("UNO_REPORT_FAKE_NOW").is_some() { None } else { SystemClock.secs() }
+    }
 }
 /// Open sessions from the data folder's audit events (`AuditSessions`), or the test seam.
 struct LocalSessions(PathBuf);

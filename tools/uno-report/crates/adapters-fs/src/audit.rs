@@ -25,6 +25,7 @@ pub fn parse_audit(text: &str) -> Vec<AuditRecord> {
                 session: s("session"),
                 state: s("state"),
                 since: s("since"),
+                reason: s("reason"),
                 version: s("version"),
                 agent: s("agent"),
                 tokens: [n("input"), n("output"), n("cache_read"), n("cache_write")],

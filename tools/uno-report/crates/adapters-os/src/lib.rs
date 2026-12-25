@@ -20,6 +20,9 @@ impl Clock for SystemClock {
         Command::new("date").arg("+%Y-%m-%d %H:%M").output().ok()
             .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default()
     }
+    fn secs(&self) -> Option<i64> {
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok().map(|d| d.as_secs() as i64)
+    }
 }
 
 /// Current time in UTC as RFC 3339 (`2026-01-02T03:04:05+00:00`), from `date -u`.

@@ -50,6 +50,8 @@ pub trait SessionProbe {
 pub trait Clock {
     /// Local time as `YYYY-MM-DD HH:MM`.
     fn now(&self) -> String;
+    /// Unix seconds, for "in the last week"; `None` when the clock is a fixed text (tests).
+    fn secs(&self) -> Option<i64> { None }
 }
 
 pub trait ChangeFeed {

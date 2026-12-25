@@ -281,6 +281,8 @@ def main():
     try:
         server = server_start(root, command)
     except Exception:
+        import hook_log
+        hook_log.crashed("guard_danger", event)
         server = None
     if server:
         try:
@@ -298,6 +300,8 @@ def main():
     try:
         why, snap = plan(root, command)
     except Exception:
+        import hook_log
+        hook_log.crashed("guard_danger", event)
         return 0
     if not why:
         return 0
