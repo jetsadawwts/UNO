@@ -689,6 +689,7 @@ ROWS = """### User side
 """
 FLOW = '### switch (U1)\n1. open /\n2. expect text "B"\n'
 GUARD = "\n\n## Invariants\n- I1: the HN sent is the HN shown — guard: src/a.ts:3 — test: src/a.test.ts"
+SAFE = "\n\n## Safe because\n- Fact: the chat is cleared before the first request — seen: src/a.ts:3\n- Proof: open link A, then B; the first request has a new thread_id"
 
 
 def _why(r, **plan):
@@ -707,7 +708,7 @@ def case_c1_asks_for_scenarios_and_a_screen_level():
         err = _why(r, **{**good, "steps": FLOW.replace("open /", "open x"), "head": ""})
         assert "path" in err and "Critical" in err, "every problem at once: " + err
         assert "Invariants" in _why(r, **{**good, "head": "- Critical: yes — patient choice"})
-        r.route("c1", "--plan", r.plan(["src/server/x.rs"], **{**good, "head": "- Critical: yes — patient choice" + GUARD}))
+        r.route("c1", "--plan", r.plan(["src/server/x.rs"], **{**good, "head": "- Critical: yes — patient choice" + GUARD + SAFE}))
         assert "steps" in _why(r, **{**good, "screen": "smoke"}), "a screen scenario needs level steps"
         p = r.dir / ".uno" / "plans" / "T7.md"
         r.plan(["src/server/x.rs"], **good)
@@ -738,7 +739,8 @@ def _screen(r, commit=None, **parts):
 
 
 def _verify(r, text, name="delta-verify.md", commit=None):
-    text = f"COMMIT: {(commit or r.git('rev-parse', 'HEAD'))[:9]}\n" + ("" if "CODE:" in text or name != "delta-verify.md" else "CODE: PASS — 9 passed\n") + text
+    text = f"COMMIT: {(commit or r.git('rev-parse', 'HEAD'))[:9]}\n" + ("" if "CODE:" in text or name != "delta-verify.md" else "CODE: PASS — 9 passed\n") + \
+        ("" if "SAFE:" in text or name != "delta-verify.md" else "SAFE: PASS — ran it\n") + text
     p = r.dir / ".uno" / "evidence" / "T7" / name
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(text)
@@ -818,7 +820,7 @@ def case_c4_scenarios_one_by_one():
 
 
 def case_c4_critical_needs_the_mutation_report():
-    good = {"scenarios": ROWS.format(u2="code"), "steps": FLOW, "screen": "steps", "head": "- Critical: yes — patient choice" + GUARD}
+    good = {"scenarios": ROWS.format(u2="code"), "steps": FLOW, "screen": "steps", "head": "- Critical: yes — patient choice" + GUARD + SAFE}
     with _Repo() as r:
         _done(r, **good)
         _screen(r, smoke="pass", steps="pass")
@@ -831,7 +833,7 @@ def case_c4_critical_needs_the_mutation_report():
 
 
 def _critical(r):
-    good = {"scenarios": ROWS.format(u2="code"), "steps": FLOW, "screen": "steps", "head": "- Critical: yes — patient choice" + GUARD}
+    good = {"scenarios": ROWS.format(u2="code"), "steps": FLOW, "screen": "steps", "head": "- Critical: yes — patient choice" + GUARD + SAFE}
     _done(r, **good)
     _screen(r, smoke="pass", steps="pass")
     _verify(r, "U1: PASS\nU2: PASS\nS1: PASS\n")
@@ -874,7 +876,8 @@ def case_c4_reports_belong_to_a_commit():
     with _Repo() as r:
         _critical(r)
         _verify(r, "U1: PASS\nU2: PASS\nS1: PASS\n", commit="0123456789")
-        assert set(_c4(r, 2)["scenarios"].values()) == {"not-done"}
+        close = _c4(r, 1)
+        assert set(close["scenarios"].values()) == {"not-done"} and [b["rule"] for b in close["blocked"]] == ["safe"], close
         _verify(r, "U1: PASS\nU2: PASS\nS1: PASS\n")
         _verify(r, "- I1: CAUGHT\n", "delta-mutation.md", commit="0123456789")
         assert "invariant:I1" in [b["rule"] for b in _c4(r, 1)["blocked"]]
@@ -1036,6 +1039,47 @@ def case_docs_mode_close():
         out = r.route("c4", "--base", r.base, "--task", "T7", code=1)
         why = " ".join(b["reason"] for b in _json.loads(out.stdout)["close"]["blocked"])
         assert "documentation only" in why and "required but not in the ledger" in why, why
+
+
+def case_c1_a_critical_plan_says_why_it_is_safe():
+    """v0.5.65"""
+    good = {"scenarios": ROWS.format(u2="code"), "steps": FLOW, "screen": "steps"}
+    head = "- Critical: yes — patient choice" + GUARD
+    with _Repo() as r:
+        why = lambda safe: _why(r, **good, head=head + safe)
+        for safe in ("", "\n\n## Safe because\nnone", "\n\n## Safe because\n<!-- - Fact: x -->"):
+            assert "Safe because" in why(safe), safe
+        for safe in ("- Fact: x", "- Proof: x", "- Fact: <one fact>\n- Proof: run it", "- Fact:\n- Proof: run it"):
+            assert "filled in" in why("\n\n## Safe because\n" + safe), safe
+        r.route("c1", "--plan", r.plan(["src/server/x.rs"], **good, head=head + SAFE))
+        r.route("c1", "--plan", r.plan(["src/server/x.rs"], **good))  # not critical: not asked for
+        template = (ROOT / "plugins/core/skills/work/templates/plan.md").read_text(encoding="utf-8")
+        import screen_plan
+        assert screen_plan.parse_safe(template) is None, "the example in the template is a comment"
+
+
+def case_c4_safe_because_must_be_proven():
+    rules = lambda close, key: [b["rule"] for b in close[key]]
+    with _Repo() as r:
+        p = _critical(r)
+        rest = "U1: PASS\nU2: PASS\nS1: PASS\n"
+        for word in ("NOT DONE — no preview", "PASS | FAIL", "probably"):
+            _verify(r, f"SAFE: {word}\n" + rest)
+            assert "safe" in rules(_c4(r, 1), "blocked"), word
+        _verify(r, "- SAFE: PASS — owner accepts it unproven, 2026-12-25\n", "hand-checks.md")
+        close = _c4(r, 2)
+        assert rules(close, "partial") == ["safe"], "passes with a reason, so the PR is careful"
+        _verify(r, "SAFE: FAIL — B's request had A's thread_id\n" + rest)
+        assert "safe" in rules(_c4(r, 1), "blocked"), "the owner's line never covers a fact that is not true"
+        _verify(r, rest)
+        assert _c4(r, 0)["result"] == "pass"
+        _verify(r, "- SAFE: PASS — owner\n", "hand-checks.md", commit="0123456789")
+        _verify(r, "SAFE: NOT DONE\n" + rest)
+        assert "safe" in rules(_c4(r, 1), "blocked"), "accepted for another commit"
+        # a plan approved before v0.5.65
+        p.write_text(p.read_text(encoding="utf-8").replace(SAFE, ""), encoding="utf-8")
+        r.approve(p)
+        assert _c4(r, 0)["result"] == "pass"
 
 
 CASES = [(n[5:], f) for n, f in sorted(globals().items()) if n.startswith("case_")]

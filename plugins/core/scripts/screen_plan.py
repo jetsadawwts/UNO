@@ -278,6 +278,21 @@ def parse_invariants(text):
     return out
 
 
+def parse_safe(text):
+    """(fact, proof) from `## Safe because` (v0.5.65), or None when the plan has no such section or says none."""
+    lines = section(text, "Safe because")
+    body = [(n, l) for n, l in lines or [] if l.strip()]
+    if not body or re.match(r"(?i)\s*none\b", body[0][1]):
+        return None
+    got = {}
+    for name in ("Fact", "Proof"):
+        found = one_line(body, name)
+        if not found or not found[1] or re.search(r"<[^>]*>", found[1]):
+            raise PlanError(found[0] if found else body[0][0], f"Safe because needs `- {name}: …`, filled in")
+        got[name] = found[1]
+    return got["Fact"], got["Proof"]
+
+
 def parse_scenarios(text):
     """The rows of both sides; None when the whole section says `none: <reason>`."""
     body = section(text, "Scenarios")

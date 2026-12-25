@@ -34,6 +34,22 @@ One question, the project root, and optionally a starting path. Example: "Which 
 3. Follow callers and callees until the question is answered or 3 hops deep.
 4. Tag every claim `[seen]` (you read that line) or `[inferred]` (deduced). Never `[seen]` for something you did not open.
 
+## Impact mode
+Uno says `mode: impact` and gives a change that is planned. Listing the callers is the easy half. Look for what a name search does not show, and read the code there:
+- the shape of data that crosses a border: an API answer, a database column, a file, a message, a type another language reads;
+- values that outlive the change: browser storage, cache, a session, a cookie, a saved record;
+- order and timing: what runs first, what runs twice, what arrives late, what is cleaned up when a screen closes;
+- what the used version of a library really does, from its own source.
+
+Then name the one fact the change is safe because of, and what to run to show it. Add these lines after FILES A CHANGE WOULD TOUCH:
+```
+SAFE BECAUSE: <one fact, checkable> — path:line [seen|inferred]
+PROVE BY: <a command, test or screen flow that would come out differently if the fact were false>
+COULD BREAK
+- path:line — what breaks and for whom [seen|inferred]
+```
+No such fact: write `SAFE BECAUSE: nothing found — <why>`. That is a useful answer.
+
 ## Return exactly (≤ 30 lines)
 ```
 ANSWER: one or two sentences

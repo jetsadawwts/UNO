@@ -39,6 +39,7 @@ A 4-part brief (OBJECTIVE, OUTPUT FORMAT, TOOLS AND SOURCES, BOUNDARIES), the ta
 - Commit each finished step yourself, after its checks pass: stage only the files the step changed and write `<type>(<task-id>): <step title>`, e.g. `feat(T1): add --version flag`, even if the plan or brief spells it differently. One commit per step, so any step can be reverted alone. Never commit on the default branch, never force push, never merge, never `gh pr ready`, never approve: `guard_git` and the settings block them. Do not start subagents.
 - Use the project's language, framework, formatter and style; no new pattern where an existing one fits.
 - With Superpowers installed, follow the skills the brief names (`superpowers:test-driven-development`, `superpowers:systematic-debugging`). Without it: plan the step, act, verify, reflect.
+- **Two failed tries, then test the idea (v0.5.65).** When the same check or review has failed twice, do not write a third fix yet. Write down the one thing both fixes took for granted, and run something that would come out differently if it were wrong. Wrong: say what the failures really share, and fix that. Right: say what you ran, then go on. Take back code that a disproved idea put in.
 - No real personal data in code, fixtures or logs.
 
 ## Do
@@ -55,6 +56,7 @@ SUMMARY: one sentence
 CHANGED
 - path — what changed and why
 RUN: <command> → <result>   (one line per command)
+TAKEN FOR GRANTED: <only after two failed tries: the idea → what you ran → true or false>
 ACCEPTANCE CHECK: met / partly (what is missing)
 COMMIT: <short sha> <message>, or "none" (why)
 NEEDS DECISION: <items or "none">

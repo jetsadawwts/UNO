@@ -78,6 +78,8 @@ It may only add paths. It cannot remove a rule, change `Except`, or add an owner
 
 **Mode docs (v0.5.64).** With `- Mode: docs` in the plan's header only `theta-docs` (for every changed document) and `epsilon-security` are needed at C1, C2 and C4. C1 refuses the plan, and C4 blocks, when a file is not documentation (`*.md`; `.html`, `.txt` and images under `docs/`), is an instruction file for agents, sits in a dot folder, or is in a `review` or `forbidden` zone.
 
+**Safe because (v0.5.65).** On a critical task C1 needs `## Safe because` with `- Fact:` and `- Proof:`, and C4 needs `SAFE: PASS` in `delta-verify.md` for the last commit. `SAFE: PASS` in `hand-checks.md` (the owner accepts it unproven) closes with a reason, but never over Delta's `SAFE: FAIL`. A plan approved before v0.5.65 has no section and closes as before.
+
 **C4 exit codes:** `0` every required item `done` · `2` some items `conditionally-complete` or `incomplete`, each with a reason (PR may open with `review: careful` and lists them) · `1` blocked (an item still `open`/`in-progress`, or a reason missing) · `3` bad input (one line, no traceback).
 
 ## Ledger

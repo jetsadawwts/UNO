@@ -224,7 +224,7 @@ def record(event):
     if any(total):
         row = {"time": datetime.datetime.now(datetime.timezone.utc).astimezone().isoformat(timespec="seconds"),
                "action": "tokens", "session": session, "name": who, "model": model,
-               "expected": expected_model(who) if who != "uno" else ""}
+               "expected": expected_model(who) if who != "uno" else "", **where(root)}
         row.update({name: total[i] for i, (name, _) in enumerate(FIELDS)})
         append_log(os.path.join(uno, "tokens.log"), json.dumps(row))
     state.pop(key, None)
@@ -232,6 +232,15 @@ def record(event):
     while len(state) > POS_KEEP:
         state.pop(next(iter(state)))
     atomic_write(pos_file, json.dumps(state))
+
+
+def where(root):
+    """The task of the branch and the plugin version (v0.5.65), so tokens can be compared per task and per release."""
+    try:
+        import trace_heartbeat
+        return {"task": trace_heartbeat.branch_task(root), "version": trace_heartbeat.plugin_version()}
+    except Exception:
+        return {}
 
 
 def main():
