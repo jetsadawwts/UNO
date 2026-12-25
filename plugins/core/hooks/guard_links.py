@@ -832,6 +832,7 @@ def audit(root, event, reason):
 
 
 def main():
+    event = None
     try:
         event = json.load(sys.stdin)
         if not isinstance(event, dict):
@@ -851,6 +852,8 @@ def main():
         print(reason, file=sys.stderr)
         return 2
     except Exception:
+        import hook_log
+        hook_log.crashed("guard_links", event)
         return 0
 
 

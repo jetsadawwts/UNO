@@ -235,10 +235,13 @@ def record(event):
 
 
 def main():
+    event = None
     try:
-        record(json.load(sys.stdin))
+        event = json.load(sys.stdin)
+        record(event)
     except Exception:
-        pass
+        import hook_log
+        hook_log.crashed("trace_tokens", event)
     sys.exit(0)
 
 

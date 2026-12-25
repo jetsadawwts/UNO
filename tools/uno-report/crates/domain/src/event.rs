@@ -18,7 +18,9 @@ pub struct AuditRecord {
     /// Heartbeat only: running, between, waiting, done or error, and since when.
     pub state: String,
     pub since: String,
-    /// Heartbeat only: version of the plugin whose hook wrote it.
+    /// Why a hook refused, or what it crashed on (v0.5.63).
+    pub reason: String,
+    /// Version of the plugin whose hook wrote it: heartbeat, `session-start` and `hook-error`.
     pub version: String,
     /// `office.log` only: Claude Code agent id of a subagent.
     pub agent: String,

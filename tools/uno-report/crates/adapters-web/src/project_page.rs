@@ -92,7 +92,7 @@ pub(crate) fn project_page(p: &Project, i: usize, sessions_known: bool) -> Strin
     out += "</div>";
     out += &format!("<div class=\"tp\" role=\"tabpanel\" data-tp=\"tests\">{}</div>", crate::tests_tab::tests_tab(p, i));
     // The charts live once, in the Stats view's block for this project; the page copies them in when shown.
-    out + &format!("<div class=\"tp\" role=\"tabpanel\" data-tp=\"stats\"><div class=\"stats-src\" data-src=\"p{i}\"></div></div>")
+    out + &format!("<div class=\"tp\" role=\"tabpanel\" data-tp=\"stats\">{}<div class=\"stats-src\" data-src=\"p{i}\"></div></div>", crate::trouble::trouble_card(p))
 }
 
 #[cfg(test)]

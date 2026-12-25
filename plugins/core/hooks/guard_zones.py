@@ -137,6 +137,15 @@ def main():
         event = json.load(sys.stdin)
     except json.JSONDecodeError:
         return 0
+    try:
+        return guard(event)
+    except Exception:  # never block on our own bug
+        import hook_log
+        hook_log.crashed("guard_zones", event)
+        return 0
+
+
+def guard(event):
     tool = event.get("tool_name", "")
     if tool not in EDIT_TOOLS:
         return 0

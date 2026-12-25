@@ -97,6 +97,8 @@ def main():
         else:
             reason = check(root, find_url(event.get("tool_input") or {}))
     except Exception:
+        import hook_log
+        hook_log.crashed("guard_browser", event)
         return 0
     if not reason:
         return 0

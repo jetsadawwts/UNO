@@ -13,6 +13,7 @@ const ATTN_SHOWN: usize = 8;
 fn kind_tag(k: AttnKind) -> String {
     let (en, th, class) = match k {
         AttnKind::Escalated => ("Escalated", "ตัดสินใจ", "k-esc"),
+        AttnKind::Trouble => ("UNO", "UNO", "k-esc"),
         AttnKind::Test => ("Tests", "ผลเทส", "k-esc"),
         AttnKind::Hand => ("Your check", "กดเอง", "k-sub"),
         AttnKind::Hooks => ("Hooks", "hook", "k-esc"),
@@ -38,6 +39,7 @@ fn att_row(a: &Attn, link: bool) -> String {
         // a test item opens the project's Tests tab at its task
         let tab = match (a.kind, &a.task) {
             (AttnKind::Test | AttnKind::Hand, Some(task)) => format!(" data-tab=\"tests\" data-open=\"t-{}-{}\"", esc(&a.project), esc(task)),
+            (AttnKind::Trouble, _) => format!(" data-tab=\"stats\" data-open=\"trouble-{}\"", esc(&a.project)),
             _ => String::new(),
         };
         format!("<a class=\"att\" href=\"#\" data-go=\"{}\"{tab}>{inner}</a>", esc(&a.pid))
@@ -248,6 +250,8 @@ pub(crate) fn home_view_with(projects: &[Project], sessions_known: bool, team_er
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum AttnKind {
     Escalated,
+    /// A hook of UNO crashed, or one rule refused often (v0.5.63).
+    Trouble,
     /// A test of an open task failed (v0.5.60).
     Test,
     /// A live session reports hooks from another plugin version than this dashboard's.
@@ -306,6 +310,7 @@ pub(crate) fn attention_at(i: usize, p: &Project) -> Vec<Attn> {
             out.push(item(AttnKind::Escalated, Some(&t.id), format!("{} is escalated: {}", t.id, t.title),
                           format!("{} ต้องให้คุณตัดสินใจ: {}", t.id, t.title)));
         }
+        out.extend(crate::trouble::trouble_items(p, &item));
         out.extend(crate::tests_tab::test_items(p, &item));
         let mut versions: Vec<&str> = p.live.iter().map(|l| l.version.as_str())
             .filter(|v| !v.is_empty() && *v != crate::views::VERSION).collect();

@@ -125,6 +125,7 @@ def allowed(command, plugin_root, member=None):
 
 
 def main():
+    event = None
     try:
         event = json.load(sys.stdin)
         if event.get("tool_name") != "Bash":
@@ -140,7 +141,8 @@ def main():
                 "permissionDecisionReason": "UNO: script from this plugin (route.py, ledger.py, task_queue.py, links.py, link_task.py add; capture for Delta, Gamma, Theta)",
             }}))
     except Exception:
-        pass
+        import hook_log
+        hook_log.crashed("allow_uno_scripts", event)
     return 0
 
 

@@ -193,7 +193,12 @@ def main():
     root = os.environ.get("CLAUDE_PROJECT_DIR") or event.get("cwd") or os.getcwd()
     if not os.path.exists(os.path.join(root, ".uno", "zones")):
         return 0
-    reason = check(root, command)
+    try:
+        reason = check(root, command)
+    except Exception:  # never block on our own bug
+        import hook_log
+        hook_log.crashed("guard_git", event)
+        return 0
     if not reason:
         return 0
     try:

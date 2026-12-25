@@ -161,6 +161,10 @@ pub(crate) fn rule_names(code: &str) -> (String, String) {
         "member-scope" => ("Member wrote outside its scope (guard_zones)", "สมาชิกเขียนไฟล์นอกขอบเขต (guard_zones)"),
         "preview-shell" => ("Server started from the shell (guard_danger)", "เปิด server ด้วย shell (guard_danger)"),
         "danger" => ("Asked the owner first (guard_danger)", "ถามเจ้าของก่อนรัน (guard_danger)"),
+        "linked" => ("Linked project's files (guard_links)", "ไฟล์ของโปรเจกต์ที่ลิงก์ (guard_links)"),
+        "model-pin" => ("Model other than the one in Settings (guard_model)", "โมเดลไม่ตรงกับหน้าตั้งค่า (guard_model)"),
+        "install" => ("Install not in the approved plan (guard_plan)", "ติดตั้งแพ็กเกจที่ไม่อยู่ในแผน (guard_plan)"),
+        "owner-only" => ("Record only the owner or a script writes (guard_plan)", "บันทึกที่เจ้าของหรือสคริปต์เขียนเท่านั้น (guard_plan)"),
         other => (other, other),
     };
     (en.to_string(), th.to_string())

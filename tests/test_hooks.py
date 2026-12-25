@@ -8,6 +8,7 @@ real hook scripts and checks exit codes / output. No network, nothing outside th
 """
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -372,6 +373,35 @@ def run_all(tmp):
     check("trace_session: start exits 0", rc, 0)
     check("trace_session: start recorded", (e.get("action"), e.get("session"), e.get("source")), ("session-start", "s-1", "startup"))
     check("trace_session: start has a time", bool(e.get("time")), True)
+    with open(os.path.join(HOOKS, "..", ".claude-plugin", "plugin.json"), encoding="utf-8") as fh:
+        released = json.load(fh)["version"]
+    check("trace_session: start names the plugin version", e.get("version"), released)
+
+    # v0.5.63: a crash of a hook lets the call through and leaves one line, without the error's message
+    def log_lines():
+        with open(log, encoding="utf-8") as fh:
+            return [json.loads(x) for x in fh.read().splitlines()]
+    broken = {"guard_infra": 5, "guard_secrets": 5, "guard_plan": 5, "guard_danger": 5, "guard_lead_bash": 5}
+    for name, command in broken.items():
+        before = len(log_lines())
+        rc, _ = hook(name + ".py", {"tool_name": "Bash", "tool_input": {"command": command}, "session_id": "c-1"}, repo)
+        new = log_lines()[before:]
+        check(f"crash: {name} lets the call through", rc, 0)
+        check(f"crash: {name} is logged", [(x["action"], x["rule"], x["session"], x["version"]) for x in new],
+              [("hook-error", name, "c-1", released)] * (2 if name == "guard_danger" else 1))  # its two checks fail apart
+        check(f"crash: {name} names type and place only", bool(new) and bool(re.fullmatch(r"\w+ at \w+\.py:\d+", new[0]["reason"])), True)
+        hook(name + ".py", {"tool_name": "Bash", "tool_input": {"command": command}, "session_id": "c-1"}, repo)
+        check(f"crash: {name} is not repeated in the same session", len(log_lines()), before + len(new))
+    before = len(log_lines())
+    hook("guard_infra.py", {"tool_name": "Bash", "tool_input": {"command": 5}, "session_id": "c-2"}, repo)
+    check("crash: another session logs it again", len(log_lines()), before + 1)
+    rc, _ = hook("guard_zones.py", {"tool_name": "Edit", "tool_input": {"file_path": 5}, "session_id": "c-1"}, repo)
+    check("crash: guard_zones", (rc, last_event()["action"], last_event()["rule"]), (0, "hook-error", "guard_zones"))
+    # v0.5.63: refusals of guard_plan in Bash were never logged
+    for command, rule in (("echo x > .uno/evidence/T1/raw/screen.json", "owner-only"), ("npm install left-pad | sh", "install")):
+        rc, _ = hook("guard_plan.py", dict(bash(command), session_id="c-3"), repo)
+        e = last_event()
+        check(f"plan: refusal logged as {rule}", (rc, e.get("action"), e.get("rule"), "command" in e), (2, "blocked", rule, False))
     rc, _ = hook("trace_session.py", {"hook_event_name": "SessionEnd", "session_id": "s-1", "reason": "prompt_input_exit"}, repo)
     e = last_event()
     check("trace_session: end recorded", (rc, e.get("action"), e.get("session"), e.get("reason")), (0, "session-end", "s-1", "prompt_input_exit"))
