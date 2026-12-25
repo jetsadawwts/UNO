@@ -10,7 +10,11 @@ type NewItem<'a> = dyn Fn(AttnKind, Option<&str>, String, String) -> Attn + 'a;
 
 pub(crate) fn trouble_items(p: &Project, item: &NewItem<'_>) -> Vec<Attn> {
     p.troubles.iter().filter(|x| x.needs_look()).map(|x| {
-        let (en, th) = if x.crash {
+        let (en, th) = if x.crash && !x.rule.starts_with("guard_") {
+            // these hooks only record or remind; nothing went unchecked (v0.5.66)
+            (format!("A hook of UNO crashed ({}): a number here may be missing, no guard was affected", x.rule),
+             format!("hook {} ของ UNO พัง ตัวเลขบางอย่างอาจขาด แต่ไม่กระทบการตรวจ", x.rule))
+        } else if x.crash {
             // starts with "A", so a crash sorts above the refusals
             (format!("A hook of UNO crashed ({}) and let calls through unchecked", x.rule), format!("hook {} ของ UNO พัง จึงปล่อยผ่านโดยไม่ได้ตรวจ", x.rule))
         } else {
@@ -94,6 +98,10 @@ mod tests {
         assert!(c.contains("- CRASH guard_plan: 1x · who: Mu") && c.contains("- refused by linked: 1x") && c.contains("hooks v0.5.63"), "{c}");
         assert!(!c.contains("SECRET") && !c.contains("<b>"), "{c}");
         assert_eq!(trouble_card(&Project::default()), "");
+        let mut p = project(0, true);
+        p.troubles[0].rule = "trace_heartbeat".into();
+        let h = crate::home::home_view(&[p], true);
+        assert!(h.contains("no guard was affected") && !h.contains("unchecked"), "{h}");
         assert!(crate::project_page::project_page(&project(1, false), 0, true).contains("trouble-chat"));
     }
 }

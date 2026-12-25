@@ -246,20 +246,123 @@ def install_check(root, cmd):
 
 
 WRITE_CMDS = re.compile(r"(^|[;&|]\s*|\s)(sed\s+(-[a-zA-Z]*i|--in-place)|perl\s+-[a-zA-Z]*i|tee\b|cp\b|mv\b|rm\b|touch\b|truncate\b|git\s+apply\b|patch\b|git\s+restore\b|git\s+checkout\s+\S*\s*--\s)")
+NO_FILE = ("/dev/null", "/dev/stderr", "/dev/stdout")
 REDIRECT = re.compile(r"(?<![0-9&>])>{1,2}\s*([^\s;&|]+)")
 
 
-def writes_files(cmd):
-    """True if a shell command looks like it writes or deletes files outside .uno/ and /tmp."""
-    if WRITE_CMDS.search(cmd):
-        return True
-    for target in REDIRECT.findall(cmd):
-        if target in ("/dev/null", "/dev/stderr", "/dev/stdout"):
+SCRATCH = ("/tmp", "/private/tmp", "/var/folders", "/private/var/folders")  # macOS: /tmp is /private/tmp, $TMPDIR is below /var/folders
+HEREDOC = re.compile(r"(<<-?[ \t]*(['\"]?)([A-Za-z_]\w*)\2[^\n]*\n)(.*?)(?=^[ \t]*\3[ \t]*$)", re.S | re.M)
+RUNS_TEXT = re.compile(r"\b(?:ba|z|da|k)?sh\b|\b(?:eval|source|xargs|parallel|sudo|env)\b|\s-(?:exec|execdir|delete)\b")
+ASSIGN = re.compile(r"([A-Za-z_]\w*)=(.*)\Z", re.S)
+LEADING = {"do", "then", "else", "{", "!", "time", "command", "nohup"}
+QUOTES_ONLY = {"grep", "egrep", "fgrep", "rg", "echo", "printf", "git", "ls", "cat", "head", "tail", "wc"}
+
+
+def is_scratch(path, names, root=None):
+    """True for an absolute path in a temp folder, after links and `..` are followed. `names`: values set in this command."""
+    def value(m):
+        name = m.group(1) or m.group(2)
+        return names.get(name) or (os.environ.get("TMPDIR") or "/tmp" if name == "TMPDIR" else m.group(0))
+    path = re.sub(r"\$(?:\{(\w+)\}|(\w+))", value, path)
+    if not path.startswith("/") or "$" in path or "`" in path:
+        return False
+    real = os.path.realpath(path)
+    if root and inside(real, root):
+        return False  # a link into the project, or a project kept in a temp folder
+    return any(real.startswith(os.path.realpath(d) + os.sep) or real.startswith(d + os.sep) for d in SCRATCH)
+
+
+def write_found(cmd, root=None):
+    """What writes or deletes a file outside `.uno/` and the temp folders, as a word for the log ("cp", ">"), or None.
+    v0.5.66: words are read as the shell reads them, so `=>` in quotes is text and `/private/tmp` is a temp folder.
+    A command that hands text to another shell, or that cannot be split into words, is judged by the old patterns."""
+    old = WRITE_CMDS.search(cmd)
+    if RUNS_TEXT.search(cmd):
+        if old:
+            return old.group(2).split()[0]
+        text = cmd
+    else:
+        text = HEREDOC.sub(lambda m: m.group(1), cmd)  # text for a program, not commands
+    try:
+        lex = shlex.shlex(text.replace("\\\n", " ").replace("\n", " ; "), posix=True, punctuation_chars="();<>|&")
+        lex.whitespace_split, lex.commenters = True, ""
+        tokens = list(lex)
+    except ValueError:
+        tokens = None
+    if tokens is None or "`" in text:
+        old = old or WRITE_CMDS.search(cmd.replace("`", " ; "))
+        if old:
+            return old.group(2).split()[0]
+        return next((">" for t in REDIRECT.findall(cmd) if t not in NO_FILE and not t.startswith((".uno/", "/tmp/", "$TMPDIR"))
+                     and "/.uno/" not in t), None)
+    names, segment, at = {}, [], 0
+    segments = [segment]
+    while at < len(tokens):
+        t = tokens[at]
+        if t and set(t) <= set("();<>|&"):
+            if ">" in t and "(" not in t:
+                target = tokens[at + 1] if at + 1 < len(tokens) else ""
+                at += 2
+                if t.endswith("&") and (target.isdigit() or target == "-"):
+                    continue  # 2>&1
+                if target in NO_FILE or target.startswith(".uno/") and ".." not in target or "/.uno/" in target and ".." not in target \
+                        or is_scratch(target, names, root):
+                    continue
+                return ">"
+            if "<" in t:
+                at += 2
+                continue
+            segment = []
+            segments.append(segment)
+        else:
+            set_to = ASSIGN.match(t) if not segment else None
+            if set_to:
+                value = set_to.group(2)
+                if value == "$" and tokens[at + 1:at + 3] == ["(", "mktemp"]:
+                    names[set_to.group(1)] = "/tmp/mktemp"
+                elif value.startswith("/") or value.startswith("$"):
+                    names[set_to.group(1)] = value if value.startswith("/") and "$" not in value else ""
+                else:
+                    names[set_to.group(1)] = ""
+                if not names[set_to.group(1)]:
+                    names.pop(set_to.group(1))
+            else:
+                segment.append(t)
+        at += 1
+    for words in segments:
+        while words and words[0] in LEADING:
+            words = words[1:]
+        if not words:
             continue
-        if target.startswith((".uno/", "/tmp/", "$TMPDIR")) or "/.uno/" in target:
-            continue
-        return True
-    return False
+        head, args = os.path.basename(words[0]), [w for w in words[1:] if not w.startswith("-")]
+        if head in ("rm", "touch", "truncate", "tee", "mv"):
+            if args and all(is_scratch(a, names, root) for a in args):
+                continue
+            if head == "tee" and all(a in NO_FILE for a in args):
+                continue
+            return head
+        if head == "cp":
+            if len(args) > 1 and not any(w.startswith(("-t", "--target")) for w in words) and is_scratch(args[-1], names, root):
+                continue
+            return head
+        if head == "sed" and len(args) > 1 and not any(re.match(r"-[a-zA-Z]*[ef]|--(expression|file)", w) for w in words[1:]):
+            files = [a for a in args if a][1:]  # after the script; macOS `sed -i '' s/a/b/ file`
+            if files and all(is_scratch(a, names, root) for a in files):
+                continue
+        if head not in QUOTES_ONLY or head == "git":
+            found = WRITE_CMDS.search(" ".join(words))
+            if found:
+                return found.group(2).split()[0]
+        # `$(rm x)` inside a quoted word still runs
+        inner = next((WRITE_CMDS.search(w[w.index("$("):].replace("$(", "; ")) for w in words if "$(" in w), None)
+        if inner:
+            return inner.group(2).split()[0]
+    return None
+
+
+def writes_files(cmd, root=None):
+    """True if a shell command looks like it writes or deletes files outside .uno/ and the temp folders."""
+    return write_found(cmd, root) is not None
 
 
 READ_HEADS = {"grep", "cat", "head", "tail", "wc"}
@@ -344,7 +447,7 @@ def bash_owner_only(cmd):
 
 
 def bash_write_check(root, cmd):
-    if not writes_files(cmd):
+    if not writes_files(cmd, root):
         return None
     m = TASK_RE.search(branch(root))
     if not m:
@@ -391,7 +494,7 @@ def main():
             return 0
         if why:
             import hook_log
-            hook_log.refused(event, rule)
+            hook_log.refused(event, rule, f"writes files with {write_found(cmd, root)}" if rule == "plan-gate" else "")
             print(why, file=sys.stderr)
             return 2
         if "approve_plan" in cmd or ("Approved-by" in cmd and not read_only_lookup(cmd)):

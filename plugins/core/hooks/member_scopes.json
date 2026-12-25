@@ -8,11 +8,13 @@
     },
     "test-writer": {
       "allow": ["tests/**", "test/**", "**/tests/**", "**/test/**", "**/__tests__/**", "*_test.*", "*.test.*",
-                "*.spec.*", "test_*.py", "**/test_*.py", "conftest.py", "**/conftest.py"]
+                "*.spec.*", "test_*.py", "**/test_*.py", "conftest.py", "**/conftest.py",
+                "*Tests/**", "*Tests.swift", "*Test.swift", "**/androidTest/**"]
     },
     "ui-designer": {
       "allow": ["*.tsx", "*.jsx", "*.vue", "*.svelte", "*.css", "*.scss", "*.sass", "*.less", "*.html",
-                "templates/**", "**/templates/**", "styles/**", "**/styles/**"]
+                "templates/**", "**/templates/**", "styles/**", "**/styles/**",
+                "*.xib", "*.storyboard", "*.xcassets/**", "**/res/layout*/**", "**/res/drawable*/**"]
     },
     "doc-writer": {
       "allow": ["README*", "**/README*", "docs/**", "*.md", "*.mdx", "CHANGELOG*", "**/CHANGELOG*"],

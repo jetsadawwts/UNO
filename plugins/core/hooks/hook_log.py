@@ -40,12 +40,12 @@ def _append(path, entry):
         fh.write(json.dumps(entry, ensure_ascii=False) + "\n")
 
 
-def refused(event, rule):
-    """One `blocked` line for a refusal; the command itself is not written."""
+def refused(event, rule, reason=""):
+    """One `blocked` line for a refusal; the command itself is not written. `reason` holds words of UNO only."""
     try:
         path, entry = _entry(event)
         if path:
-            _append(path, {**entry, "action": "blocked", "rule": rule})
+            _append(path, {**entry, "action": "blocked", "rule": rule, **({"reason": reason} if reason else {})})
     except Exception:
         pass
 

@@ -65,8 +65,11 @@ def previous(path):
 
 def prune(folder, now):
     for entry in os.scandir(folder):
-        if entry.name.endswith((".json", ".tmp")) and now.timestamp() - entry.stat().st_mtime > KEEP_SECS:
-            os.remove(entry.path)
+        try:
+            if entry.name.endswith((".json", ".tmp")) and now.timestamp() - entry.stat().st_mtime > KEEP_SECS:
+                os.remove(entry.path)
+        except OSError:
+            pass  # another member's hook, running at the same time, removed it first (v0.5.66)
 
 
 def remove(path):
