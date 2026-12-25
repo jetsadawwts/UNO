@@ -2,6 +2,15 @@
 
 Newest first. Each entry: what changed, why, and what to do after updating.
 
+## v0.5.62 — 2026-12-25
+**The guard for linked projects no longer refuses harmless commands.**
+- **Why:** in rbt-chatbot-app (linked to BR-API) `guard_links` refused 25 calls in two days, and most were harmless. Members had to try again another way, which cost time and tokens.
+- **Searching `.uno`:** once a task had looked at the other project, every search of the whole `.uno` was refused because of a `.git` in our read-only copy of it. That `.git` is a one-line pointer file that git writes, with no config and no token, so it may now be read. A real `.git` folder, and a `.git` file anywhere else, stay closed. The search is still refused when the copy holds a forbidden file.
+- **`git status -- .uno`** and other plain read-only git commands (`diff`, `log`, `show`, `ls-files`, `grep`, `blame`, `shortlog`) may name `.uno`. Git does not follow that link. With `-C`, `-c`, `--output` or `--no-index` they are refused as before.
+- **A slash that is text:** on macOS a lone `/` is the folder that holds every project. It is now taken as text inside a `sed`, `awk`, `grep` or `git` pattern, as the delimiter of `cut`, `awk`, `sort` or `paste`, and in code or a heredoc when it is a division, a comment, a closing tag or an argument like `split('/')`. This closes the limit noted in v0.5.60.
+- **Still refused:** `rm -rf /`, `find /`, `os.listdir('/')`, code that starts programs, a command that names a shell or `xargs`, and every write to a linked project. Searching all of `/` or `~/UNO` is still refused; three of the 25 were that.
+- **After updating:** `cargo install --path ~/UNO/uno/tools/uno-report --force --locked` (the versions must match), update `core@uno`, and open a new `uno`.
+
 ## v0.5.61 — 2026-12-24
 **A member's model is set once, in Settings: `uno` loads it at the start, and Uno no longer has to repeat it on every call.**
 - **Why:** the setting was enforced by a hook but applied by nobody. Uno had to read it and pass `model:` itself, and only `/core:work` told it to, so `/core:intake` and other skills showed an error ("The owner pinned Beta … call again with model: opus") before every first call.

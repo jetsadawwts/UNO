@@ -91,6 +91,30 @@ def setup(tmp):
     return home, me, other, me_data, other_data, entry
 
 
+V62_ALLOW = [
+    "git status --short -- src .uno", "git status --short README.md docs .uno; git log --oneline -3 -- README.md",
+    "git diff --stat -- .uno", "git --no-pager log --oneline -- .uno/",
+    "sed -n 58,560p a.txt | cat -n | sed 's/^/ /' | head -c 24000",
+    "awk '/^## Screen steps/,/^## Verification/' .uno/plans/T68.md | sed -E 's/t=eyJ[^&]*/t=<TOKEN>/' | sed -n 34,125p",
+    "awk '/^## (Scenarios|Verification)/{p=1} /^## /&&!/Scen/{p=0} p' .uno/plans/T72.md",
+    "git grep -nE '// (old|new)' HEAD -- src", "grep -n 'a / b' a.txt", "cut -d '/' -f 1 a.txt", "awk -F '/' '{print $1}' a.txt",
+    "python3 -c \"print('a/b'.split('/'), '/'.join(['a']))\"", "node -e \"const a = ['x'].join('/'); // done\nconsole.log(a)\"",
+    "python3 - <<'EOF'\ns = 'a'\n# mean\nm = 4 / 2\np = s.split('/')\nEOF",
+    "cat > src/x.tsx <<'EOF'\n// a note\n/* another */\nconst A = () => <Img src=\"a\" />\nEOF",
+    "cat > notes.md <<'E'\nUse `x` / `y`, a / b\nE",
+]
+V62_DENY = [
+    "git -C / status .uno", "git diff --no-index .uno /tmp", "git add ..", "git clean -fdx ..", "git diff --output=x .uno",
+    "git --work-tree=/ status", "git rm -r .uno", "git status .uno > .uno",
+    "sed -n p /", "awk 'BEGIN{system(\"rm -rf / x\")}'", "echo x | sed 's,x,rm -rf / y,' | sh", "awk '{print \" / \"}' a.txt | xargs rm -rf",
+    "python3 - <<'EOF'\nimport shutil\nshutil.rmtree('/')\nEOF", "python3 - <<'EOF'\nimport os\nfor r in os.walk('/'): print(r)\nEOF",
+    "python3 - <<'EOF'\nimport os\nos.listdir(os.path.join('/', 'x'))\nos.listdir('/')\nEOF",
+    "bash <<'EOF'\nrm -rf x / y\nEOF", "cat > go.txt <<'EOF'\nrm -rf x / y\nEOF", "cat <<'EOF' | sh\necho a / b\nEOF",
+    "python3 - <<'EOF'\nx = 4 / 2\nopen('../web-portal/README.md','w')\nEOF", "sed -i 's/a / b/' ../web-portal/README.md",
+    "find / -name x.py", "grep -rn 'a / b' /", "grep -rn x ..", "cut -d '/' -f1 a.txt; rm -rf /",
+]
+
+
 def write_cache(me_data, entries):
     write(os.path.join(me_data, "links.json"), json.dumps({"version": 1, "links": entries}, indent=2) + "\n")
 
@@ -471,6 +495,11 @@ def main():
                         "echo x > ../web-portal/f", "echo ../web-portal/docs > /tmp/o", "ls -R /", "python3 -c 'print(4 / 2)' /",
                         "cd .uno; python3 -c \"import shutil; shutil.rmtree('..')\"", "cd .uno; git -C .. status"):
                 check(f"v60 deny: {cmd}", denied(bash(cmd)), True)
+            # v0.5.62: a slash inside a sed/awk/grep script, code or a heredoc is text (real blocks from rbt-chatbot-app, 24-25 Dec 2026)
+            for cmd in V62_ALLOW:
+                check(f"v62 allow: {cmd}", d(bash(cmd)), None)
+            for cmd in V62_DENY:
+                check(f"v62 deny: {cmd}", denied(bash(cmd)), True)
             check("N1 case-fold: ls ../Web-Portal allowed", d(bash("ls ../Web-Portal")), None)
             check("N1 case-fold: ls ../WEB-PORTAL/.GIT denied", denied(bash("ls ../WEB-PORTAL/.GIT")), True)
             check("D allow (case-fold): review zone case variant (sensitive)",
@@ -498,8 +527,27 @@ def main():
                     "cat ../web-portal/vendor/lib/.git/config", "grep -r x ../web-portal/vendor"):
             check(f"E .git deny: {cmd!r}", denied(bash(cmd)), True)
         for tool, path in (("Read", os.path.join(other, ".git", "config")), ("Grep", os.path.join(other, ".git")),
-                           ("Grep", os.path.join(other, "vendor")), ("Read", os.path.join(wt, ".git"))):
+                           ("Grep", os.path.join(other, "vendor"))):
             check(f"E .git deny: {tool} {path}", denied(read(tool, path)), True)
+        # v0.5.62: the `.git` of the read-only worktree is a one-line pointer file, not metadata
+        check("v62 worktree .git pointer is readable", d(read("Read", os.path.join(wt, ".git"))), None)
+        check("v62 .uno search still denied while the worktree holds a protected file", denied(read("Grep", ".uno")), True)
+        held = [os.path.join(wt, r) for r in ("secrets", "config", ".env")]
+        for h in held:
+            os.rename(h, os.path.join(tmp, "held-" + os.path.basename(h)))
+        check("v62 Grep .uno allowed with a clean worktree", d(read("Grep", ".uno")), None)
+        for cmd in ("grep -rn x .uno --include=*.md -l", 'find -L .uno docs -name "a-*"', "rg x .uno/"):
+            check(f"v62 allow with a clean worktree: {cmd}", d(bash(cmd)), None)
+        for h in held:
+            os.rename(os.path.join(tmp, "held-" + os.path.basename(h)), h)
+        os.rename(os.path.join(wt, ".git"), os.path.join(wt, ".git-file"))
+        write(os.path.join(wt, ".git", "config"), "x\n")
+        check("v62 a real .git folder in the worktree stays closed", denied(read("Read", os.path.join(wt, ".git", "config"))), True)
+        shutil.rmtree(os.path.join(wt, ".git"))
+        os.rename(os.path.join(wt, ".git-file"), os.path.join(wt, ".git"))
+        write(os.path.join(wt, "sub", ".git"), "gitdir: x\n")
+        check("v62 a .git file deeper in the worktree stays closed", denied(read("Read", os.path.join(wt, "sub", ".git"))), True)
+        shutil.rmtree(os.path.join(wt, "sub"))
         check("E .git: reason names git metadata", "git metadata" in (d(bash("cat ../web-portal/.git/config")) or ""), True)
         check("E .git: clean folder still allowed", d(read("Grep", os.path.join(other, "vendor", "lib", "a.md"))), None)
         check("E .git: own repo .git not affected", d(bash("cat .git/config")), None)
