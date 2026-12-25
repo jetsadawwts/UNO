@@ -253,7 +253,7 @@ def check_plan(path):
     Every problem is reported at once."""
     text, problems, got = plan_text(path) or "", [], {}
     for name, read in (("critical", sp.critical), ("rows", sp.parse_scenarios), ("flows", sp.parse_flows),
-                       ("level", sp.screen_level), ("invariants", sp.parse_invariants)):
+                       ("level", sp.screen_level), ("invariants", sp.parse_invariants), ("safe", sp.parse_safe)):
         try:
             got[name] = read(text)
         except sp.PlanError as e:
@@ -262,6 +262,8 @@ def check_plan(path):
         problems.append("the plan's header needs `- Critical: yes — <reason>` or `- Critical: no`")
     if got.get("critical") and got["critical"][0] and "invariants" in got and not got["invariants"]:
         problems.append("Critical: yes needs `## Invariants`: what must never break, each with its guard and test")
+    if got.get("critical") and got["critical"][0] and "safe" in got and not got["safe"]:
+        problems.append("Critical: yes needs `## Safe because`: the one fact the change is safe because of, and how to prove it by running something")
     if "level" in got and got["level"] is None:
         problems.append("`## Verification` needs `- On screen: none — <reason> | smoke | steps | by-hand — <reason>`")
     level = (got.get("level") or ("",))[0]
@@ -387,7 +389,7 @@ def c3(a, rules):
     return out
 
 
-REPORTED = re.compile(r"^[ \t*`-]*([USI]\d{1,3}|CODE|COMMIT)[`*]*:[ \t]*(.*)$", re.M)
+REPORTED = re.compile(r"^[ \t*`-]*([USI]\d{1,3}|CODE|COMMIT|SAFE)[`*]*:[ \t]*(.*)$", re.M)
 WORD = re.compile(r"[`*]*(PASS|FAIL|NOT DONE|CAUGHT|MISSED)[`*]*\s*(?:$|[—–(-])")
 
 
@@ -449,7 +451,7 @@ def plan_close(path, text):
     if problem:
         return [("plan", "fail", f"the plan is {problem}")]
     if re.search(r"^##\s+Scenarios", text, re.M | re.I):  # a plan from before v0.5.59 has none: `undeclared` says so
-        for read in (sp.critical, sp.parse_scenarios, sp.parse_flows, sp.screen_level, sp.parse_invariants):
+        for read in (sp.critical, sp.parse_scenarios, sp.parse_flows, sp.screen_level, sp.parse_invariants, sp.parse_safe):
             try:
                 read(text)
             except sp.PlanError as e:
@@ -460,7 +462,7 @@ def plan_close(path, text):
 def scenario_close(folder, text, screen, head):
     """[(rule, result, why)] for the code, every scenario, and every invariant of a critical task."""
     try:
-        rows, crit, invariants = sp.parse_scenarios(text) or [], sp.critical(text), sp.parse_invariants(text)
+        rows, crit, invariants, safe = sp.parse_scenarios(text) or [], sp.critical(text), sp.parse_invariants(text), sp.parse_safe(text)
     except sp.PlanError:
         return []  # plan_close blocks on it
     said, hand = reported(folder, "delta-verify.md", head), reported(folder, "hand-checks.md", head)
@@ -478,6 +480,15 @@ def scenario_close(folder, text, screen, head):
             out.append((f"scenario:{r.id}", "not-done", "not passed on screen"))
         else:
             out.append((f"scenario:{r.id}", "pass", ""))
+    if crit and crit[0] and safe:  # a plan approved before v0.5.65 has no such section and closes as before
+        if said.get("SAFE") == "PASS":
+            out.append(("safe", "pass", ""))
+        elif said.get("SAFE") == "FAIL":
+            out.append(("safe", "fail", "the fact the change is safe because of is not true"))
+        elif said and hand.get("SAFE") == "PASS":
+            out.append(("safe", "not-done", "not proven; the owner accepted that for this commit"))
+        else:
+            out.append(("safe", "fail", "`Safe because` is not proven for this commit: Delta proves it, or the owner accepts it unproven"))
     if crit and crit[0]:
         proof = reported(folder, "delta-mutation.md", head)
         out += [(f"invariant:{i.id}", "pass" if proof.get(i.id) == "CAUGHT" else "fail",

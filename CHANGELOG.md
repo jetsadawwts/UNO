@@ -2,6 +2,18 @@
 
 Newest first. Each entry: what changed, why, and what to do after updating.
 
+## v0.5.65 — 2026-12-25
+**Five ways of working from pstack: say why a change is safe and prove it, show a fault before fixing it, and stop repeating a fix that rests on a wrong idea.**
+The ideas come from pstack 0.15.51 by Lauren Tan (`cursor/plugins`, MIT): `blast-radius`, `interrogate`, `principle-attack-the-premise`, `principle-prove-it-works` and `principle-test-behavior-not-implementation`. The rules here are written for UNO; no pstack file is included and it does not need to be installed.
+- **Beta, `mode: impact`:** for a critical task or a `review` zone, Beta looks for what a name search does not show (data shapes across a border, values left in storage, order and timing, what a library really does), and names the one fact the change is safe because of.
+- **`## Safe because` in critical plans:** `- Fact:` and `- Proof:`. You see both first when you approve. Delta runs the proof in the same `verify` call. C4 blocks without `SAFE: PASS` for the last commit; you can accept it unproven in chat, and the PR is then `review: careful`. If the proof shows the fact is not true, nobody can wave it through.
+- **Lambda:** a `must` finding names how to show it, and Delta runs that (`mode: prove`) before Mu gets it. What was not shown goes to you, not back to Mu. A risk to personal data, security or saved records is never dropped for lack of proof.
+- **Mu:** after two failed tries on the same check, tests what both fixes took for granted before a third.
+- **Delta:** tests what a user of the code can see, not how it is built inside.
+- **`tokens.log` records the task and the plugin version** of each stop, so releases can be compared per task.
+- **Limits:** only `Safe because` is checked by a script; the other four are instructions. Critical tasks use more tokens for the impact question and the proof. Plans approved before this version close as before.
+- **After updating:** `cargo install --path ~/UNO/uno/tools/uno-report --force --locked` (the versions must match), update `core@uno`, and open a new `uno`.
+
 ## v0.5.64 — 2026-12-25
 **UNO uses fewer tokens: a short task list, a short way for documentation, and a hint when the chat is long.**
 - **Why:** in rbt-chatbot-app (10–25 Dec) Uno itself used about 56% of the tokens, weighted by kind, and one session that ran over several tasks about 62%. `tasks.md` was 148 KB, 79% of it closed work, and Alpha read it on every call.

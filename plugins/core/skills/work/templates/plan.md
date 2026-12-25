@@ -38,6 +38,12 @@
 <!-- Critical tasks only, else "none". What must never break, with the guard in the code that refuses when it would, and its test:
      - I1: <rule> — guard: <file:line> — test: <test file or name> -->
 
+## Safe because
+<!-- Critical tasks only, else "none". The one fact this change is safe because of (from Beta's `mode: impact`), and what to run to see it.
+     The proof must come out differently if the fact were false. Delta runs it at the end; C4 blocks without it. Example:
+     - Fact: the chat is cleared before the first request for the new patient — seen: src/hook/UseFetchConfig.tsx:88
+     - Proof: open patient A's link, then B's; B's first request carries a new thread_id (screen flow "switch patient") -->
+
 ## UI design (Gamma) — required when the task changes how anything looks; else write "none"
 <paste Gamma's DESIGN PROPOSAL here: intent, screens/components, before → after, states,
 sensitive fields and how they are shown, accessibility, new tokens/dependencies, needs human decision>

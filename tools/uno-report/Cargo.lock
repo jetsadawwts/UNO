@@ -4,11 +4,11 @@ version = 4
 
 [[package]]
 name = "adapters-file"
-version = "0.5.64"
+version = "0.5.65"
 
 [[package]]
 name = "adapters-fs"
-version = "0.5.64"
+version = "0.5.65"
 dependencies = [
  "app",
  "domain",
@@ -20,7 +20,7 @@ dependencies = [
 
 [[package]]
 name = "adapters-os"
-version = "0.5.64"
+version = "0.5.65"
 dependencies = [
  "app",
  "domain",
@@ -33,7 +33,7 @@ dependencies = [
 
 [[package]]
 name = "adapters-web"
-version = "0.5.64"
+version = "0.5.65"
 dependencies = [
  "adapters-fs",
  "app",
@@ -99,7 +99,7 @@ dependencies = [
 
 [[package]]
 name = "app"
-version = "0.5.64"
+version = "0.5.65"
 dependencies = [
  "domain",
  "serde_json",
@@ -303,7 +303,7 @@ dependencies = [
 
 [[package]]
 name = "domain"
-version = "0.5.64"
+version = "0.5.65"
 dependencies = [
  "hmac",
  "sha1",
@@ -1017,7 +1017,7 @@ checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
 
 [[package]]
 name = "uno-report"
-version = "0.5.64"
+version = "0.5.65"
 dependencies = [
  "adapters-file",
  "adapters-fs",

@@ -270,6 +270,19 @@ def case_onboard_starters_are_p3():
     assert "P3" in section(text(SKILLS / "onboard" / "SKILL.md"), "Phase 5 — First tasks at L1")
 
 
+def case_poteto_rules():
+    """v0.5.65: five ways of working taken from pstack, each with the member that carries it."""
+    agent = lambda n: text(ROOT / "plugins/core/agents" / f"{n}.md")
+    work = text(WORK)
+    for where, must in ((agent("codebase-explorer"), ("## Impact mode", "SAFE BECAUSE:", "PROVE BY:")),
+                        (agent("test-writer"), ("## Prove mode", "SAFE: PASS | FAIL | NOT DONE", "Test what a user of the code can see")),
+                        (agent("architect"), ("prove:", "must — unproven")),
+                        (agent("developer"), ("TAKEN FOR GRANTED", "Two failed tries")),
+                        (work, ("`mode: impact`", "`mode: prove`", "TAKEN FOR GRANTED", "is never dropped", "owner accepts it unproven"))):
+        for m in must:
+            assert m in where, m
+
+
 CASES = [(n[5:], f) for n, f in sorted(globals().items()) if n.startswith("case_")]
 
 

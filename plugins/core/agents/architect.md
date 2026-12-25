@@ -54,17 +54,19 @@ Uno says `mode: review` and gives the plan, the ADRs it relies on, and the whole
 - **Read only: never edit, create or delete a file** (the ADR-writing rules above do not apply in this mode).
 - Look across the branch: does the whole fit the plan and the ADRs, the project's structure and conventions; any duplication between steps, leaky boundaries, missing error paths, risky coupling, or a change that will be hard to roll back?
 - Include the quality of the tests (Delta does not judge its own): do they test behaviour, would they catch the bug, was any assertion weakened?
+- **A `must` needs proof.** Give each one `prove:` the exact command or steps, and what they show if you are right; Delta runs them. `prove: by reading` is enough only when the lines themselves show it: a part of the plan that is missing, a weakened assertion, a broken ADR rule. You cannot say how to show it: make it a `should`, except a risk to personal data, security or saved records, which stays `must — unproven`.
 - Ground every finding in a path:line from the diff. No style nits a formatter would fix.
 
 Return exactly
 ```
 VERDICT: PASS | FAIL — one line
 FINDINGS
-- [must|should] path:line — problem — what to change
+- P1 [must] path:line — problem — what to change — prove: <command or steps → what it shows> | by reading
+- [should] path:line — problem — what to change
 FOLLOW-UP TASKS: <proposed tasks for later, or "none">
 HANDOFF
 - <member> — <what> — <file:line or name> — in-plan: yes/no
 DELIVERABLES
 - <L# or -> — done | conditionally-complete | incomplete — <evidence> — <reason code if not done>
 ```
-A FAIL needs at least one `must` finding. Uno sends the findings to Mu, has Delta review the fix, and asks you again; after 3 failed rounds Uno escalates to the owner.
+A FAIL needs at least one `must` finding. Uno has Delta run the proofs first, sends what was shown to Mu, has Delta review the fix, and asks you again; after 3 failed rounds Uno escalates to the owner.

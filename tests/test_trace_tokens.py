@@ -136,6 +136,18 @@ def main():
         ut = os.path.join(tmp, "u9.jsonl")
         open(ut, "w").write(msg("u9", 1, 1, 1, 1))
         run(p2, {"session_id": "s9", "hook_event_name": "Stop", "transcript_path": ut, "cwd": p2}, hook=hook)
+        # v0.5.65: the task of the branch and the plugin version, to compare tokens per task and per release
+        import subprocess as sp
+        for c in (["init", "-q", "-b", "fix/T12-chat"], ["-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "x"]):
+            sp.run(["git", "-C", p2, *c], check=True)
+        exp("core:developer")
+        got = log_rows(p2)[-1]
+        released = json.load(open(os.path.join(ROOT, "plugins", "core", ".claude-plugin", "plugin.json")))["version"]
+        ut2 = os.path.join(tmp, "u10.jsonl")
+        open(ut2, "w").write(msg("u10", 1, 1, 1, 1))
+        run(p2, {"session_id": "s10", "hook_event_name": "Stop", "transcript_path": ut2, "cwd": p2})
+        check("task and version are recorded", (log_rows(p2)[-1]["task"], log_rows(p2)[-1]["version"]), ("T12", released))
+        check("a plugin copy without the helper still records", got["name"], "core:developer")
         check("uno line has expected empty", log_rows(p2)[-1].get("expected", "<missing>"), "")
 
     bad = [x for x in results if not x[1]]

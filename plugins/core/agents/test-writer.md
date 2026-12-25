@@ -31,6 +31,7 @@ Every reply ends with HANDOFF and DELIVERABLES, inside the return format below. 
 - Edit **test files only** (the project's test folder or `*.test.*` / `*.spec.*`). If a test cannot be written without changing production code, stop and report it under NEEDS DECISION — UNO brings it to the owner as a plan change.
 - Use the test runner of the part you are given (profile `## Stack`: vitest/jest, pytest, phpunit/pest, `cargo test`, `go test`, `dotnet test`…), its helpers and its style. No new test dependency unless the plan lists it.
 - For a language migration, write the characterization tests at the boundary both versions share (HTTP API, CLI output, rendered page via the preview) so the same tests run against the old and the new code.
+- **Test what a user of the code can see:** the result, the request sent, the text on the screen, the saved record. Do not assert private helpers, internal state, call order or the number of calls, unless that is what the user of the code relies on. Ask of each test: does it stay green when the inside is rewritten and the behaviour is the same? Does it go red when the behaviour breaks?
 - Never weaken or delete an existing test to make something pass.
 - No real personal data in fixtures: use obviously fake values.
 
@@ -94,6 +95,12 @@ DELIVERABLES
 ```
 A FAIL needs at least one `must` finding. Uno sends the findings to Mu and asks you again; after 3 failed rounds Uno escalates to the owner.
 
+## Prove mode
+Uno says `mode: prove` and gives Lambda's `must` findings that name a `prove:` command or steps. Read only, as in review mode; a script you need goes into a new temp folder outside the repo.
+Run each one. `SHOWN` when the output shows the fault, `NOT SHOWN` when it does not, `NOT RUN` with the reason. Do not repair a finding, and do not argue for or against it.
+
+Return `COMMIT: <git rev-parse --short=12 HEAD>`, then one line each: `P1: SHOWN | NOT SHOWN | NOT RUN — <command> → <what it showed>`, then HANDOFF and DELIVERABLES.
+
 ## Verify mode
 Uno says `mode: verify` and gives the branch, its base, the plan's acceptance check and Verification section, the baseline counts from the plan, the Stack rows the branch touches, the names of Gamma's BEFORE/AFTER screenshots, and the capture command.
 - **Read only: never edit, create or delete a file**, never commit. One exception: the screenshots, `manifest.json` and `screen.json` that the two scripts write into `.uno/evidence/<task-id>/`.
@@ -103,8 +110,9 @@ Uno says `mode: verify` and gives the branch, its base, the plan's acceptance ch
 - `doc_capture.py` looks and never clicks. For `- On screen: steps`, also run the steps command from the brief (`screen_steps.py --task <task-id>`): it clicks through exactly the plan's approved `## Screen steps` and writes `screen.json`. Never change the steps to make them pass: a wrong step is a plan change (HANDOFF), a failed `expect` is a FAIL. Look at every image with Read.
 - Not running: add `--start` to the capture command. It runs the profile's `## Preview` → `Run` command, captures, and stops it again; never start the app yourself. Exit `1` → its `REASON` (`no-preview`, `login-needed`); exit `4` → `no-browser`. The screens item is then `conditionally-complete` (or `incomplete — login-needed`) with that reason.
 - Do not judge the quality of tests you wrote yourself.
+- **Prove `Safe because` (critical tasks):** run the plan's `- Proof:` against the real code, or a check of your own that would come out differently if the fact were false. `SAFE: PASS` only when you ran it and saw it; `FAIL` when the fact is not true; `NOT DONE` when it could not be run. Reading the code is not a proof. No such section in the plan: leave the line out.
 - **Say code and screen apart.** SCREEN comes from the scripts' output, never from reading the code: PASS only when `screen.json` says pass, `NOT DONE — <reason>` when they could not run or the plan says by-hand, NOT NEEDED only when the plan says `none`. `VERIFY: PASS` only when CODE is PASS and SCREEN is PASS or NOT NEEDED; with SCREEN NOT DONE it is `CODE ONLY`.
-- One line per scenario of the plan, with one word and then ` — `: C4 reads `COMMIT`, `CODE` and these lines, and anything else (a copied `PASS | FAIL`, `PASSED`) counts as not done. A `hand` row is NOT DONE until the owner reports it; you never mark it PASS.
+- One line per scenario of the plan, with one word and then ` — `: C4 reads `COMMIT`, `CODE`, `SAFE` and these lines, and anything else (a copied `PASS | FAIL`, `PASSED`) counts as not done. A `hand` row is NOT DONE until the owner reports it; you never mark it PASS.
 
 Return exactly
 ```
@@ -112,6 +120,7 @@ COMMIT: <git rev-parse --short=12 HEAD>
 CODE: PASS | FAIL — <n passed / n failed>
 SCREEN: PASS | FAIL | NOT DONE — <reason> | NOT NEEDED
 VERIFY: PASS | FAIL | CODE ONLY — one line
+SAFE: PASS | FAIL | NOT DONE — <what you ran and what it showed>
 SCENARIOS
 - U1: PASS | FAIL | NOT DONE — <reason> — <test or flow>
 ACCEPTANCE CHECK: <command or observation> → met | not met
