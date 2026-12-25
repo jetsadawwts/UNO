@@ -13,9 +13,9 @@ To refresh it after editing the YAML: `python3 tests/test_route.py --print-table
 <!-- registry-table:start -->
 | Rule | Member | Fires on paths | Except | Plan sections | Events | Deliverable | Needed at C4 |
 |---|---|---|---|---|---|---|---|
-| mu-code | Mu | `**` | `tests/**` `test/**` `**/__tests__/**` `*_test.*` `*.test.*` `*.spec.*` `test_*.py` `docs/**` `*.md` `.uno/**` `.github/**` `.claude/**` `*.tsx` `*.jsx` `*.vue` `*.svelte` `*.css` `*.scss` `**/templates/**` `migrations/**` `*.sql` `**/schema.*` `**/models/**` `Dockerfile*` `docker-compose*` `compose*.yml` `k8s/**` `helm/**` `*.tf` `.gitlab-ci.yml` | — | — | code change + checks run | yes |
+| mu-code | Mu | `**` | `tests/**` `test/**` `**/__tests__/**` `*_test.*` `*.test.*` `*.spec.*` `test_*.py` `docs/**` `*.md` `.uno/**` `.github/**` `.claude/**` `*.tsx` `*.jsx` `*.vue` `*.svelte` `*.css` `*.scss` `**/templates/**` `*.xib` `*.storyboard` `*.xcassets/**` `**/res/layout*/**` `**/res/drawable*/**` `*Tests/**` `*Tests.swift` `*Test.swift` `**/androidTest/**` `migrations/**` `*.sql` `**/schema.*` `**/models/**` `Dockerfile*` `docker-compose*` `compose*.yml` `k8s/**` `helm/**` `*.tf` `.gitlab-ci.yml` | — | — | code change + checks run | yes |
 | delta-tests | Delta | — | — | — | `step-done` | tests + per-step review of Mu's code (never of its own tests) + final verification | yes |
-| gamma-ui | Gamma | `*.tsx` `*.jsx` `*.vue` `*.svelte` `*.css` `*.scss` `**/templates/**` | — | `UI design` | — | design proposal, UI build, BEFORE/AFTER | yes |
+| gamma-ui | Gamma | `*.tsx` `*.jsx` `*.vue` `*.svelte` `*.css` `*.scss` `**/templates/**` `*.xib` `*.storyboard` `*.xcassets/**` `**/res/layout*/**` `**/res/drawable*/**` | — | `UI design` | — | design proposal, UI build, BEFORE/AFTER | yes |
 | epsilon-security | Epsilon | `**/auth/**` `*auth*` `package.json` `*.lock` `Cargo.toml` `requirements*.txt` `pyproject.toml` `go.mod` `**/config/**` `*logging*` | — | — | `branch-ready` | security verdict | yes |
 | kappa-migration | Kappa | `migrations/**` `*.sql` `**/schema.*` `**/models/**` | — | — | — | migration up/down/up evidence | yes |
 | iota-infra | Iota | `Dockerfile*` `docker-compose*` `compose*.yml` `k8s/**` `helm/**` `*.tf` `.github/workflows/**` `.gitlab-ci.yml` | — | — | — | validated config + owner command list | yes |

@@ -138,6 +138,24 @@ def run_all(tmp):
     # --- bash writes before approval ---
     for cmd in ["sed -i 's/a/b/' a.txt", "echo x > src/a.ts", "cp a.txt b.txt", "rm a.txt", "tee a.txt"]:
         check(f"write before approval: {cmd}", hook("guard_plan.py", bash(cmd), repo)[0], 2)
+    # v0.5.66: temp folders by every name macOS gives them, and `>` inside quotes, are not writes to the project
+    S = "/private/tmp/claude-501/s/scratchpad"
+    link = os.path.join(tmp, "into-project")
+    os.symlink(repo, link)
+    for cmd in (f"mkdir -p {S}/x && cp a.txt {S}/x/", f"cat > {S}/p.swift <<'E'\nif a > 1 {{ rm() }}\nE", f"S={S}; cp a.txt $S/; cp b ${{S}}/b",
+                "grep x a 2>&1 | tee /tmp/o", 'cat > "$TMPDIR/a" <<E\nx\nE', "d=$(mktemp -d); cp a.xib $d/", "touch /var/folders/ab/c/T/x",
+                "awk '$1 > 5' a.txt", "grep -c '=>' a.ts", "python3 -c 'print(1 > 0)'", f"sed -i '' 's/a/b/' {S}/a.txt", f"for f in a b; do cp $f {S}/; done",
+                "echo 'cp a b'", f"mv {S}/a {S}/b", "ls >/dev/null 2>&1; ls 2>&1 >&2"):
+        check(f"not a write before approval: {cmd[:50]}", hook("guard_plan.py", bash(cmd), repo)[0], 0)
+    for cmd in (f"cp {S}/a a.txt", f"mv a.txt {S}/", f"cp a {S}/../../../../etc/x", f"rm {S}/a b.txt", f"cp {link}/a.txt {link}/b.txt", f"echo x > {link}/a.txt",
+                f"echo x > {repo}/a.txt", "S=src; cp a $S/", "cp a $OUT/", "echo x > $OUT", "echo x > src/$S", f"find . -name a -exec cp {S}/a {{}} +", "ls | xargs rm",
+                "bash -c 'cd src; rm a'", "bash <<'E'\nrm a.txt\nE", "if cp a b; then ls; fi", "FOO=1 cp a b", "/bin/cp a b", "echo $(rm a.txt)", "echo `rm a.txt`",
+                f"sed -i '' 's/a/b/' a.txt {S}/a", f"sed -i -e s/a/b/ a.txt {S}/a", f"cp -t src {S}/a {S}/b", "echo x >| a.txt", "echo x &> a.txt", "echo x>a.txt", "git apply x.patch",
+                "echo it's; rm a.txt", f"echo x > {S}/a; echo y >> a.txt", "(rm a.txt)", "ls && rm a.txt", "ls\nrm a.txt", "perl -pi -e s/a/b/ a.txt", "echo x > .uno/../a.txt"):
+        check(f"a write before approval: {cmd[:50]}", hook("guard_plan.py", bash(cmd), repo)[0], 2)
+    with open(os.path.join(repo, ".uno", "audit.log"), encoding="utf-8") as fh:
+        e = json.loads(fh.read().splitlines()[-1])
+    check("plan-gate: the log says what writes, not the command", (e["rule"], e["reason"], "command" in e), ("plan-gate", "writes files with >", False))
     for cmd in ["npm run lint > /dev/null 2>&1", "git status", "echo hi > .uno/notes.md", "ls > /tmp/x"]:
         check(f"harmless before approval: {cmd}", hook("guard_plan.py", bash(cmd), repo)[0], 0)
     check("install before approval", hook("guard_plan.py", bash("npm install xlsx"), repo)[0], 2)
@@ -376,6 +394,30 @@ def run_all(tmp):
     with open(os.path.join(HOOKS, "..", ".claude-plugin", "plugin.json"), encoding="utf-8") as fh:
         released = json.load(fh)["version"]
     check("trace_session: start names the plugin version", e.get("version"), released)
+
+    # v0.5.66: two hooks clean up old files at the same moment; the file the other one removed is not a crash
+    sys.path.insert(0, HOOKS)
+    import trace_heartbeat as TH
+    from datetime import datetime, timezone
+    old_dir = os.path.join(tmp, "beats")
+    os.mkdir(old_dir)
+    for n in "abc":
+        p = os.path.join(old_dir, n + ".json")
+        open(p, "w").close()
+        os.utime(p, (1, 1))
+    real_remove = os.remove
+    def gone_first(p):
+        real_remove(p)
+        raise FileNotFoundError(p)
+    TH.os.remove = gone_first
+    try:
+        TH.prune(old_dir, datetime.now(timezone.utc))
+        ok = True
+    except OSError:
+        ok = False
+    finally:
+        TH.os.remove = real_remove
+    check("heartbeat: clean-up survives another hook doing the same", (ok, os.listdir(old_dir)), (True, []))
 
     # v0.5.64: a long chat is named to the owner, once per step of growth, and nothing of the chat is stored
     tr = os.path.join(tmp, "chat.jsonl")
@@ -760,6 +802,11 @@ def run_all(tmp):
         ("test-writer", "web/src/Button.test.tsx", "README.md"),
         ("ui-designer", "web/src/Page.vue", "src/api/client.ts"),
         ("ui-designer", "app/templates/home.html", "migrations/001.sql"),
+        ("ui-designer", "App/PatientList.xib", "App/PatientList.swift"),  # v0.5.66: iOS and Android screens
+        ("ui-designer", "App/Assets.xcassets/a.imageset/Contents.json", "App/Info.plist"),
+        ("ui-designer", "app/src/main/res/layout-land/main.xml", "app/src/main/res/values/keys.xml"),
+        ("test-writer", "AppTests/OrderTests.swift", "App/Order.swift"),
+        ("test-writer", "app/src/androidTest/java/A.kt", "app/src/main/java/A.kt"),
         ("doc-writer", "README.md", "src/cli.py"),
         ("doc-writer", "docs/user-guide/index.html", "tests/test_cli.py"),
         ("devops-engineer", "Dockerfile", "src/main.rs"),

@@ -29,6 +29,8 @@ rules:
                      "docs/**", "*.md",
                      ".uno/**", ".github/**", ".claude/**",
                      "*.tsx", "*.jsx", "*.vue", "*.svelte", "*.css", "*.scss", "**/templates/**",
+                     "*.xib", "*.storyboard", "*.xcassets/**", "**/res/layout*/**", "**/res/drawable*/**",
+                     "*Tests/**", "*Tests.swift", "*Test.swift", "**/androidTest/**",
                      "migrations/**", "*.sql", "**/schema.*", "**/models/**",
                      "Dockerfile*", "docker-compose*", "compose*.yml", "k8s/**", "helm/**", "*.tf", ".gitlab-ci.yml"]
 
@@ -49,7 +51,8 @@ rules:
     deliverable: "design proposal, UI build, BEFORE/AFTER"
     required_at_close: true
     when:
-      paths: ["*.tsx", "*.jsx", "*.vue", "*.svelte", "*.css", "*.scss", "**/templates/**"]
+      paths: ["*.tsx", "*.jsx", "*.vue", "*.svelte", "*.css", "*.scss", "**/templates/**",
+              "*.xib", "*.storyboard", "*.xcassets/**", "**/res/layout*/**", "**/res/drawable*/**"]
       plan_sections: ["UI design"]
 
   - id: epsilon-security

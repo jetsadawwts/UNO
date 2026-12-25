@@ -2,6 +2,15 @@
 
 Newest first. Each entry: what changed, why, and what to do after updating.
 
+## v0.5.66 — 2026-12-26
+**Fixes from the first trouble report (PocketNurse, an iOS app): fewer wrong refusals before a plan is approved, and Gamma can build iOS and Android screens.**
+- **`plan-gate` and temp folders:** before approval a member may write only to `.uno/` and temp folders, but the rule knew only `/tmp`. On macOS Claude Code works in `/private/tmp/…` and `$TMPDIR` is under `/var/folders`, so a probe there was refused. It also took `>` inside quotes (`'=>'`, `awk '$1 > 5'`) and heredoc text for a write. Words are now read as the shell reads them; links and `..` are followed, so a temp path that leads into the project is still a write.
+- **The log says what wrote** (`writes files with cp`), without the command. Until now `plan-gate` lines from Bash gave no reason, so the 5 in the report could not be checked one by one.
+- **Gamma may edit `*.xib`, `*.storyboard`, `*.xcassets/` and Android `res/layout*/`, `res/drawable*/`; Delta `*Tests/`, `*Tests.swift` and `androidTest/`.** In the report Gamma tried one `.xib` five times, and the plan had to change so that Mu could make the edit. Swift and Kotlin files stay with Mu, because they mix screen and logic; a project can add single files in `.uno/member-scopes.json`. The routing rules know the same files, so C1 names Gamma for them.
+- **`trace_heartbeat` crash:** two hooks cleaned up old files at the same moment, and the second found one gone. No guard was affected. The dashboard no longer says "unchecked" for hooks that only record.
+- **Limits:** `cd` into a temp folder followed by a relative path still counts as a write; use the full path.
+- **After updating:** `cargo install --path ~/UNO/uno/tools/uno-report --force --locked`, update `core@uno`, and open a new `uno`.
+
 ## v0.5.65 — 2026-12-25
 **Five ways of working from pstack: say why a change is safe and prove it, show a fault before fixing it, and stop repeating a fix that rests on a wrong idea.**
 The ideas come from pstack 0.15.51 by Lauren Tan (`cursor/plugins`, MIT): `blast-radius`, `interrogate`, `principle-attack-the-premise`, `principle-prove-it-works` and `principle-test-behavior-not-implementation`. The rules here are written for UNO; no pstack file is included and it does not need to be installed.

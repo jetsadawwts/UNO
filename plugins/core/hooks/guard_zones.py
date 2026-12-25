@@ -188,7 +188,7 @@ def guard(event):
     problem = scope_problem(root, event, rel)
     if problem:
         audit(root, {**entry, "zone": "scope", "action": "blocked", "rule": "member-scope"})
-        print(f"UNO: '{rel}' is {problem}. Leave it to the member who owns this kind of file and say so "
+        print(f"UNO: '{rel}' is {problem}. Do not try this file again. Leave it to the member who owns this kind of file and say so "
               "under HANDOFF, or the owner adds a glob for you in .uno/member-scopes.json.", file=sys.stderr)
         return 2
 
