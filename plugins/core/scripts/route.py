@@ -18,9 +18,12 @@ import argparse
 import json
 import re
 import subprocess
+import sys
 from pathlib import Path, PurePosixPath
 
 import screen_plan as sp
+sys.path.insert(1, str(Path(__file__).resolve().parent.parent / "hooks"))
+import guard_zones  # noqa: E402
 from uno_routing import BadInput, check_task, load_registry, run, _yaml
 
 ACTIVE = {"open", "in-progress"}
@@ -216,6 +219,35 @@ def plan_text(path):
         return None
 
 
+DOC_FILE = re.compile(r"(?:.*/)?[^/]+\.md\Z|docs/.+\.(?:html|png|jpe?g|webp|gif|txt)\Z", re.I)
+# Markdown that tells an agent or a pipeline what to do is not documentation.
+NOT_DOCS = re.compile(r"(?:.*/)?(?:CLAUDE|AGENTS|GEMINI|SKILL)(?:\.[^/]*)?\.md\Z|(?:.*/)?\.[^/]+/.*", re.I)
+DOCS_RULES = ("theta-docs", "epsilon-security")
+
+
+def docs_mode(text):
+    """True when the plan's header says `- Mode: docs` (v0.5.64): documentation only, a shorter way through UNO."""
+    header = re.split(r"^##\s", text or "", maxsplit=1, flags=re.M)[0]
+    return bool(re.search(r"^-\s*Mode:\s*\**docs\b", header, re.M | re.I))
+
+
+def not_docs(repo, files):
+    """Why these files cannot go the docs way: "" when they can."""
+    other = sorted(f for f in files if NOT_DOCS.match(f) or not DOC_FILE.match(f))
+    if other:
+        return f"mode docs is for documentation only, not {', '.join(other[:3])}"
+    zones = guard_zones.load_zones(str(repo)) or {"forbidden": [], "review": []}
+    held = sorted(f for f in files if any(guard_zones.matches(f, z) for z in zones["forbidden"] + zones["review"]))
+    return f"mode docs cannot touch a review or forbidden zone: {', '.join(held[:3])}" if held else ""
+
+
+def docs_hits(hits):
+    """Theta writes, Epsilon reads for personal data and secrets; nobody else is needed."""
+    out = {r: w for r, w in hits.items() if r in DOCS_RULES}
+    out.setdefault("theta-docs", ["mode:docs"])
+    return out
+
+
 def check_plan(path):
     """v0.5.59: scenarios, screen steps and invariants must be usable before the owner sees the plan.
     Every problem is reported at once."""
@@ -240,6 +272,13 @@ def check_plan(path):
             problems.append("the plan has screen flows, so `- On screen:` must be steps")
         if "rows" in got:
             problems += sp.check_coverage(got["rows"], got["flows"])
+    if docs_mode(text):
+        if got.get("critical") and got["critical"][0]:
+            problems.append("Mode: docs cannot be Critical: yes; use full")
+        if level and level != "none":
+            problems.append("Mode: docs needs `- On screen: none — docs only`; a document with new screenshots is small or full")
+        if got.get("rows"):
+            problems.append("Mode: docs has no scenarios (`none: docs only`); a change that needs a test is small or full")
     if problems:
         raise BadInput("plan: " + " · ".join(problems))
 
@@ -258,6 +297,11 @@ def c1(a, rules):
     if new_module(files, base):
         events.add("new-module")
     hits = fire(rules, sorted(set(files)), sections, events)
+    if a.plan and docs_mode(plan_text(a.plan)):
+        why = not_docs(a.repo, set(files)) if files else "mode docs needs the files in `## Files to change`"
+        if why:
+            raise BadInput(f"plan: {why}")
+        hits = docs_hits(hits)
     return decide("c1", a.task, rules, hits, read_ledger(a.repo, a.task))
 
 
@@ -284,7 +328,10 @@ def branch_diff(a, sha, events):
 def c2(a, rules):
     ledger = need_ledger(a, "c2")
     files, events = branch_diff(a, a.since, {"step-done"})
-    return decide("c2", a.task, rules, fire(rules, files, set(), events), ledger)
+    hits = fire(rules, files, set(), events)
+    if docs_mode(plan_text(Path(a.repo) / ".uno" / "plans" / f"{a.task}.md")) and not not_docs(a.repo, files):
+        hits = docs_hits(hits)
+    return decide("c2", a.task, rules, hits, ledger)
 
 
 HANDOFF_LINE = re.compile(r"-\s*(?P<who>[^—]+?)\s*—.*—\s*in-plan:\s*(?P<plan>yes|no)\s*$", re.I)
@@ -443,6 +490,10 @@ def c4(a, rules):
     ledger = need_ledger(a, "c4")
     files, events = branch_diff(a, a.base, {"branch-ready"})
     hits = fire(rules, files, set(), events)
+    docs = docs_mode(plan_text(Path(a.repo) / ".uno" / "plans" / f"{a.task}.md"))
+    strayed = not_docs(a.repo, files) if docs else ""
+    if docs and not strayed:
+        hits = docs_hits(hits)
     out = decide("c4", a.task, rules, hits, ledger)
     items = [i for i in ledger["items"] if i["status"] != "dropped"]
     close = {"done": [], "partial": [], "blocked": [], "optional_open": []}
@@ -459,6 +510,8 @@ def c4(a, rules):
                                      "reason": i["reason"]})
         else:
             close["blocked"].append({"item": i["id"], "rule": i["rule"], "reason": f"{i['status']} without a reason"})
+    if strayed:
+        close["blocked"].append({"item": None, "rule": "plan", "reason": strayed})
     have = {i["rule"] for i in items}
     for rid in sorted(hits):
         if rules[rid]["required_at_close"] and rid not in have:

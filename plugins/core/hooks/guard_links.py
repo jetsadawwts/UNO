@@ -10,7 +10,7 @@ compared casefolded on macOS, CASE_FOLD) under a linked project's root, data fol
     matches that project's `.uno/zones` [forbidden] ([review] files are readable at every tier), or
     its `Read(...)` deny rules (same list guard_secrets uses for its own project), or lies inside its
     `.git` (git metadata; config may hold tokens; not the one-line `.git` pointer file of our worktree);
-  - its data folder -> only tasks.md and project-profile.md may be read;
+  - its data folder -> only tasks.md, tasks-archive.md and project-profile.md may be read;
   - a folder read (Grep/Glob path, or their cwd when no path is given; Read of a folder; a Bash
     word that names a folder) that is inside a linked path or holds one is walked (no symlinked
     folders; a linked `.git` is denied, our own `.git` skipped): denied at the first file the rules
@@ -81,7 +81,7 @@ guard_secrets = guard_zones = None  # imported on first use, so unlinked project
 EDIT_TOOLS = ("Edit", "Write", "MultiEdit", "NotebookEdit")
 READ_TOOLS = ("Read", "Grep", "Glob", "NotebookRead")
 TIERS = ("open", "internal", "sensitive")
-DATA_READABLE = ("tasks.md", "project-profile.md")
+DATA_READABLE = ("tasks.md", "tasks-archive.md", "project-profile.md")
 WALK_LIMIT = 20000
 WRAPPERS = {"sudo", "env", "time", "nice", "command", "exec", "nohup"}
 # Bash: only these commands may name a linked path (and only without the flags _read_only refuses)
@@ -190,7 +190,7 @@ def _protected(real, lexical, own):
 
 
 def _data_rule(rel):
-    return None if _fold(rel) in DATA_READABLE else "data folder: only tasks.md and project-profile.md"
+    return None if _fold(rel) in DATA_READABLE else "data folder: only tasks.md, tasks-archive.md and project-profile.md"
 
 
 def _root_rules(root, memo):

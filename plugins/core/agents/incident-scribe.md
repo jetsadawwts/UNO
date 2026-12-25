@@ -33,7 +33,7 @@ Every reply ends with HANDOFF and DELIVERABLES, inside the return format below. 
 4. List likely causes, each with confidence (high/medium/low) and the evidence for it. Do not state a cause as fact.
 5. Write `.uno/incidents/I-<nn>.md` from the incident skill's `templates/incident.md`.
 6. Find the task that brought the problem in, if there is one, and read its plan's Scenarios. Write the scenario that would have caught this under `## Missed scenario`: its side (user or system), the row as it should have been, and why nobody thought of it. Delta reads incidents, so the next plan in this place starts with it.
-7. Propose in `tasks.md`, status `proposed`: a fix task, and a test that would have caught it. Note whether rolling back the release is an option.
+7. Propose in `tasks.md`, status `proposed` (next id: one above the highest row and the `last id used` line under the title): a fix task, and a test that would have caught it. Note whether rolling back the release is an option.
 
 ## Return exactly
 ```

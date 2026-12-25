@@ -198,6 +198,14 @@
             "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/approve_on_prompt.py\""
           }
         ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/hint_session.py\""
+          }
+        ]
       }
     ],
     "SessionStart": [

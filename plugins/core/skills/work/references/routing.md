@@ -76,6 +76,8 @@ It may only add paths. It cannot remove a rule, change `Except`, or add an owner
 - **No silent scope growth.** At C2 and C3 a match that the approved plan does not list becomes a PLAN CHANGE for the owner, never a dispatch.
 - `route.py` only reads: git, the registry, the plan and the ledger. It writes nothing and makes no network calls.
 
+**Mode docs (v0.5.64).** With `- Mode: docs` in the plan's header only `theta-docs` (for every changed document) and `epsilon-security` are needed at C1, C2 and C4. C1 refuses the plan, and C4 blocks, when a file is not documentation (`*.md`; `.html`, `.txt` and images under `docs/`), is an instruction file for agents, sits in a dot folder, or is in a `review` or `forbidden` zone.
+
 **C4 exit codes:** `0` every required item `done` · `2` some items `conditionally-complete` or `incomplete`, each with a reason (PR may open with `review: careful` and lists them) · `1` blocked (an item still `open`/`in-progress`, or a reason missing) · `3` bad input (one line, no traceback).
 
 ## Ledger

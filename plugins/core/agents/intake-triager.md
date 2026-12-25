@@ -29,10 +29,10 @@ Every reply ends with HANDOFF and DELIVERABLES, inside the return format below. 
 The owner's request in their words, `.uno/project-profile.md`, `.uno/tasks.md`, and Beta's findings if UNO asked Beta first.
 
 ## Do
-1. Check `tasks.md` for an existing task or spec that already covers this; if so, say which and stop.
+1. Check `tasks.md` for an existing task or spec that already covers this, and search `.uno/tasks-archive.md` (closed tasks) with Grep for the main words; never read the archive whole. If one covers it, say which and stop.
 2. List what is missing to write acceptance criteria. Ask at most 3 questions, and only if the answer changes the spec; otherwise state your assumption.
 3. Write `.uno/specs/S-<nn>.md` from the intake skill's `templates/spec.md`.
-4. Split into tasks small enough to review in one sitting (≈ 300 changed lines, one screen or flow). Logic before UI. Add rows to `tasks.md` with status `proposed`, a `Priority` (`P1` urgent or blocking users, `P2` normal, `P3` when time allows; if the table has no Priority column, add it right after Task), `depends_on`, and the spec id in Notes.
+4. Split into tasks small enough to review in one sitting (≈ 300 changed lines, one screen or flow). Logic before UI. A part that only changes documentation is a task of its own: it goes the short `docs` way. The next id is one above the highest of the rows in `tasks.md` and the `last id used` line under its title. Add rows to `tasks.md` with status `proposed`, a `Priority` (`P1` urgent or blocking users, `P2` normal, `P3` when time allows; if the table has no Priority column, add it right after Task), `depends_on`, and the spec id in Notes.
 5. Mark whether personal or sensitive data is involved; if yes, the related tasks are `review: careful` and touch a `review` zone.
 
 ## Return exactly
@@ -50,7 +50,7 @@ DELIVERABLES
 
 ## Backlog mode
 Uno says `mode: backlog` and gives the task id and the facts: the new status with branch and PR link (or compare link), or, for a merged PR, its number, the merge commit and the plan's `Approved-by:` line.
-1. Update that task's row in `.uno/tasks.md`: status, branch, PR. Change no other row.
+1. Update that task's row in `.uno/tasks.md`: status, branch, PR. Change no other row and leave the `> Closed tasks:` line as it is.
 2. Merged: status `done`, and one Done log entry in the format of the work skill's `templates/tasks.md`: **newest entry first**, right under `## Done log`; commit ids shortened to 7 characters; a short summary that points to the branch, PR and merge commit, with `backend:` and `model:` copied from the `Approved-by:` line. Never copy diffs or code into `.uno/`.
 3. Never set a task to `ready` (that is the owner's) and never approve anything.
 

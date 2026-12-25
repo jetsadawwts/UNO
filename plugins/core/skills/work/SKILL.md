@@ -7,7 +7,7 @@ description: Run one task from an onboarded project's `.uno/tasks.md` under UNO 
 
 UNO decides **what** may be done and **how safe** it must be. The Superpowers skills (if installed) decide **how** the code gets written. This skill joins the two.
 
-**You (Uno) only orchestrate.** You talk to the owner, run `route.py` at checkpoints C1–C4, keep the ledger, brief members, assemble the plan from their drafts, relay PLAN CHANGE and escalations, and report at the end. You never write code, create branches, commit, push, open PRs, run the build/test/lint checks, write the PR text or edit task rows:
+**You (Uno) only orchestrate.** You talk to the owner, run `route.py` at checkpoints C1–C4, keep the ledger, brief members, assemble the plan from their drafts, relay PLAN CHANGE and escalations, and report at the end. You never write code, create branches, commit, push, open PRs, run the build/test/lint checks, write the PR text (except in the docs way, section 4b) or edit task rows:
 
 | Hands-on job | Member |
 |---|---|
@@ -87,9 +87,10 @@ Never edit `ledger.json` by hand and never mark an item `done` that the member d
 
 - `.uno/zones` and `.uno/tasks.md` exist. Missing → the project is not onboarded; tell the user to run `/core:onboard`.
 - Read `version` in `<plugin>/.claude-plugin/plugin.json` and write it into the plan as `UNO release:`. Run UNO's scripts only from the installed plugin, never from another folder (such as the UNO source tree). If a script, mode or rule the task needs is missing from the installed plugin, stop and ask the owner to update `core@uno` and restart.
-- Read the project's registry entry (`tier`, `autonomy`), `CLAUDE.md`, the header of `.uno/project-profile.md` (`Tier`, `Review`) and the **last 5 entries** of the Done log in `.uno/tasks.md` plus any task in `depends_on`. Do not read `.uno/audit.log` or the whole history; it is for retro and benchmarks.
+- Read the project's registry entry (`tier`, `autonomy`), `CLAUDE.md`, the header of `.uno/project-profile.md` (`Tier`, `Review`) and the **last 5 entries** of the Done log in `.uno/tasks.md` plus any task in `depends_on` (closed ones are in the archive). Do not read `.uno/audit.log` or the whole history; it is for retro and benchmarks.
 - **Screens ready?** When the profile's `## Preview` has a URL other than `none`, run `python3 "<plugin>/scripts/doc_capture.py" --check` (one plain command; it opens nothing). `READY: no` ⇒ stop now with a joint decision that quotes its lines: the owner fixes them first (recommended), or the plan says `- On screen: by-hand — <reason>` and the owner tests the screens. Never plan smoke or steps on a machine that is not ready.
 - Tasks in `in-review`: check each with `gh pr view <n> --json state,mergeCommit` (read-only; skip if `gh` does not work). Merged → Alpha (`backlog`) with the PR number, the merge commit and the plan's `Approved-by:` line, so it sets the row to `done` and writes the Done log entry in its own format (Alpha's backlog mode; do not restate the format in the brief).
+- **Keep `tasks.md` short (v0.5.64):** run `python3 "<plugin>/scripts/archive_tasks.py"` (one plain command) before you or a member reads `tasks.md`. It moves closed tasks to `.uno/tasks-archive.md` and says how many. Read the one row you need with `grep "^| T7 "` on both files; never read the archive whole, and never put either file in a brief.
 - The task is in `.uno/tasks.md` with status `ready` or `in-progress`. A request that is not in the backlog: Alpha (`intake-triager`) adds it as a `proposed` row; stop until a human marks it `ready`.
 - The task's level is allowed: L1 → only a plan and a PR the human reviews; never merge. `sensitive` tier caps at L2 and never auto-merges; `internal` and `open` may reach L3.
 
@@ -98,9 +99,10 @@ Never edit `ledger.json` by hand and never mark an item `done` that the member d
 | Mode | Use when **all** are true | Steps |
 |---|---|---|
 | **small** | touches ≤ 3 files · no `review` zone · no behaviour change, or behaviour is pinned by existing tests · no new dependency | Mu setup → short plan → **owner approves** → Mu changes and commits → Delta reviews → Lambda reviews → Delta verifies → C4 → PR |
+| **docs** | every changed file is documentation (`*.md`, or text and images under `docs/`), none in a `review` or `forbidden` zone · not Critical · no new screenshots · not `CLAUDE.md`, `AGENTS.md`, a `SKILL.md` or anything in a dot folder | Mu setup → short plan → **owner approves** → Theta writes → Mu commits → Epsilon → C4 → PR (section 4b) |
 | **full** | anything else, and every UI task | Mu setup (branch) → brainstorm → written plan → **owner approves** → Mu step by step, Delta reviews each step → Lambda reviews the branch → Delta verifies → C4 → PR |
 
-Alpha (`backlog`) writes the chosen mode, the reason and status `in-progress` into the task row. When unsure, use **full**.
+Alpha (`backlog`) writes the chosen mode, the reason and status `in-progress` into the task row. When unsure, use **full**. `route.py` refuses a `docs` plan, and C4 blocks its PR, when a file outside those rules is in it.
 
 ## 2. Branch — Mu (`setup`)
 
@@ -183,6 +185,17 @@ Review limit in both flows: 3 failed rounds on the same step or branch → `esca
 - Anything in `forbidden`: no workarounds through the shell. Describe the change and hand it to a human.
 - Before a member calls a dependency unused, it searches `src` **and** build config files (vite, tailwind, postcss, webpack, babel, tsconfig, package scripts).
 
+## 4b. The docs way (v0.5.64)
+
+For `- Mode: docs` only. It leaves out Delta, Lambda and Zeta: there is no code to test. The owner's approval, Epsilon, C4 and the draft PR stay.
+1. Plan: header `- Mode: docs …` and `- Critical: no`, `none: docs only` under Scenarios, Invariants, Screen steps and UI design, `- On screen: none — docs only`. C1 returns Theta and Epsilon.
+2. Theta writes all the files in one call. Every command, path and screen name is checked against the code (its own rules); anything under UNCONFIRMED goes into the PR.
+3. Mu (`commit only: <step>`), then section 5 without Lambda: `branch.diff`, then Epsilon.
+4. C4, then write `.uno/evidence/<task-id>/pr-title.txt` and `pr.md` yourself (the one PR text you write): `Review label: review: quick`, what changed, Theta's CONFIRMED AGAINST and UNCONFIRMED lines, Epsilon's verdict. C4 not a plain `pass`, or Epsilon not a plain PASS → Zeta writes it as usual.
+5. Section 8 from Mu's `handover` on.
+
+If the work turns out to need another kind of file, stop: it is a plan change, to **small** or **full**.
+
 ## 5. Branch review
 
 1. Save the branch diff for the reviewers: `git diff --output=.uno/tasks/<task-id>/branch.diff <base sha>..HEAD` (one plain command; Lambda and Epsilon have no shell to make it). Then Lambda (`architect`, `mode: review`) on that file, including the quality of the tests (Delta does not judge its own). FAIL → Mu fixes, Delta reviews the fix, Lambda again.
@@ -225,5 +238,7 @@ Run `route.py c4 --base <base sha> --task <task-id>`. Exit `1`: brief the member
 3. Alpha (`mode: backlog`): status `in-review`, branch, PR link (or compare link).
    When the plan's Cross-project impact has a **list** (or an **other side first** task not yet created), you also run (Alpha has no shell; this writes only the other project's task table through the script) `python3 "<plugin>/scripts/link_task.py" add --to <other> --from <own project>:T<n> --title "..." [--breaking] --change "..." --hit file:line` once per affected project (one plain command each, from this project's folder), so the other project finds a `proposed` task with the file:line hits; a task already created in the impact check is not made twice (the script returns the existing id). Put the ids in the final report.
 4. Your final report starts with Delta's CODE and SCREEN lines, then the scenarios that are not PASS and what the owner has to try by hand; then: PR link, label and which conditions apply, what the owner should read first, the ledger summary (items done, and any not done with the reason).
+
+   Last line of the report, always: `Next task: close this session and open a new uno. A long chat is re-read at every step, and .uno keeps the plan and status.` Do not start another task in this session unless the owner says so after reading it.
 
 Never merge, never push to the default branch, never close someone else's PR.

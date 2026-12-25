@@ -13,6 +13,7 @@ Rules (the Rust dashboard follows the same ones; both pass tests/fixtures/task_q
 - Cross-project dependency (v0.5.54): `<project>:T<n>` in depends_on waits on that task in
   `<data-root>/<project>/tasks.md` (default `~/UNO/data`). done/merged = finished; any other status = open;
   unknown project or task, or an unreadable file = missing. It shows as `waits for <project> T<n>`.
+- Closed tasks may be in `tasks-archive.md` next to `tasks.md` (v0.5.64, archive_tasks.py); a row in `tasks.md` wins.
 - Within a group: effective priority, own priority, task number.
 """
 import argparse
@@ -174,6 +175,21 @@ def text_view(items):
     return "\n".join(lines) if lines else "Queue is empty: no ready or proposed tasks."
 
 
+def archive_of(path):
+    return os.path.join(os.path.dirname(path), "tasks-archive.md")
+
+
+def read_tasks(path):
+    """The text of a `tasks.md`, then of its archive (an unreadable archive counts as none)."""
+    with open(path, encoding="utf-8") as f:
+        text = f.read()
+    try:
+        with open(archive_of(path), encoding="utf-8") as f:
+            return text + "\n" + f.read()
+    except (OSError, UnicodeDecodeError):
+        return text
+
+
 def data_root_status(root):
     """cross_status reading `<root>/<project>/tasks.md`; each file is read once."""
     cache = {}
@@ -181,8 +197,7 @@ def data_root_status(root):
     def status(project, tid):
         if project not in cache:
             try:
-                with open(os.path.join(root, project, "tasks.md"), encoding="utf-8") as f:
-                    cache[project] = {t["id"]: t["status"] for t in reversed(parse(f.read()))}
+                cache[project] = {t["id"]: t["status"] for t in reversed(parse(read_tasks(os.path.join(root, project, "tasks.md"))))}
             except (OSError, UnicodeDecodeError):
                 cache[project] = None
         found = cache[project]
@@ -199,8 +214,7 @@ def main(argv=None):
     ap.add_argument("--json", action="store_true")
     a = ap.parse_args(argv)
     try:
-        with open(a.tasks, encoding="utf-8") as f:
-            text = f.read()
+        text = read_tasks(a.tasks)
     except OSError:
         print(f"no {a.tasks}")
         return 0

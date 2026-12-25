@@ -7,6 +7,9 @@ use domain::{Cross, DONE};
 
 use crate::{parse_audit, parse_tasks};
 
+/// Closed tasks that `archive_tasks.py` moved out of `tasks.md` (v0.5.64). A task in both files counts once, as in `tasks.md`.
+const ARCHIVE: &str = "tasks-archive.md";
+
 /// `~/UNO/data`: one folder per project.
 pub struct FsStore {
     pub root: PathBuf,
@@ -51,7 +54,7 @@ impl ProjectStore for FsStore {
             let deliverables = crate::ledger_files(&dir).into_iter()
                 .flat_map(|(task, f)| crate::parse_ledger(&read(&f), &task))
                 .collect();
-            out.push(ProjectFiles { name, audit: records, tasks: parse_tasks(&read(&tasks)), deliverables, cross: Default::default(), linked: Vec::new(), tests: crate::test_results(&dir) });
+            out.push(ProjectFiles { name, audit: records, tasks: parse_tasks(&(read(&tasks) + "\n" + &read(&dir.join(ARCHIVE)))), deliverables, cross: Default::default(), linked: Vec::new(), tests: crate::test_results(&dir) });
         }
         resolve_cross(&mut out);
         resolve_links(&mut out, self.registry.as_deref());
@@ -65,6 +68,7 @@ impl ProjectStore for FsStore {
         for d in self.dirs().unwrap_or_default() {
             sig += &file_stamp(&d.join("audit.log"));
             sig += &file_stamp(&d.join("tasks.md"));
+            sig += &file_stamp(&d.join(ARCHIVE));
             sig += &file_stamp(&d.join("office.log"));
             sig += &file_stamp(&d.join("tokens.log"));
             sig += &file_stamp(&d.join(crate::CHECKS_FILE));

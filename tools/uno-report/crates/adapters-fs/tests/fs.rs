@@ -213,3 +213,24 @@ fn store_fills_linked_from_the_registry() {
     assert!(get("api").is_empty(), "a block list is not a link");
     let _ = std::fs::remove_dir_all(&uno);
 }
+
+#[test]
+fn closed_tasks_in_the_archive_still_count() {
+    // v0.5.64: archive_tasks.py moves closed rows to tasks-archive.md; a row in tasks.md wins over the same one there.
+    let d = temp("archive");
+    std::fs::create_dir_all(d.join("web")).unwrap();
+    std::fs::create_dir_all(d.join("api")).unwrap();
+    let table = |rows: &str| format!("| ID | Task | Priority | depends_on | Status |\n|---|---|---|---|---|\n{rows}");
+    std::fs::write(d.join("web/tasks.md"), table("| T3 | c | P2 | api:T1 | ready |\n| T2 | b again | P2 | — | in-progress |\n")).unwrap();
+    std::fs::write(d.join("api/tasks.md"), table("")).unwrap();
+    std::fs::write(d.join("api/tasks-archive.md"), table("| T1 | x | P2 | — | done |\n")).unwrap();
+    let s = FsStore { root: d.clone(), registry: None };
+    let before = s.stamp();
+    std::fs::write(d.join("web/tasks-archive.md"), table("| T1 | a | P2 | — | done |\n| T2 | b | P2 | — | done |\n")).unwrap();
+    assert_ne!(before, s.stamp(), "the open page notices the archive");
+    let p = s.projects().unwrap();
+    let web = p.iter().find(|p| p.name == "web").unwrap();
+    let got: Vec<_> = web.tasks.iter().map(|t| (t.id.as_str(), t.status.as_str())).collect();
+    assert_eq!(got, [("T3", "ready"), ("T2", "in-progress"), ("T1", "done")]);
+    assert_eq!(web.cross.get(&("api".to_string(), "T1".to_string())), Some(&domain::Cross::Done));
+}

@@ -2,7 +2,7 @@
 
 - Branch: `<type>/<task-id>-<slug>` from `origin/<default>` at `<short sha>` (rollback point)
 - UNO release: <version from the installed plugin's plugin.json>
-- Mode: small | full · Tier: <tier> · Expected review label: quick | careful (Zeta decides at the end from its 11 conditions)
+- Mode: small | full | docs · Tier: <tier> · Expected review label: quick | careful (Zeta decides at the end from its 11 conditions)
 - Local AI: <member> (<Name>), … | none   <!-- members pinned to Local AI that run on it this session (see the work skill); else "none" -->
 - Critical: <yes — reason | no>   <!-- yes when the task touches which patient or person is shown, health, medicine or money data, access rights, or saving and deleting records. Unsure = yes. Only the owner may lower it to no -->
 
