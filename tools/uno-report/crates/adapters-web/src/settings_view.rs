@@ -5,7 +5,7 @@
 //! `disabled` until the owner unlocks (and for good in a file page).
 use domain::{host_entries, LocalAiState, Project, RegistryEntry, Snapshot, MEMBER_IDS};
 
-use crate::office::MEMBERS;
+use crate::office::{GO_ROLES, MEMBERS};
 use crate::views::{model_rows, PageMode};
 use crate::*;
 
@@ -302,7 +302,7 @@ pub(crate) fn team_table(projects: &[Project], s: Option<&Snapshot>) -> String {
     out += &fallback_field(s.map(|s| s.team_fallback.as_str()).unwrap_or(""), locked, &rows);
     out += &format!("<div class=\"tablebox\"><table><thead><tr><th>{}</th><th>{}</th><th>{}</th><th>{}</th></tr></thead><tbody>",
                     t("Member", "สมาชิก"), t("Role", "หน้าที่"), t("Model setting", "การตั้ง"), t("Used", "ใช้จริง"));
-    for (name, en, th) in MEMBERS.iter().skip(1) {
+    for (name, en, th) in MEMBERS.iter().skip(1).chain(&GO_ROLES) {
         let mine: Vec<&domain::ModelRow> = rows.iter().filter(|r| r.member == *name).collect();
         let models = mine.iter().map(|r| if r.model.is_empty() { "?".to_string() } else { r.model.clone() }).collect::<Vec<_>>().join(", ");
         let (n_mis, stops, unknown) = mine.iter().fold((0, 0, 0), |a, r| (a.0 + r.mismatches, a.1 + r.stops, a.2 + r.unknown));
@@ -396,7 +396,7 @@ pub(crate) fn settings_view_with_team(s: Option<&Snapshot>, mode: &PageMode, tok
     let n = s.map(|s| s.registry.len()).unwrap_or(0);
     let menu: String = [("display", t("Display", "การแสดงผล"), t("This browser", "เบราว์เซอร์นี้")),
                         ("project", t("Project", "โครงการ"), t(&format!("{n} projects"), &format!("{n} โครงการ"))),
-                        ("team", t("AI team", "ทีม AI"), t("12 members", "12 คน")),
+                        ("team", t("AI team", "ทีม AI"), t("12 members + /core:go", "12 คน + /core:go")),
                         ("security", t("Security", "ความปลอดภัย"), t("Authenticator · history", "Authenticator · ประวัติ"))]
         .iter().map(|(id, label, note)| format!("<button type=\"button\" class=\"smi{}\" data-sec=\"{id}\" aria-current=\"{}\"><span>{label}</span><small>{note}</small></button>",
                                               if *id == "project" { " on" } else { "" }, *id == "project")).collect();

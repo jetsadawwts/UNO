@@ -8,7 +8,8 @@ or the same with ledger.py or task_queue.py (v0.5.48, read-only) or team_models.
 network `git fetch origin <default>` in the linked repo (fetch refs only, with its hooks and filters off) and checks out
 a detached read-only worktree in our own data folder) or link_task.py (v0.5.54, only `add`, exact flags, never --home;
 it only adds or extends a `proposed` row in the linked project's tasks.md) or archive_tasks.py (v0.5.64, no
-arguments but --dry-run: it moves closed tasks of this project to tasks-archive.md), where <this plugin> resolves to the plugin
+arguments but --dry-run: it moves closed tasks of this project to tasks-archive.md) or close.py / notes.py (v0.6.0: they
+read the project and write only the review patch, go-close.json and the notes in .uno), where <this plugin> resolves to the plugin
 this hook belongs to and
 the arguments hold no shell syntax (no ; & | ` $ < > or newlines, no quotes inside arguments).
 Everything else gets no answer from this hook, so the other guards and the normal permission
@@ -25,11 +26,11 @@ import re
 import shlex
 import sys
 
-SCRIPTS = ("route.py", "ledger.py", "task_queue.py", "team_models.py", "links.py", "link_task.py", "archive_tasks.py")
+SCRIPTS = ("route.py", "ledger.py", "task_queue.py", "team_models.py", "links.py", "link_task.py", "archive_tasks.py", "close.py", "notes.py")
 CAPTURE_SCRIPTS = ("doc_capture.py", "doc_check.py")
-CAPTURE_MEMBERS = {"test-writer", "ui-designer", "doc-writer"}
+CAPTURE_MEMBERS = {"test-writer", "ui-designer", "doc-writer", "worker"}
 STEP_SCRIPTS = ("screen_steps.py",)  # clicks through the owner-approved steps of a plan (v0.5.59)
-STEP_MEMBERS = {"test-writer"}
+STEP_MEMBERS = {"test-writer", "worker"}
 SHELL_SYNTAX = re.compile(r"[;&|`$<>\n\r\\]")
 PLAIN_ARG = re.compile(r"[A-Za-z0-9_./:@=,+-]+\Z")
 

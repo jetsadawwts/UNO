@@ -42,6 +42,9 @@ TOOLS = {
 DELIV_LINE = re.compile(r"-\s*(L[0-9]+|-)\s*—\s*(?P<status>[a-z-]+)\s*—\s*[^—]+?(\s*—\s*(?P<reason>[a-z-]+))?\s*$")
 
 
+GO = {"advisor", "worker"}  # the two roles of /core:go have their own form; tests/test_go.py checks them (v0.6.0)
+
+
 def text(name):
     return (AGENTS / f"{name}.md").read_text(encoding="utf-8")
 
@@ -78,7 +81,7 @@ def examples(t):
 # ---------------------------------------------------------------- cases
 
 def case_tools_frozen():
-    found = {p.stem for p in AGENTS.glob("*.md")}
+    found = {p.stem for p in AGENTS.glob("*.md")} - GO
     assert found == set(TOOLS), f"agent set changed: {sorted(found ^ set(TOOLS))}"
     for name, want in TOOLS.items():
         m = re.search(r"^tools:\s*(.+)$", text(name), flags=re.M)
@@ -267,7 +270,7 @@ def case_theta_regenerates_html():
 
 def case_refusal_is_final_and_bash_rules():
     """v0.5.37: every agent keeps a refusal; members with Bash run UNO scripts alone and start no server."""
-    for name in sorted(p.stem for p in AGENTS.glob("*.md")):
+    for name in sorted(TOOLS):
         t = text(name)
         assert "**A refusal is final.**" in t and "REFUSED: <what was refused> — by <owner | hook>" in t, name
         assert "owner-skipped" in t and "blocked-by-zone" in t, name
@@ -304,7 +307,7 @@ def case_mu_setup_no_worktree():
 def case_every_agent_names_its_scope():
     import json as _j
     scopes = _j.loads((ROOT / "plugins/core/hooks/member_scopes.json").read_text(encoding="utf-8"))["members"]
-    assert set(scopes) == set(TOOLS), f"member_scopes.json members differ: {set(scopes) ^ set(TOOLS)}"
+    assert set(scopes) == set(TOOLS) | GO, f"member_scopes.json members differ: {set(scopes) ^ set(TOOLS)}"
     for name in TOOLS:
         assert "Your write scope, enforced by `guard_zones`" in text(name), name
 

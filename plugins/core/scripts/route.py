@@ -389,7 +389,7 @@ def c3(a, rules):
     return out
 
 
-REPORTED = re.compile(r"^[ \t*`-]*([USI]\d{1,3}|CODE|COMMIT|SAFE)[`*]*:[ \t]*(.*)$", re.M)
+REPORTED = re.compile(r"^[ \t*`-]*([USI]\d{1,3}|CODE|COMMIT|SAFE|MEASURE)[`*]*:[ \t]*(.*)$", re.M)
 WORD = re.compile(r"[`*]*(PASS|FAIL|NOT DONE|CAUGHT|MISSED)[`*]*\s*(?:$|[—–(-])")
 
 
@@ -459,13 +459,13 @@ def plan_close(path, text):
     return []
 
 
-def scenario_close(folder, text, screen, head):
+def scenario_close(folder, text, screen, head, verify="delta-verify.md", mutation="delta-mutation.md"):
     """[(rule, result, why)] for the code, every scenario, and every invariant of a critical task."""
     try:
         rows, crit, invariants, safe = sp.parse_scenarios(text) or [], sp.critical(text), sp.parse_invariants(text), sp.parse_safe(text)
     except sp.PlanError:
         return []  # plan_close blocks on it
-    said, hand = reported(folder, "delta-verify.md", head), reported(folder, "hand-checks.md", head)
+    said, hand = reported(folder, verify, head), reported(folder, "hand-checks.md", head)
     out = []
     if rows and said.get("CODE") != "PASS":
         out.append(("code", "fail", "the code tests failed") if said.get("CODE") == "FAIL" else
@@ -488,9 +488,9 @@ def scenario_close(folder, text, screen, head):
         elif said and hand.get("SAFE") == "PASS":
             out.append(("safe", "not-done", "not proven; the owner accepted that for this commit"))
         else:
-            out.append(("safe", "fail", "`Safe because` is not proven for this commit: Delta proves it, or the owner accepts it unproven"))
+            out.append(("safe", "fail", "`Safe because` is not proven for this commit: the member who verifies proves it, or the owner accepts it unproven"))
     if crit and crit[0]:
-        proof = reported(folder, "delta-mutation.md", head)
+        proof = reported(folder, mutation, head)
         out += [(f"invariant:{i.id}", "pass" if proof.get(i.id) == "CAUGHT" else "fail",
                  "" if proof.get(i.id) == "CAUGHT" else "no proof for this commit that its test fails without the guard") for i in invariants]
     return out

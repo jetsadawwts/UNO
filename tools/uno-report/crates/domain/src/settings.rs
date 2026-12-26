@@ -82,8 +82,9 @@ pub struct LocalAiState {
     pub checked: String,
 }
 
-/// The 12 UNO team agent ids, in alphabetical order.
-pub const MEMBER_IDS: [&str; 12] = [
+/// The agent ids of the 12 members and of `/core:go` (worker, advisor), in alphabetical order.
+pub const MEMBER_IDS: [&str; 14] = [
+    "advisor",
     "architect",
     "codebase-explorer",
     "data-engineer",
@@ -96,6 +97,7 @@ pub const MEMBER_IDS: [&str; 12] = [
     "security-reviewer",
     "test-writer",
     "ui-designer",
+    "worker",
 ];
 const TEAM_PINS: [&str; 4] = ["inherit", "opus", "sonnet", "haiku"];
 

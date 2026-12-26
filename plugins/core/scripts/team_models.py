@@ -26,9 +26,9 @@ import pwd
 import re
 import sys
 
-AGENT_IDS = ("architect", "codebase-explorer", "data-engineer", "developer", "devops-engineer",
+AGENT_IDS = ("advisor", "architect", "codebase-explorer", "data-engineer", "developer", "devops-engineer",
              "doc-writer", "incident-scribe", "intake-triager", "release-manager",
-             "security-reviewer", "test-writer", "ui-designer")
+             "security-reviewer", "test-writer", "ui-designer", "worker")
 VALUES = ("inherit", "opus", "sonnet", "haiku")
 FALLBACKS = ("sonnet", "opus", "haiku", "inherit")
 DEFAULT_FALLBACK = "sonnet"
@@ -38,7 +38,8 @@ LOCAL_NAME = re.compile(r"[A-Za-z0-9._:/-]{1,100}")
 GREEK = {"intake-triager": "Alpha", "codebase-explorer": "Beta", "ui-designer": "Gamma",
          "test-writer": "Delta", "security-reviewer": "Epsilon", "release-manager": "Zeta",
          "incident-scribe": "Eta", "doc-writer": "Theta", "devops-engineer": "Iota",
-         "data-engineer": "Kappa", "architect": "Lambda", "developer": "Mu"}
+         "data-engineer": "Kappa", "architect": "Lambda", "developer": "Mu",
+         "worker": "Worker", "advisor": "Advisor"}
 
 TeamModels = collections.namedtuple("TeamModels", "members fallback context_tokens error")
 

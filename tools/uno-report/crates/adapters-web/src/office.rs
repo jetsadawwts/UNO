@@ -53,6 +53,12 @@ pub(crate) const MEMBERS: [(&str, &str, &str); 13] = [
     ("Mu", "Developer", "นักพัฒนา (เขียนโค้ด)"),
 ];
 
+/// The two roles of `/core:go` (v0.6.0). They have no desk: the Office lists them as helpers.
+pub(crate) const GO_ROLES: [(&str, &str, &str); 2] = [
+    ("Worker", "/core:go · builds and tests", "/core:go · ลงมือทำและตรวจ"),
+    ("Advisor", "/core:go · reads and judges", "/core:go · อ่านและให้ความเห็น"),
+];
+
 /// Most hand-offs listed per project (the page groups them by project).
 const HANDOFFS: usize = 8;
 

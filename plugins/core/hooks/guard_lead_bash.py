@@ -62,7 +62,63 @@ BRANCH_QUERY = {"--contains", "--no-contains", "--merged", "--no-merged", "--poi
 BRANCH_FLAGS = {"--list", "-l", "--show-current", "-a", "-r", "-v", "-vv", "--all", "--remotes"}
 
 
-def read_only(cmd):
+BRANCH = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,99}\Z")
+
+
+def go_step(parts, root):
+    """v0.6.0: what Uno itself runs in /core:go, so that no helper is started for it. None = fine, "" = not such a
+    command, else why not. A branch only for an approved go plan; a push and a draft PR only when close.py passed the
+    last commit. The default branch, a force push and a merge stay out (guard_git and the settings refuse them too)."""
+    if parts == ["git", "fetch", "origin"]:
+        return None
+    switch, push = parts[:2] == ["git", "switch"], parts[:2] == ["git", "push"]
+    pr = parts[:3] == ["gh", "pr", "create"]
+    if not (switch or push or pr):
+        return ""
+    import guard_git
+    import guard_plan
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "scripts"))
+    import go_plan
+    default = guard_git.default_branch(root)
+    if switch:
+        rest = parts[2:]
+        name = rest[1] if len(rest) == 4 and rest[0] == "-c" else rest[0] if len(rest) == 1 else ""
+        if len(rest) == 4 and rest[2:] != ["--no-track", f"origin/{default}"]:
+            return f"use `git switch -c <type>/<task>-<name> --no-track origin/{default}`"
+    else:
+        name = guard_plan.branch(root)
+    m = guard_plan.TASK_RE.search(name) if BRANCH.match(name) and name != default else None
+    if not m:
+        return "" if switch and name != default else "the branch carries no task id"
+    task = m.group(1).upper()
+    plan = os.path.join(root, ".uno", "plans", f"{task}.md")
+    status = guard_plan.approval_status(plan)
+    if status == "missing" or not go_plan.is_go(open(plan, encoding="utf-8").read()):
+        return ""  # a task of /core:work: Mu does this
+    if status:
+        return f"the plan for {task} is {status}"
+    if switch:
+        return "commit or remove the changed files first" if guard_git.git(root, "status", "--porcelain", "--untracked-files=no") else None
+    if push and parts[2:] != ["-u", "origin", name]:
+        return f"use `git push -u origin {name}`"
+    if pr:
+        flags = parts[3:]
+        opts = dict(zip(flags[1::2], flags[2::2]))
+        body = os.path.realpath(os.path.join(root, opts.get("--body-file", "")))
+        if flags[:1] != ["--draft"] or len(flags) != 7 or set(opts) != {"--base", "--title", "--body-file"} or opts["--base"] != default \
+                or not guard_plan.inside(body, os.path.join(root, ".uno", "evidence", task)):
+            return f"use `gh pr create --draft --base {default} --title \"…\" --body-file .uno/evidence/{task}/pr.md`"
+    try:
+        with open(os.path.join(root, ".uno", "evidence", task, "go-close.json"), encoding="utf-8") as fh:
+            doc = json.load(fh)
+    except (OSError, ValueError):
+        doc = {}
+    if doc.get("commit") != guard_git.git(root, "rev-parse", "HEAD") or doc.get("result") not in ("pass", "pass-with-reasons"):
+        return f"close.py has not passed the last commit: run `close.py close --task {task}`"
+    return None
+
+
+def read_only(cmd, root=None):
     """None when Uno may run `cmd`; else a short reason (the first word)."""
     try:
         parts = shlex.split(cmd)
@@ -71,6 +127,12 @@ def read_only(cmd):
     if not parts:
         return None
     head = parts[0]
+    if root:
+        own = go_step(parts, root)
+        if own is None:
+            return None
+        if own:
+            return "GO:" + own
     if head == "git":
         sub = parts[1] if len(parts) > 1 else ""
         if sub == "-C":
@@ -131,7 +193,7 @@ def main():
         why = shell_syntax(cmd)
         rule = "lead-one-command"
         if not why:
-            what = read_only(cmd)
+            what = read_only(cmd, root)
             if not what:
                 return 0
             rule = "lead-read-only"
@@ -146,11 +208,13 @@ def main():
             print(f"UNO: Uno runs one plain command per Bash call; this one has {why}. Split it into "
                   "separate calls, read long output with the Read or Grep tools, and leave anything "
                   "scripted to a member (Mu, Delta).", file=sys.stderr)
+        elif what.startswith("GO:"):
+            print(f"UNO: not yet: {what[3:]}.", file=sys.stderr)
         else:
             print(f"UNO: Uno's Bash is read-only; {what} changes or runs something. Brief the member who "
                   "owns it: Mu (branch, commit, push, PR, builds), Delta (tests and checks), Iota (infra), "
                   "Kappa (database). Read-only git, gh pr view/list, ls, cat, grep, find and route.py/"
-                  "ledger.py/task_queue.py/archive_tasks.py, and links.py apply/remove, which ask you first, are fine.", file=sys.stderr)
+                  "ledger.py/task_queue.py/archive_tasks.py/close.py/notes.py, and links.py apply/remove, which ask you first, are fine.", file=sys.stderr)
         return 2
     except Exception:
         import hook_log

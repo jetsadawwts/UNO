@@ -48,6 +48,14 @@ Around this flow:
 - **Local AI (v0.5.55):** in the same place a member can be put on an Ollama model (`<Name> (<model>)`) with a Claude fallback. Do the "Local AI" setup below first; the change applies the next time you start `uno`.
 - **Linked projects (v0.5.54):** when a project works with another one, `/core:link` makes each side able to read (never write) the other. `/core:work` then checks cross-project impact before planning.
 
+### The short way: `/core:go` (v0.6.0, on trial next to `/core:work`)
+
+```
+Uno: one-page plan (goal, measure, stop) → you: approve T7 → Worker(s): test, build → a new Worker: verify
+  → Advisor: reviews the whole branch once → close.py passes → Uno: draft PR → you merge
+```
+3 calls for a small task, 5 for a normal one, 6–8 for a critical one. `.uno/NOTES.md` is loaded when a session starts, resumes or was compacted. A task stays on the way it was started with. Design: `docs/superpowers/specs/2026-12-26-simple-flow-design.md`.
+
 ## Loops
 
 | Loop | Runs | Stop condition | Human decides |
